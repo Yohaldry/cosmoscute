@@ -313,7 +313,9 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
       const rawVendidas = item.uvendidas ?? item.unidadesVendidas ?? item.vendidas ?? 0;
       const vendidos = parseNumero(rawVendidas);
       const precioUnitario = parseNumero(item.precio ?? item.price);
+      const costoUnitario = parseNumero(item.costo);
       const totalProducto = vendidos * precioUnitario;
+      const costoProducto = vendidos * costoUnitario;
       const nombreProd = item.nombre || item.name || "Producto sin nombre";
       const fechaPedido = buscarFechaPedidoProducto(nombreProd);
       return {
@@ -321,7 +323,9 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
         nombreProd,
         vendidos,
         precioUnitario,
+        costoUnitario,
         totalProducto,
+        costoProducto,
         fechaPedido,
       };
     })
@@ -337,6 +341,8 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
 
   const totalUnidadesVendidas = productosVendidos.reduce((acc, p) => acc + p.vendidos, 0);
   const totalTodasLasVentas = productosVendidos.reduce((acc, p) => acc + p.totalProducto, 0);
+  const totalCostoVentas = productosVendidos.reduce((acc, p) => acc + p.costoProducto, 0);
+  const gananciasNetas = totalTodasLasVentas - totalCostoVentas;
 
   const obtenerDatosVisitasFiltro = () => {
     switch (filtroPeriodo) {
@@ -417,10 +423,9 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
       <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-purple-100 pb-2 gap-2">
         <div>
           <h2 className="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-            <span>📊</span> Panel de Rendimiento y Estadísticas
+            <span>📊</span> Panel de Estadisticas
           </h2>
-          <p className="text-[11px] text-slate-500 font-medium">Métricas de audiencia e indicadores de inventario en tiempo real.</p>
-        </div>
+         </div>
         <div className="flex items-center gap-1.5">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -471,26 +476,31 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
           <div className="space-y-2.5 animate-fadeIn">
             <div className="flex items-center justify-between bg-purple-50/50 px-3 py-2 rounded-xl border border-purple-100">
               <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider flex items-center gap-1.5">
-                <span>🧾</span> Facturación por Unidades Vendidas
+                <span>🧾</span> Facturación
               </h3>
-              <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-md">
-                {productosVendidos.length} {productosVendidos.length === 1 ? "producto" : "productos"}
-              </span>
+           
             </div>
 
-            {/* Resumen de unidades vendidas y total de todas las ventas */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-purple-100 shadow-2xs flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Unidades Vendidas</span>
-                <p className="text-sm font-black text-[#7C69EF]">
-                  {totalUnidadesVendidas.toLocaleString()} un.
+            {/* Resumen de ventas, costo y ganancias netas */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-amber-200 shadow-2xs flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Total Todas las Ventas</span>
+                <p className="text-sm font-black text-amber-500">
+                  ${totalTodasLasVentas.toLocaleString()}
                 </p>
               </div>
 
-              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-emerald-100 shadow-2xs flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Total Todas las Ventas</span>
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-rose-200 shadow-2xs flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Total Costo Ventas</span>
+                <p className="text-sm font-black text-rose-600">
+                  ${totalCostoVentas.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-emerald-200 shadow-2xs flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Ganancias Netas</span>
                 <p className="text-sm font-black text-emerald-600">
-                  ${totalTodasLasVentas.toLocaleString()}
+                  ${gananciasNetas.toLocaleString()}
                 </p>
               </div>
             </div>
