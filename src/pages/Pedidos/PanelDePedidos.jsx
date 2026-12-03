@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { collection, onSnapshot, updateDoc, doc, getDocs, query, where, increment, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, getDocs, deleteDoc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useNavigate } from 'react-router-dom';
 
@@ -92,6 +92,18 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     );
     return () => unsubscribeInv();
   }, []);
+
+  // Eliminar permanentemente un pedido cancelado en Firestore
+  const eliminarPedidoCancelado = async (pedido) => {
+    if (!pedido?.firebaseId) return;
+    try {
+      await deleteDoc(doc(db, "pedidos", pedido.firebaseId));
+      triggerSuccessAlert("¡Pedido cancelado eliminado correctamente!");
+    } catch (error) {
+      console.error("Error al eliminar pedido cancelado:", error);
+      triggerErrorAlert("No se pudo eliminar el pedido cancelado");
+    }
+  };
 
   // Función para manejar el cambio de estado con la validación solicitada y abrir alerta central
   const manejarCambioEstado = (pedido, siguienteEstado) => {
@@ -333,7 +345,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
   const permiteEditar = filtroEstado !== "enviado" && filtroEstado !== "cancelado";
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden p-3 sm:p-4 bg-gradient-to-br from-white via-[#FAF8FF] to-[#FFF5F7] text-[#2D3142]">
+    <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-[#FAF8FF] to-[#FFF5F7] text-[#2D3142]">
       
       {/* Cabecera del Panel */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4 pb-3 border-b border-rose-100 shadow-xs px-3 bg-white/80 backdrop-blur-md rounded-2xl">
@@ -380,7 +392,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
         })}
       </div>
 
-      {/* Contenedor de Tarjetas de Pedidos */}
+      {/* Contenedor de Pedidos (Lista sofisticada en teléfono / Cuadrícula de 7 columnas en PC) */}
       <div className="flex-1 overflow-y-auto p-1">
         {pedidosFiltrados.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center p-8 text-center text-[#9EA2B3] border-2 border-dashed border-rose-200 rounded-3xl bg-white/50 shadow-inner gap-3">
@@ -388,7 +400,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <p className="text-[11px] sm:text-xs font-bold text-rose-400">No hay pedidos que coincidan con la búsqueda en esta categoría.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
+          <div className="flex flex-col lg:grid lg:grid-cols-7 gap-2">
             {pedidosFiltrados.map((pedido) => {
               const pestañaActual = pestañas.find(t => t.id === filtroEstado);
 
@@ -405,180 +417,298 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               const esCanceladoTab = filtroEstado === "cancelado";
               const esVentaDirecta = String(pedido.estadoventa || "").toLowerCase().trim() === "venta";
 
+              const badgePrecioClass = esCanceladoTab
+                ? 'bg-gradient-to-r from-red-500 to-rose-600'
+                : esVentaDirecta
+                  ? 'bg-gradient-to-r from-[#7C69EF] to-purple-600'
+                  : esTarjetaVerde 
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600' 
+                    : 'bg-gradient-to-r from-rose-500 to-pink-500';
+
+              const barraSuperiorClass = esCanceladoTab
+                ? 'bg-gradient-to-r from-red-400 via-rose-500 to-red-600'
+                : esVentaDirecta
+                  ? 'bg-gradient-to-r from-[#7C69EF] via-purple-500 to-indigo-600'
+                  : esTarjetaVerde 
+                    ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500' 
+                    : 'bg-gradient-to-r from-rose-400 via-pink-400 to-[#7C69EF]';
+
               return (
                 <div 
                   key={pedido.firebaseId} 
-                  className={`rounded-2xl sm:rounded-3xl p-3 sm:p-4.5 shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between gap-2.5 sm:gap-3.5 relative overflow-hidden group ${
+                  className={`rounded-2xl lg:rounded-xl p-2.5 lg:p-2 shadow-xs hover:shadow-md transition-all duration-200 flex flex-row lg:flex-col items-center lg:items-stretch justify-between gap-2 lg:gap-1.5 relative overflow-hidden group min-w-0 ${
                     esCanceladoTab
-                      ? 'bg-gradient-to-br from-red-50/90 via-white to-rose-100/60 border-2 border-red-300 shadow-red-500/10'
+                      ? 'bg-gradient-to-br from-red-50/90 via-white to-rose-100/60 border border-red-300 shadow-red-500/10'
                       : esVentaDirecta
-                        ? 'bg-gradient-to-br from-indigo-50/90 via-white to-purple-50/60 border-2 border-[#7C69EF]/40 shadow-indigo-500/10'
+                        ? 'bg-gradient-to-br from-indigo-50/90 via-white to-purple-50/60 border border-[#7C69EF]/40 shadow-indigo-500/10'
                         : esTarjetaVerde 
-                          ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 border-2 border-emerald-300 shadow-emerald-500/10' 
+                          ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 border border-emerald-300 shadow-emerald-500/10' 
                           : 'bg-white border border-rose-100 hover:border-[#7C69EF]/40'
                   }`}
                 >
-                  <div className={`absolute top-0 left-0 right-0 h-1.5 sm:h-2 ${
-                    esCanceladoTab
-                      ? 'bg-gradient-to-r from-red-400 via-rose-500 to-red-600'
-                      : esVentaDirecta
-                        ? 'bg-gradient-to-r from-[#7C69EF] via-purple-500 to-indigo-600'
-                        : esTarjetaVerde 
-                          ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500' 
-                          : 'bg-gradient-to-r from-rose-400 via-pink-400 to-[#7C69EF]'
-                  }`}></div>
+                  <div className={`absolute top-0 left-0 right-0 h-1 ${barraSuperiorClass}`}></div>
 
-                  <div className="space-y-1.5 sm:space-y-2.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[8px] sm:text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow-2xs truncate max-w-[65%] ${
-                        esCanceladoTab
-                          ? 'text-red-700 bg-red-100/90 border border-red-200'
-                          : esVentaDirecta
-                            ? 'text-[#7C69EF] bg-indigo-50 border border-indigo-200'
-                            : esTarjetaVerde 
-                              ? 'text-emerald-700 bg-emerald-100/80 border border-emerald-200' 
-                              : 'text-rose-600 bg-rose-50 border border-rose-100'
-                      }`} title={pedido.categoria || "General"}>
-                        {esCanceladoTab ? `Motivo: ${pedido.categoria || "Sin motivo"}` : (pedido.categoria || "General")} {esTarjetaVerde && "✨"}
-                      </span>
-                      
-                      <div className="flex items-center gap-1 shrink-0">
-                        {permiteEditar && (
-                          <button
-                            onClick={() => abrirModalEditar(pedido)}
-                            className="p-1.5 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 text-[10px] sm:text-xs font-bold transition-all shadow-2xs"
-                            title="Editar pedido"
-                          >
-                            ✏️
-                          </button>
-                        )}
-                        <span className="text-[8px] sm:text-[10px] font-mono font-bold bg-indigo-50 text-[#7C69EF] px-1.5 sm:px-2.5 py-0.5 rounded-md border border-indigo-100 shadow-2xs" title="ID del Pedido">
-                          ID: {pedido.id || pedido.firebaseId}
+                  {/* Vista Teléfono: Fila de lista sofisticada + botones solo con íconos */}
+                  <div className="flex lg:hidden items-center justify-between gap-2 w-full min-w-0 pt-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[9px] font-mono font-bold bg-indigo-50 text-[#7C69EF] px-1.5 py-0.5 rounded border border-indigo-100 shrink-0">
+                          #{String(pedido.id || pedido.firebaseId).slice(-4)}
                         </span>
+                        <h3 className={`text-xs font-black truncate ${
+                          esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-indigo-950' : esTarjetaVerde ? 'text-emerald-900' : 'text-[#2D3142]'
+                        }`}>
+                          {pedido.nombre} {pedido.apellido}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-2 text-[10px] text-[#6E7387] min-w-0">
+                        <span className={`font-black text-white px-2 py-0.5 rounded-md shrink-0 ${badgePrecioClass}`}>
+                          ${Number(pedido.precio || 0).toLocaleString()}
+                        </span>
+                        <span className="truncate">📍 {pedido.barrio || pedido.direccion || "Sin barrio"}</span>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-2">
-                      <h3 className={`text-[10px] sm:text-xs font-black transition-colors line-clamp-1 ${
-                        esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-indigo-950 group-hover:text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-900 group-hover:text-emerald-600' : 'text-[#2D3142] group-hover:text-[#7C69EF]'
-                      }`}>
-                        {pedido.nombre} {pedido.apellido}
-                      </h3>
-                      <span className={`text-[10px] sm:text-xs font-black text-white px-2 py-0.5 sm:py-1 rounded-xl shadow-xs self-start sm:self-auto shrink-0 ${
-                        esCanceladoTab
-                          ? 'bg-gradient-to-r from-red-500 to-rose-600 shadow-red-500/20'
-                          : esVentaDirecta
-                            ? 'bg-gradient-to-r from-[#7C69EF] to-purple-600 shadow-indigo-500/20'
-                            : esTarjetaVerde 
-                              ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/20' 
-                              : 'bg-gradient-to-r from-rose-500 to-pink-500'
-                      }`}>
-                        ${Number(pedido.precio || 0).toLocaleString()}
-                      </span>
-                    </div>
+                    {/* Botones en teléfono: solo íconos sin letras */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {permiteEditar && (
+                        <button
+                          onClick={() => abrirModalEditar(pedido)}
+                          className="w-8 h-8 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-700 flex items-center justify-center text-xs shadow-2xs transition-all"
+                          title="Editar pedido"
+                          aria-label="Editar pedido"
+                        >
+                          ✏️
+                        </button>
+                      )}
 
-                    <div className={`space-y-1 text-[10px] sm:text-xs p-2 sm:p-3 rounded-xl sm:rounded-2xl ${
-                      esCanceladoTab ? 'bg-red-50/50 text-red-900/80 border border-red-100/50' : esVentaDirecta ? 'bg-indigo-50/40 text-indigo-950/80 border border-indigo-100/50' : esTarjetaVerde ? 'bg-emerald-50/50 text-emerald-900/80 border border-emerald-100/50' : 'text-[#6E7387] pt-2 sm:pt-2.5 border-t border-rose-50 bg-[#FAF8FF]/50'
-                    }`}>
-                      <p className="flex items-center gap-1.5 truncate">
-                        <span className={esCanceladoTab ? 'text-red-500' : esVentaDirecta ? 'text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-500' : 'text-rose-400'}>✉</span> <span className="truncate">{pedido.correo}</span>
-                      </p>
-                      <p className="flex items-center gap-1.5">
-                        <span className={esCanceladoTab ? 'text-red-500' : esVentaDirecta ? 'text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-500' : 'text-rose-400'}>📱</span> <span className="truncate">{pedido.telefono}</span>
-                      </p>
-                      <p className="flex items-center gap-1.5 truncate">
-                        <span className={esCanceladoTab ? 'text-red-500' : esVentaDirecta ? 'text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-500' : 'text-rose-400'}>📍</span> <span className="truncate">{pedido.direccion} ({pedido.barrio || "Sin barrio"})</span>
-                      </p>
+                      <button
+                        onClick={() => abrirDetallesPedido(pedido)}
+                        className="w-8 h-8 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-100 flex items-center justify-center text-xs shadow-2xs transition-all"
+                        title="Ver detalles"
+                        aria-label="Ver detalles"
+                      >
+                        👁️
+                      </button>
+
+                      {filtroEstado === "pagado" && !esTarjetaVerde && !esVentaDirecta && (
+                        <button
+                          onClick={() => {
+                            const participantData = {
+                              participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
+                              participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
+                              participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
+                            };
+                            localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
+                            navigate('/boxgame', { state: participantData });
+                          }}
+                          className="w-8 h-8 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-100 flex items-center justify-center text-xs shadow-2xs transition-all"
+                          title="Bingo"
+                          aria-label="Bingo"
+                        >
+                          🎮
+                        </button>
+                      )}
+
+                      {pestañaActual && pestañaActual.siguienteEstado && (filtroEstado !== "pagado" || esTarjetaVerde) && (
+                        <button
+                          onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
+                          className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${
+                            esTarjetaVerde
+                              ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
+                              : 'bg-gradient-to-r from-rose-500 to-[#7C69EF]'
+                          }`}
+                          title={pestañaActual.textoBoton}
+                          aria-label={pestañaActual.textoBoton}
+                        >
+                          {filtroEstado === "pagado" ? "🚀" : "⏳"}
+                        </button>
+                      )}
+
+                      {filtroEstado !== "enviado" && filtroEstado !== "cancelado" && (
+                        <button
+                          onClick={() => abrirModalCancelar(pedido)}
+                          className="w-8 h-8 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center justify-center text-xs shadow-2xs transition-all"
+                          title="Cancelar pedido"
+                          aria-label="Cancelar pedido"
+                        >
+                          ❌
+                        </button>
+                      )}
+
+                      {filtroEstado === "cancelado" && (
+                        <button
+                          onClick={() => eliminarPedidoCancelado(pedido)}
+                          className="w-8 h-8 rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-2xs transition-all"
+                          title="Eliminar pedido cancelado"
+                          aria-label="Eliminar pedido cancelado"
+                        >
+                          🗑️
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* Botones de acción en la tarjeta */}
-                  <div className={`pt-2 sm:pt-2.5 border-t flex flex-col gap-1.5 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-indigo-100' : esTarjetaVerde ? 'border-emerald-100' : 'border-rose-50'}`}>
-                    
-                    {filtroEstado === "pagado" ? (
-                      <>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => abrirDetallesPedido(pedido)}
-                            className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-2 py-1.5 sm:py-2 rounded-xl text-[9px] sm:text-xs transition-all flex items-center justify-center gap-1 shadow-xs border border-indigo-100"
-                            title="Ver todos los detalles del pedido"
-                          >
-                            <span>👁️</span> <span className="hidden sm:inline">Ver más</span><span className="sm:hidden">Ver</span>
-                          </button>
-
-                          {!esTarjetaVerde && !esVentaDirecta && (
+                  {/* Vista PC (lg+): Tarjeta en cuadrícula de 7 columnas intacta */}
+                  <div className="hidden lg:flex lg:flex-col lg:justify-between lg:gap-1.5 lg:w-full lg:h-full min-w-0">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center justify-between gap-0.5 min-w-0">
+                        <span className={`text-[8px] font-black uppercase tracking-tight px-1 py-0.5 rounded-full truncate max-w-[60%] ${
+                          esCanceladoTab
+                            ? 'text-red-700 bg-red-100/90 border border-red-200'
+                            : esVentaDirecta
+                              ? 'text-[#7C69EF] bg-indigo-50 border border-indigo-200'
+                              : esTarjetaVerde 
+                                ? 'text-emerald-700 bg-emerald-100/80 border border-emerald-200' 
+                                : 'text-rose-600 bg-rose-50 border border-rose-100'
+                        }`} title={pedido.categoria || "General"}>
+                          {esCanceladoTab ? `Motivo: ${pedido.categoria || "Sin motivo"}` : (pedido.categoria || "General")} {esTarjetaVerde && "✨"}
+                        </span>
+                        
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {permiteEditar && (
                             <button
-                              onClick={() => {
-                                const participantData = {
-                                  participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
-                                  participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
-                                  participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
-                                };
-                                localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
-                                navigate('/boxgame', { state: participantData });
-                              }}
-                              className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 font-extrabold px-2 py-1.5 sm:py-2 rounded-xl text-[9px] sm:text-xs transition-all flex items-center justify-center gap-1 shadow-xs border border-emerald-100"
-                              title="Jugar Bingo con los datos de este cliente"
+                              onClick={() => abrirModalEditar(pedido)}
+                              className="p-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200 text-[9px] font-bold transition-all"
+                              title="Editar pedido"
                             >
-                              <span>🎮</span> Bingo
+                              ✏️
                             </button>
                           )}
+                          <span className="text-[8px] font-mono font-bold bg-indigo-50 text-[#7C69EF] px-1 py-0.5 rounded border border-indigo-100 truncate max-w-[56px]" title={`ID: ${pedido.id || pedido.firebaseId}`}>
+                            #{String(pedido.id || pedido.firebaseId).slice(-4)}
+                          </span>
                         </div>
+                      </div>
 
-                        {esTarjetaVerde && pestañaActual && pestañaActual.siguienteEstado && (
-                          <button
-                            onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                            className="w-full font-black py-1.5 sm:py-2 px-2 rounded-xl text-[9px] sm:text-xs transition-all text-center shadow-2xs border bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-emerald-500/20 border-emerald-400"
-                          >
-                            {pestañaActual.textoBoton} 🚀
-                          </button>
-                        )}
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <h3 className={`text-[10px] font-black transition-colors truncate ${
+                          esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-indigo-950 group-hover:text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-900 group-hover:text-emerald-600' : 'text-[#2D3142] group-hover:text-[#7C69EF]'
+                        }`} title={`${pedido.nombre} ${pedido.apellido}`}>
+                          {pedido.nombre} {pedido.apellido}
+                        </h3>
+                        <span className={`text-[10px] font-black text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
+                          ${Number(pedido.precio || 0).toLocaleString()}
+                        </span>
+                      </div>
 
-                        <button
-                          onClick={() => abrirModalCancelar(pedido)}
-                          className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1.5 px-2 rounded-xl text-[9px] sm:text-xs transition-all text-center shadow-2xs"
-                        >
-                          Cancelar ❌
-                        </button>
-                      </>
-                    ) : filtroEstado === "enviado" || filtroEstado === "cancelado" ? (
-                      <button
-                        onClick={() => abrirDetallesPedido(pedido)}
-                        className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-3 py-1.5 sm:py-2 rounded-xl text-[9px] sm:text-xs transition-all flex items-center justify-center gap-1.5 shadow-xs border border-indigo-100"
-                        title="Ver todos los detalles del pedido"
-                      >
-                        <span>👁️</span> Ver más
-                      </button>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => abrirDetallesPedido(pedido)}
-                            className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-2 py-1.5 sm:py-2 rounded-xl text-[9px] sm:text-xs transition-all flex items-center justify-center gap-1 shadow-xs border border-indigo-100"
-                            title="Ver todos los detalles del pedido"
-                          >
-                            <span>👁</span> <span className="hidden sm:inline">Ver más</span><span className="sm:hidden">Ver</span>
-                          </button>
+                      <div className={`space-y-0.5 text-[9px] p-1.5 rounded-md min-w-0 ${
+                        esCanceladoTab ? 'bg-red-50/50 text-red-900/80 border border-red-100/50' : esVentaDirecta ? 'bg-indigo-50/40 text-indigo-950/80 border border-indigo-100/50' : esTarjetaVerde ? 'bg-emerald-50/50 text-emerald-900/80 border border-emerald-100/50' : 'text-[#6E7387] border-t border-rose-50 bg-[#FAF8FF]/50'
+                      }`}>
+                        <p className="flex items-center gap-0.5 truncate" title={pedido.correo}>
+                          <span className="shrink-0">✉</span> <span className="truncate">{pedido.correo}</span>
+                        </p>
+                        <p className="flex items-center gap-0.5 truncate" title={pedido.telefono}>
+                          <span className="shrink-0">📱</span> <span className="truncate">{pedido.telefono}</span>
+                        </p>
+                        <p className="flex items-center gap-0.5 truncate" title={`${pedido.direccion} (${pedido.barrio || "Sin barrio"})`}>
+                          <span className="shrink-0">📍</span> <span className="truncate">{pedido.direccion} ({pedido.barrio || "Sin barrio"})</span>
+                        </p>
+                      </div>
+                    </div>
 
-                          {pestañaActual && pestañaActual.siguienteEstado && (
+                    <div className={`pt-1 border-t flex flex-col gap-1 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-indigo-100' : esTarjetaVerde ? 'border-emerald-100' : 'border-rose-50'}`}>
+                      {filtroEstado === "pagado" ? (
+                        <>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              onClick={() => abrirDetallesPedido(pedido)}
+                              className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                              title="Ver todos los detalles del pedido"
+                            >
+                              <span>👁️</span> <span className="truncate">Ver</span>
+                            </button>
+
+                            {!esTarjetaVerde && !esVentaDirecta && (
+                              <button
+                                onClick={() => {
+                                  const participantData = {
+                                    participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
+                                    participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
+                                    participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
+                                  };
+                                  localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
+                                  navigate('/boxgame', { state: participantData });
+                                }}
+                                className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-emerald-100 truncate"
+                                title="Jugar Bingo con los datos de este cliente"
+                              >
+                                <span>🎮</span> <span className="truncate">Bingo</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {esTarjetaVerde && pestañaActual && pestañaActual.siguienteEstado && (
                             <button
                               onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                              className="flex-1 bg-gradient-to-r from-rose-500 to-[#7C69EF] hover:opacity-90 text-white font-black py-1.5 sm:py-2 px-2 rounded-xl text-[9px] sm:text-xs transition-all text-center shadow-xs truncate"
+                              className="w-full font-black py-1 px-1 rounded-md text-[9px] transition-all text-center border bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white border-emerald-400 truncate"
                             >
-                              {pestañaActual.textoBoton} ⏳
+                              {pestañaActual.textoBoton} 🚀
                             </button>
                           )}
+
+                          <button
+                            onClick={() => abrirModalCancelar(pedido)}
+                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                          >
+                            Cancelar ❌
+                          </button>
+                        </>
+                      ) : filtroEstado === "cancelado" ? (
+                        <div className="flex flex-col gap-0.5">
+                          <button
+                            onClick={() => abrirDetallesPedido(pedido)}
+                            className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                            title="Ver todos los detalles del pedido"
+                          >
+                            <span>👁️</span> <span className="truncate">Ver más</span>
+                          </button>
+                          <button
+                            onClick={() => eliminarPedidoCancelado(pedido)}
+                            className="w-full bg-red-600 hover:bg-red-700 text-white font-black px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 truncate"
+                            title="Eliminar pedido cancelado"
+                          >
+                            <span>🗑️</span> <span className="truncate">Eliminar</span>
+                          </button>
                         </div>
-
+                      ) : filtroEstado === "enviado" ? (
                         <button
-                          onClick={() => abrirModalCancelar(pedido)}
-                          className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1.5 px-2 rounded-xl text-[9px] sm:text-xs transition-all text-center shadow-2xs"
+                          onClick={() => abrirDetallesPedido(pedido)}
+                          className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                          title="Ver todos los detalles del pedido"
                         >
-                          Cancelar ❌
+                          <span>👁️</span> <span className="truncate">Ver más</span>
                         </button>
-                      </>
-                    )}
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              onClick={() => abrirDetallesPedido(pedido)}
+                              className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                              title="Ver todos los detalles del pedido"
+                            >
+                              <span>👁</span> <span className="truncate">Ver</span>
+                            </button>
 
+                            {pestañaActual && pestañaActual.siguienteEstado && (
+                              <button
+                                onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
+                                className="flex-1 bg-gradient-to-r from-rose-500 to-[#7C69EF] hover:opacity-90 text-white font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                              >
+                                {pestañaActual.textoBoton} ⏳
+                              </button>
+                            )}
+                          </div>
+
+                          <button
+                            onClick={() => abrirModalCancelar(pedido)}
+                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                          >
+                            Cancelar ❌
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                 </div>

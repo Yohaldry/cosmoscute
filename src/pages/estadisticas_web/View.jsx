@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "../../firebase";
 
 export default function View({ categorias, inventario, setIsAddModalOpen, setIsEditModalOpen, setEditingItemData }) {
@@ -9,6 +9,10 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   const [visitasMensual, setVisitasMensual] = useState(0);
   const [visitasAnual, setVisitasAnual] = useState(0);
   const [loadingVisitas, setLoadingVisitas] = useState(true);
+  const [inventarioLocal, setInventarioLocal] = useState(Array.isArray(inventario) ? inventario : []);
+  const [categoriasLocal, setCategoriasLocal] = useState(Array.isArray(categorias) ? categorias : []);
+  const [pedidosLocal, setPedidosLocal] = useState([]);
+  const [velasAnimadas, setVelasAnimadas] = useState(false);
   
   // Estados para datos de fuentes de tráfico (Redes Sociales)
   const [fuentesTráfico, setFuentesTráfico] = useState({
@@ -24,8 +28,63 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   const [datosGraficoMensual, setDatosGraficoMensual] = useState([]);
   const [datosGraficoAnual, setDatosGraficoAnual] = useState([]);
 
-  const [activeTab, setActiveTab] = useState("visitas");
+  // Pestaña predeterminada: Facturación primero
+  const [activeTab, setActiveTab] = useState("facturacion");
   const [filtroPeriodo, setFiltroPeriodo] = useState("hoy");
+
+  useEffect(() => {
+    const timer = requestAnimationFrame(() => {
+      setTimeout(() => setVelasAnimadas(true), 80);
+    });
+    return () => cancelAnimationFrame(timer);
+  }, []);
+
+  useEffect(() => {
+    if (Array.isArray(inventario) && inventario.length > 0) {
+      setInventarioLocal(inventario);
+    }
+  }, [inventario]);
+
+  useEffect(() => {
+    if (Array.isArray(categorias) && categorias.length > 0) {
+      setCategoriasLocal(categorias);
+    }
+  }, [categorias]);
+
+  useEffect(() => {
+    const unsubscribeInv = onSnapshot(
+      collection(db, "inventario"),
+      (snapshot) => {
+        const docsInv = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setInventarioLocal(docsInv);
+      },
+      (err) => console.error("Error al escuchar inventario en View:", err)
+    );
+
+    const unsubscribeCats = onSnapshot(
+      collection(db, "categorias"),
+      (snapshot) => {
+        const docsCats = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setCategoriasLocal(docsCats);
+      },
+      (err) => console.error("Error al escuchar categorias en View:", err)
+    );
+
+    const unsubscribePedidos = onSnapshot(
+      collection(db, "pedidos"),
+      (snapshot) => {
+        const docsPedidos = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setPedidosLocal(docsPedidos);
+      },
+      (err) => console.error("Error al escuchar pedidos en View:", err)
+    );
+
+    return () => {
+      unsubscribeInv();
+      unsubscribeCats();
+      unsubscribePedidos();
+    };
+  }, []);
 
   useEffect(() => {
     // 1. Obtener estadísticas generales y fuentes de tráfico globales
@@ -99,7 +158,6 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
         setDatosGraficoSemanal(historialSemanal);
 
         // --- B. MENSUAL (Días del mes actual en paralelo) ---
-        const mesStr = String(mesActual + 1).padStart(2, '0');
         const promesasMes = [];
         for (let i = 1; i <= diaDelMes; i++) {
           const dMes = new Date(anioActual, mesActual, i);
@@ -163,28 +221,122 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
     };
   }, []);
 
-  const listaInventario = inventario || [];
+  const parseNumero = (valor) => {
+    if (typeof valor === "number") return Number.isFinite(valor) ? valor : 0;
+    if (typeof valor === "string") {
+      const limpio = valor.replace(/[^0-9.-]/g, "");
+      const num = Number(limpio);
+      return Number.isFinite(num) ? num : 0;
+    }
+    return 0;
+  };
+
+  const formatearFechaPedido = (pedido) => {
+    const raw = pedido?.fechaCreacion || pedido?.fecha || pedido?.createdAt;
+    if (!raw) return null;
+    if (typeof raw === "string") return raw;
+    if (typeof raw?.toDate === "function") {
+      return raw.toDate().toLocaleDateString("es-CO");
+    }
+    if (typeof raw?.seconds === "number") {
+      return new Date(raw.seconds * 1000).toLocaleDateString("es-CO");
+    }
+    if (raw instanceof Date) {
+      return raw.toLocaleDateString("es-CO");
+    }
+    return null;
+  };
+
+  const obtenerTimestampPedido = (pedido) => {
+    const raw = pedido?.fechaCreacion || pedido?.fecha || pedido?.createdAt;
+    if (!raw) return 0;
+    if (typeof raw?.toMillis === "function") return raw.toMillis();
+    if (typeof raw?.seconds === "number") return raw.seconds * 1000;
+    if (raw instanceof Date) return raw.getTime();
+    if (typeof raw === "number") return raw;
+    const parsed = Date.parse(raw);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
+  const buscarFechaPedidoProducto = (nombreProducto) => {
+    const objetivo = String(nombreProducto || "").trim().toLowerCase();
+    if (!objetivo || !Array.isArray(pedidosLocal) || pedidosLocal.length === 0) {
+      return "Sin fecha";
+    }
+
+    const pedidosOrdenados = [...pedidosLocal].sort(
+      (a, b) => obtenerTimestampPedido(b) - obtenerTimestampPedido(a)
+    );
+
+    for (const ped of pedidosOrdenados) {
+      const prods = Array.isArray(ped.productos) ? ped.productos : [];
+      const coincide = prods.some((p) => {
+        const nombreItem = typeof p === "object" ? (p.name || p.nombre || "") : String(p);
+        return String(nombreItem).trim().toLowerCase() === objetivo;
+      });
+      if (coincide) {
+        return formatearFechaPedido(ped) || "Sin fecha";
+      }
+    }
+
+    return "Sin fecha";
+  };
+
+  const listaInventario = inventarioLocal.length > 0 ? inventarioLocal : (inventario || []);
+  const listaCategorias = categoriasLocal.length > 0 ? categoriasLocal : (Array.isArray(categorias) ? categorias : []);
+  const totalCategorias = listaCategorias.length;
   const totalItemsCatalogo = listaInventario.length;
   const productosActivos = listaInventario.filter(item => item.estado === true).length;
   const productosInactivos = totalItemsCatalogo - productosActivos;
   
   // Suma de todas las unidades usando "udisponibles"
-  const stockTotalUnidades = listaInventario.reduce((acc, item) => acc + (Number(item.udisponibles) || 0), 0);
+  const stockTotalUnidades = listaInventario.reduce((acc, item) => acc + parseNumero(item.udisponibles), 0);
 
   // Inversión Stock: suma de (costo * udisponibles)
   const valorInventarioCosto = listaInventario.reduce((acc, item) => {
-    const costo = Number(item.costo) || 0;
-    const stock = Number(item.udisponibles) || 0;
+    const costo = parseNumero(item.costo);
+    const stock = parseNumero(item.udisponibles);
     return acc + (costo * stock);
   }, 0);
 
   // Ganancias Futuras: suma de ((precio - costo) * udisponibles)
   const gananciasFuturas = listaInventario.reduce((acc, item) => {
-    const precio = Number(item.precio) || 0;
-    const costo = Number(item.costo) || 0;
-    const stock = Number(item.udisponibles) || 0;
+    const precio = parseNumero(item.precio ?? item.price);
+    const costo = parseNumero(item.costo);
+    const stock = parseNumero(item.udisponibles);
     return acc + ((precio - costo) * stock);
   }, 0);
+
+  // Lista para la tabla/lista: ordenada de menor a mayor monto
+  const productosVendidos = listaInventario
+    .map((item) => {
+      const rawVendidas = item.uvendidas ?? item.unidadesVendidas ?? item.vendidas ?? 0;
+      const vendidos = parseNumero(rawVendidas);
+      const precioUnitario = parseNumero(item.precio ?? item.price);
+      const totalProducto = vendidos * precioUnitario;
+      const nombreProd = item.nombre || item.name || "Producto sin nombre";
+      const fechaPedido = buscarFechaPedidoProducto(nombreProd);
+      return {
+        ...item,
+        nombreProd,
+        vendidos,
+        precioUnitario,
+        totalProducto,
+        fechaPedido,
+      };
+    })
+    .filter((item) => item.vendidos > 0)
+    .sort((a, b) => a.totalProducto - b.totalProducto);
+
+  // Datos para el gráfico de velas: ordenados de MAYOR a MENOR monto
+  const velasProductos = [...productosVendidos].sort(
+    (a, b) => b.totalProducto - a.totalProducto
+  );
+
+  const maxTotalVela = Math.max(...velasProductos.map((p) => p.totalProducto), 1);
+
+  const totalUnidadesVendidas = productosVendidos.reduce((acc, p) => acc + p.vendidos, 0);
+  const totalTodasLasVentas = productosVendidos.reduce((acc, p) => acc + p.totalProducto, 0);
 
   const obtenerDatosVisitasFiltro = () => {
     switch (filtroPeriodo) {
@@ -239,10 +391,10 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   const infoFiltro = obtenerDatosVisitasFiltro();
   const datosActualesGrafico = infoFiltro.datosGrafico.length > 0 ? infoFiltro.datosGrafico : [{ label: "Sin datos", visitas: 0 }];
 
-  // Coordenadas para el Gráfico SVG de Trading
+  // Coordenadas para el Gráfico SVG de Trading (Visitas)
   const maxVisitas = Math.max(...datosActualesGrafico.map(d => d.visitas), 5);
   const minVisitas = 0;
-  const chartHeight = 150;
+  const chartHeight = 160;
   const chartWidth = 700;
 
   const puntosCoordenadas = datosActualesGrafico.map((item, index) => {
@@ -259,64 +411,246 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   const calcularPorcentajeFuente = (valor) => Math.round((valor / totalFuentesSuma) * 100);
 
   return (
-    <div className="h-full overflow-y-auto space-y-2 p-2 w-full text-[10px]">
+    <div className="h-full overflow-y-auto space-y-3 p-3 w-full text-xs">
       
       {/* Cabecera del Panel */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-purple-100 pb-1.5 gap-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-purple-100 pb-2 gap-2">
         <div>
-          <h2 className="text-[11px] font-black text-slate-800 uppercase tracking-wider flex items-center gap-1">
+          <h2 className="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
             <span>📊</span> Panel de Rendimiento y Estadísticas
           </h2>
-          <p className="text-[9px] text-slate-500 font-medium">Métricas de audiencia e indicadores de inventario en tiempo real.</p>
+          <p className="text-[11px] text-slate-500 font-medium">Métricas de audiencia e indicadores de inventario en tiempo real.</p>
         </div>
-        <div className="flex items-center gap-1">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[8px] font-black shadow-2xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             En Línea
           </span>
         </div>
       </div>
 
-      {/* Selector de Pestañas */}
-      <div className="flex items-center gap-1 bg-purple-50/60 p-0.5 rounded-lg border border-purple-100 w-fit">
-        <button
-          onClick={() => setActiveTab("visitas")}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black transition-all duration-300 ease-in-out ${
-            activeTab === "visitas"
-              ? "bg-[#7C69EF] text-white shadow-2xs scale-[1.02]"
-              : "text-slate-600 hover:text-purple-700 hover:bg-white/50"
-          }`}
-        >
-          <span>🌐</span> Rendimiento Web
-        </button>
-        <button
-          onClick={() => setActiveTab("inventario")}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black transition-all duration-300 ease-in-out ${
-            activeTab === "inventario"
-              ? "bg-[#7C69EF] text-white shadow-2xs scale-[1.02]"
-              : "text-slate-600 hover:text-purple-700 hover:bg-white/50"
-          }`}
-        >
-          <span>📦</span> Catálogo e Inventario
-        </button>
+      {/* Selector de Pestañas alineado en una sola línea */}
+      <div className="w-full overflow-x-auto pb-1 scrollbar-none">
+        <div className="flex items-center gap-1 bg-purple-50/70 p-1 rounded-xl border border-purple-100 w-max min-w-full sm:w-fit flex-nowrap">
+          <button
+            onClick={() => setActiveTab("facturacion")}
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black whitespace-nowrap transition-all duration-300 ease-in-out ${
+              activeTab === "facturacion"
+                ? "bg-[#7C69EF] text-white shadow-xs scale-[1.02]"
+                : "text-slate-600 hover:text-purple-700 hover:bg-white/60"
+            }`}
+          >
+            <span>🧾</span> Facturación
+          </button>
+          <button
+            onClick={() => setActiveTab("visitas")}
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black whitespace-nowrap transition-all duration-300 ease-in-out ${
+              activeTab === "visitas"
+                ? "bg-[#7C69EF] text-white shadow-xs scale-[1.02]"
+                : "text-slate-600 hover:text-purple-700 hover:bg-white/60"
+            }`}
+          >
+            <span>🌐</span> Rendimiento Web
+          </button>
+          <button
+            onClick={() => setActiveTab("inventario")}
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black whitespace-nowrap transition-all duration-300 ease-in-out ${
+              activeTab === "inventario"
+                ? "bg-[#7C69EF] text-white shadow-xs scale-[1.02]"
+                : "text-slate-600 hover:text-purple-700 hover:bg-white/60"
+            }`}
+          >
+            <span>📦</span> Catálogo e Inventario
+          </button>
+        </div>
       </div>
 
-      <div className="space-y-2 pb-4">
+      <div className="space-y-3 pb-4">
         
+        {activeTab === "facturacion" && (
+          <div className="space-y-2.5 animate-fadeIn">
+            <div className="flex items-center justify-between bg-purple-50/50 px-3 py-2 rounded-xl border border-purple-100">
+              <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🧾</span> Facturación por Unidades Vendidas
+              </h3>
+              <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-md">
+                {productosVendidos.length} {productosVendidos.length === 1 ? "producto" : "productos"}
+              </span>
+            </div>
+
+            {/* Resumen de unidades vendidas y total de todas las ventas */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-purple-100 shadow-2xs flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Unidades Vendidas</span>
+                <p className="text-sm font-black text-[#7C69EF]">
+                  {totalUnidadesVendidas.toLocaleString()} un.
+                </p>
+              </div>
+
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-emerald-100 shadow-2xs flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Total Todas las Ventas</span>
+                <p className="text-sm font-black text-emerald-600">
+                  ${totalTodasLasVentas.toLocaleString()}
+                </p>
+              </div>
+            </div>
+
+            {/* En Móvil: Primero Gráfico de Velas y Después Lista | En Escritorio: 2 Columnas */}
+            <div className="flex flex-col lg:grid lg:grid-cols-2 gap-3 items-stretch">
+              
+              {/* GRÁFICO DE VELAS: Primero en móvil, derecha en escritorio */}
+              <div className="order-1 lg:order-2 bg-gradient-to-br from-white via-purple-50/60 to-pink-50/40 p-3 rounded-xl border border-purple-200/80 shadow-xs flex flex-col justify-between gap-2 min-w-0">
+                <div className="flex items-center justify-between border-b border-purple-100 pb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-purple-950">
+                      Velas Trading Mayor → Menor ({velasProductos.length})
+                    </h4>
+                  </div>
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-gradient-to-r from-emerald-500 via-purple-600 to-pink-500 text-white shadow-2xs">
+                    Mayor → Menor
+                  </span>
+                </div>
+
+                {velasProductos.length === 0 ? (
+                  <div className="h-64 flex items-center justify-center text-xs font-bold text-slate-400 bg-white/80 rounded-xl border border-purple-100">
+                    Sin velas disponibles para mostrar.
+                  </div>
+                ) : (
+                  <div className="w-full h-64 bg-white/95 rounded-xl px-2 pt-6 pb-3 border border-purple-100 shadow-inner overflow-x-auto">
+                    <div className="h-full min-w-max flex items-end gap-1.5">
+                      {velasProductos.map((vela, idx) => {
+                        const alturaPorcentaje = Math.max(
+                          14,
+                          Math.round((vela.totalProducto / maxTotalVela) * 72)
+                        );
+                        const esAlcista = idx % 2 === 0;
+                        const delayMs = idx * 65;
+
+                        return (
+                          <div
+                            key={vela.id || idx}
+                            className="h-full flex flex-col items-center justify-end w-14 shrink-0 group"
+                          >
+                            {/* Valor encima de la vela */}
+                            <span
+                              className={`text-[9px] font-black mb-1 px-1 py-0.5 rounded-full border shadow-2xs transition-all duration-700 truncate max-w-full ${
+                                velasAnimadas ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
+                              } ${
+                                esAlcista
+                                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                                  : "text-purple-700 bg-purple-50 border-purple-200"
+                              }`}
+                              style={{ transitionDelay: `${delayMs + 200}ms` }}
+                              title={`$${vela.totalProducto.toLocaleString()}`}
+                            >
+                              ${vela.totalProducto.toLocaleString()}
+                            </span>
+
+                            {/* Cuerpo y mecha de la vela con crecimiento animado */}
+                            <div className="relative flex-1 w-full flex flex-col items-center justify-end">
+                              <div
+                                className="w-full flex flex-col items-center justify-end transition-all duration-1000 ease-out"
+                                style={{
+                                  height: velasAnimadas ? `${alturaPorcentaje}%` : "0%",
+                                  transitionDelay: `${delayMs}ms`,
+                                }}
+                              >
+                                {/* Mecha superior */}
+                                <div
+                                  className={`w-0.5 h-2 rounded-full ${
+                                    esAlcista ? "bg-emerald-500" : "bg-pink-500"
+                                  }`}
+                                />
+                                {/* Cuerpo de la vela en degradado */}
+                                <div
+                                  className={`w-4 flex-1 min-h-[12px] rounded-md shadow-xs border transition-transform duration-200 group-hover:scale-105 ${
+                                    esAlcista
+                                      ? "bg-gradient-to-b from-emerald-400 via-teal-500 to-purple-500 border-emerald-300/80"
+                                      : "bg-gradient-to-b from-pink-400 via-purple-500 to-indigo-600 border-pink-300/80"
+                                  }`}
+                                />
+                                {/* Mecha inferior */}
+                                <div
+                                  className={`w-0.5 h-1.5 rounded-full ${
+                                    esAlcista ? "bg-purple-500" : "bg-indigo-600"
+                                  }`}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Burbuja flotante con el nombre del producto debajo de la vela */}
+                            <div
+                              className="mt-1.5 w-full flex justify-center"
+                              title={`${vela.nombreProd} — $${vela.totalProducto.toLocaleString()} (${vela.vendidos} un.)`}
+                            >
+                              <span
+                                className={`inline-block max-w-full truncate px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase shadow-sm border transition-all duration-300 group-hover:-translate-y-1 ${
+                                  esAlcista
+                                    ? "bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-900 border-emerald-200/90"
+                                    : "bg-gradient-to-r from-purple-50 to-pink-50 text-purple-950 border-purple-200/90"
+                                }`}
+                              >
+                                {vela.nombreProd}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* LISTA DE PRODUCTOS: Después del gráfico en móvil, izquierda en escritorio */}
+              <div className="order-2 lg:order-1 bg-white/95 backdrop-blur-md rounded-xl border border-purple-100 shadow-2xs overflow-hidden max-h-[210px] lg:max-h-80 overflow-y-auto">
+                {productosVendidos.length === 0 ? (
+                  <div className="p-6 text-center text-xs font-bold text-slate-400">
+                    No hay productos en el inventario con unidades vendidas mayor a 0.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-purple-50">
+                    {productosVendidos.map((prod, idx) => (
+                      <div
+                        key={prod.id || idx}
+                        className="px-3 py-2 flex items-center justify-between gap-2.5 hover:bg-purple-50/40 transition-colors"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-black text-slate-800 truncate uppercase leading-snug">
+                            {prod.nombreProd}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-500 truncate leading-snug mt-0.5">
+                            <span className="font-black text-[#7C69EF]">{prod.vendidos}</span> × ${prod.precioUnitario.toLocaleString()} • 📅 {prod.fechaPedido}
+                          </p>
+                        </div>
+
+                        <span className="text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg shrink-0">
+                          ${prod.totalProducto.toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+            </div>
+          </div>
+        )}
+
         {activeTab === "visitas" && (
-          <div className="space-y-2 animate-fadeIn">
+          <div className="space-y-3 animate-fadeIn">
             
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-purple-50/40 p-1.5 rounded-lg border border-purple-100">
-              <h3 className="text-[9px] font-black text-purple-900 uppercase tracking-wider flex items-center gap-1">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-purple-50/50 p-2.5 rounded-xl border border-purple-100">
+              <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider flex items-center gap-1.5">
                 <span>🌐</span> Rendimiento de Audiencia Web
               </h3>
               
-              <div className="flex items-center gap-1">
-                <span className="text-[8px] font-extrabold text-slate-500">Período:</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-extrabold text-slate-500">Período:</span>
                 <select
                   value={filtroPeriodo}
                   onChange={(e) => setFiltroPeriodo(e.target.value)}
-                  className="bg-white border border-purple-200 rounded px-1.5 py-0.5 text-[9px] font-bold text-slate-800 focus:outline-none focus:border-[#7C69EF] shadow-2xs cursor-pointer"
+                  className="bg-white border border-purple-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#7C69EF] shadow-2xs cursor-pointer"
                 >
                   <option value="hoy">Diaria (Hoy)</option>
                   <option value="semana">Semanal (7 Días)</option>
@@ -327,37 +661,37 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
             </div>
 
             {/* Tarjetas compactas en 2 columnas */}
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs flex flex-col justify-between relative overflow-hidden group hover:border-purple-300 transition-all">
-                <div className="absolute -right-2 -bottom-2 w-10 h-10 bg-purple-100/50 rounded-full blur-xs"></div>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-xl border border-purple-100 shadow-2xs flex flex-col justify-between relative overflow-hidden group hover:border-purple-300 transition-all">
+                <div className="absolute -right-2 -bottom-2 w-12 h-12 bg-purple-100/50 rounded-full blur-xs"></div>
                 <div className="relative z-10 flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider px-1 py-0.2 rounded bg-purple-100 text-purple-700">Histórico</span>
-                  <div className="w-5 h-5 rounded bg-gradient-to-br from-purple-500 to-[#7C69EF] text-white flex items-center justify-center text-[9px] shadow-2xs">
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-purple-100 text-purple-700">Histórico</span>
+                  <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-purple-500 to-[#7C69EF] text-white flex items-center justify-center text-xs shadow-2xs">
                     🌐
                   </div>
                 </div>
-                <div className="relative z-10 mt-1">
-                  <p className="text-[8px] text-slate-400 font-bold uppercase tracking-wider truncate">Visitas Totales</p>
-                  <p className="text-xs font-black text-[#7C69EF] mt-0.2 tracking-tight">
+                <div className="relative z-10 mt-1.5">
+                  <p className="text-[11px] text-slate-500 font-bold uppercase tracking-wider truncate">Visitas Totales</p>
+                  <p className="text-base font-black text-[#7C69EF] mt-0.5 tracking-tight">
                     {loadingVisitas ? "..." : totalVisitas.toLocaleString()}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs flex flex-col justify-between relative overflow-hidden group hover:border-purple-300 transition-all">
-                <div className={`absolute -right-2 -bottom-2 w-10 h-10 ${infoFiltro.blob} rounded-full blur-xs`}></div>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-xl border border-purple-100 shadow-2xs flex flex-col justify-between relative overflow-hidden group hover:border-purple-300 transition-all">
+                <div className={`absolute -right-2 -bottom-2 w-12 h-12 ${infoFiltro.blob} rounded-full blur-xs`}></div>
                 <div className="relative z-10 flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider px-1 py-0.2 rounded bg-pink-100 text-pink-700">
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-pink-100 text-pink-700">
                     {infoFiltro.badge}
                   </span>
-                  <div className={`w-5 h-5 rounded bg-gradient-to-br ${infoFiltro.gradiente} text-white flex items-center justify-center text-[9px] shadow-2xs`}>
+                  <div className={`w-6 h-6 rounded-lg bg-gradient-to-br ${infoFiltro.gradiente} text-white flex items-center justify-center text-xs shadow-2xs`}>
                     📈
                   </div>
                 </div>
-                <div className="relative z-10 mt-1">
-                  <p className="text-[8px] text-slate-400 font-bold uppercase tracking-wider truncate">{infoFiltro.titulo}</p>
-                  <p className={`text-xs font-black ${infoFiltro.color} mt-0.2 tracking-tight`}>
+                <div className="relative z-10 mt-1.5">
+                  <p className="text-[11px] text-slate-500 font-bold uppercase tracking-wider truncate">{infoFiltro.titulo}</p>
+                  <p className={`text-base font-black ${infoFiltro.color} mt-0.5 tracking-tight`}>
                     {loadingVisitas ? "..." : infoFiltro.valor.toLocaleString()}
                   </p>
                 </div>
@@ -366,20 +700,20 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
             </div>
 
             {/* Gráfico de Trading Profesional Compacto */}
-            <div className="bg-slate-950 p-2 rounded-xl border border-purple-900/50 shadow-md space-y-1 text-white">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1">
-                <div className="flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                  <h4 className="text-[9px] font-black uppercase tracking-wider text-slate-200">
+            <div className="bg-slate-950 p-3 rounded-xl border border-purple-900/50 shadow-md space-y-2 text-white">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-200">
                     Terminal XAU / WEB ({filtroPeriodo.toUpperCase()})
                   </h4>
                 </div>
-                <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
                   {infoFiltro.subLabel}
                 </span>
               </div>
 
-              <div className="relative w-full h-24 md:h-32 bg-slate-900/80 rounded-lg p-1 border border-slate-800 overflow-hidden">
+              <div className="relative w-full h-32 md:h-40 bg-slate-900/80 rounded-lg p-2 border border-slate-800 overflow-hidden">
                 <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-full overflow-visible">
                   <defs>
                     <linearGradient id="tradingGradient" x1="0" y1="0" x2="0" y2="1">
@@ -397,7 +731,7 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
                       d={pathSvgString} 
                       fill="none" 
                       stroke="#A855F7" 
-                      strokeWidth="2" 
+                      strokeWidth="2.5" 
                       strokeLinecap="round" 
                       strokeLinejoin="round" 
                     />
@@ -408,11 +742,11 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
                       <circle 
                         cx={p.x} 
                         cy={p.y} 
-                        r="3" 
+                        r="3.5" 
                         className="fill-[#7C69EF] stroke-white stroke-1 transition-all duration-300 group-hover/node:scale-150" 
                       />
-                      <foreignObject x={p.x - 30} y={p.y - 30} width="60" height="24" className="overflow-visible opacity-0 group-hover/node:opacity-100 transition-opacity z-30 pointer-events-none">
-                        <div className="bg-slate-900 border border-purple-500 text-white text-[8px] font-bold rounded px-1 py-0.2 text-center shadow-md">
+                      <foreignObject x={p.x - 36} y={p.y - 34} width="72" height="26" className="overflow-visible opacity-0 group-hover/node:opacity-100 transition-opacity z-30 pointer-events-none">
+                        <div className="bg-slate-900 border border-purple-500 text-white text-[10px] font-bold rounded px-1.5 py-0.5 text-center shadow-md">
                           {p.label}: {p.visitas}
                         </div>
                       </foreignObject>
@@ -421,7 +755,7 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
                 </svg>
               </div>
 
-              <div className="flex justify-between px-1 text-[8px] font-mono font-bold text-slate-400 overflow-x-auto gap-1">
+              <div className="flex justify-between px-1 text-[10px] font-mono font-bold text-slate-400 overflow-x-auto gap-1.5">
                 {datosActualesGrafico.map((item, index) => (
                   <div key={index} className="text-center shrink-0">
                     {item.label}
@@ -431,104 +765,104 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
             </div>
 
             {/* Procedencia de Visitas / Redes Sociales */}
-            <div className="bg-white/95 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs space-y-1.5">
-              <div className="flex items-center justify-between border-b border-purple-100 pb-1">
-                <h4 className="text-[9px] font-black uppercase tracking-wider text-slate-800 flex items-center gap-1">
+            <div className="bg-white/95 backdrop-blur-md p-3 rounded-xl border border-purple-100 shadow-2xs space-y-2">
+              <div className="flex items-center justify-between border-b border-purple-100 pb-1.5">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                   <span>🎯</span> Procedencia de Visitas
                 </h4>
-                <span className="text-[8px] font-bold text-purple-600 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
+                <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
                   Tráfico
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 
                 {/* Instagram */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">📸</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.instagram)}%</span>
+                    <span className="text-xs">📸</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.instagram)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">Instagram</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.instagram} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">Instagram</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.instagram} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-pink-500 to-purple-600 h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.instagram)}%` }}></div>
                   </div>
                 </div>
 
                 {/* TikTok */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">🎵</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.tiktok)}%</span>
+                    <span className="text-xs">🎵</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.tiktok)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">TikTok</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.tiktok} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">TikTok</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.tiktok} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-slate-800 to-purple-700 h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.tiktok)}%` }}></div>
                   </div>
                 </div>
 
                 {/* WhatsApp */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">💬</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.whatsapp)}%</span>
+                    <span className="text-xs">💬</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.whatsapp)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">WhatsApp</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.whatsapp} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">WhatsApp</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.whatsapp} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-emerald-500 to-teal-600 h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.whatsapp)}%` }}></div>
                   </div>
                 </div>
 
                 {/* Facebook */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">👥</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.facebook)}%</span>
+                    <span className="text-xs">👥</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.facebook)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">Facebook</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.facebook} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">Facebook</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.facebook} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-blue-500 to-indigo-600 h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.facebook)}%` }}></div>
                   </div>
                 </div>
 
                 {/* Directo / Web */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">🔗</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.directo)}%</span>
+                    <span className="text-xs">🔗</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.directo)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">Directo / URL</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.directo} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">Directo / URL</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.directo} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-purple-400 to-[#7C69EF] h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.directo)}%` }}></div>
                   </div>
                 </div>
 
                 {/* Otros */}
-                <div className="bg-purple-50/50 p-1.5 rounded-lg border border-purple-100/80 flex flex-col justify-between">
+                <div className="bg-purple-50/50 p-2 rounded-lg border border-purple-100/80 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px]">🌐</span>
-                    <span className="text-[8px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.otros)}%</span>
+                    <span className="text-xs">🌐</span>
+                    <span className="text-[10px] font-black text-purple-700">{calcularPorcentajeFuente(fuentesTráfico.otros)}%</span>
                   </div>
-                  <div className="my-0.5">
-                    <span className="text-[9px] font-black text-slate-700 block truncate">Otros / Ref</span>
-                    <span className="text-[8px] font-bold text-slate-500">{fuentesTráfico.otros} vis.</span>
+                  <div className="my-1">
+                    <span className="text-xs font-black text-slate-700 block truncate">Otros / Ref</span>
+                    <span className="text-[10px] font-bold text-slate-500">{fuentesTráfico.otros} vis.</span>
                   </div>
-                  <div className="w-full bg-purple-200/60 h-0.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-purple-200/60 h-1 rounded-full overflow-hidden">
                     <div className="bg-gradient-to-r from-slate-400 to-slate-600 h-full rounded-full" style={{ width: `${calcularPorcentajeFuente(fuentesTráfico.otros)}%` }}></div>
                   </div>
                 </div>
@@ -540,68 +874,69 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
         )}
 
         {activeTab === "inventario" && (
-          <div className="space-y-2 animate-fadeIn">
-            <h3 className="text-[9px] font-black text-purple-900 uppercase tracking-wider flex items-center gap-1">
+          <div className="space-y-3 animate-fadeIn">
+            <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider flex items-center gap-1.5">
               <span>📦</span> Estadísticas del Catálogo e Inventario
             </h3>
             
-            <div className="grid grid-cols-2 gap-1.5">
+            {/* Recuadros Cuadrados en Cuadrícula de 2 Columnas en Teléfono */}
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs space-y-1 flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider text-slate-400">Catálogo</span>
-                  <span className="w-4 h-4 rounded bg-purple-50 text-purple-600 flex items-center justify-center text-[8px] font-bold">📋</span>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-purple-100 shadow-2xs aspect-square flex flex-col justify-between items-center text-center">
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400">Catálogo</span>
+                  <span className="w-6 h-6 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-xs font-bold">📋</span>
                 </div>
-                <div>
-                  <p className="text-[8px] text-slate-500 font-bold uppercase truncate">Total Productos</p>
-                  <p className="text-xs font-black text-slate-800 mt-0.2">{stockTotalUnidades.toLocaleString()} un.</p>
+                <div className="my-auto">
+                  <p className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase truncate">Total Productos</p>
+                  <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">{stockTotalUnidades.toLocaleString()} un.</p>
                 </div>
-                <div className="flex items-center gap-1 pt-0.5 border-t border-purple-50 text-[7px] font-extrabold text-slate-500">
-                  <span className="text-emerald-600">🟢 {productosActivos} art.</span>
+                <div className="w-full flex items-center justify-center gap-1 pt-1 border-t border-purple-50 text-[9px] sm:text-[10px] font-extrabold text-slate-500 truncate">
+                  <span className="text-emerald-600">🟢 {productosActivos}</span>
                   <span>•</span>
-                  <span className="text-rose-600">🔴 {productosInactivos} art.</span>
+                  <span className="text-rose-600">🔴 {productosInactivos}</span>
                 </div>
               </div>
 
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs space-y-1 flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider text-slate-400">Organización</span>
-                  <span className="w-4 h-4 rounded bg-purple-50 text-purple-600 flex items-center justify-center text-[8px] font-bold">🏷️️</span>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-purple-100 shadow-2xs aspect-square flex flex-col justify-between items-center text-center">
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400">Organización</span>
+                  <span className="w-6 h-6 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-xs font-bold">🏷</span>
                 </div>
-                <div>
-                  <p className="text-[8px] text-slate-500 font-bold uppercase truncate">Categorías</p>
-                  <p className="text-xs font-black text-slate-800 mt-0.2">{categorias ? categorias.length : 0}</p>
+                <div className="my-auto">
+                  <p className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase truncate">Categorías</p>
+                  <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">{totalCategorias.toLocaleString()}</p>
                 </div>
-                <p className="text-[7px] font-extrabold text-slate-400 pt-0.5 border-t border-purple-50 truncate">
+                <p className="w-full text-[9px] sm:text-[10px] font-extrabold text-slate-400 pt-1 border-t border-purple-50 truncate">
                   Secciones activas
                 </p>
               </div>
 
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs space-y-1 flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider text-slate-400">Finanzas</span>
-                  <span className="w-4 h-4 rounded bg-purple-50 text-purple-600 flex items-center justify-center text-[8px] font-bold">💰</span>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-purple-100 shadow-2xs aspect-square flex flex-col justify-between items-center text-center">
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400">Finanzas</span>
+                  <span className="w-6 h-6 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-xs font-bold">💰</span>
                 </div>
-                <div>
-                  <p className="text-[8px] text-slate-500 font-bold uppercase truncate">Inversión Stock</p>
-                  <p className="text-[11px] font-black text-purple-700 mt-0.2">${valorInventarioCosto.toLocaleString()}</p>
+                <div className="my-auto">
+                  <p className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase truncate">Inversión Stock</p>
+                  <p className="text-sm sm:text-base font-black text-purple-700 mt-0.5">${valorInventarioCosto.toLocaleString()}</p>
                 </div>
-                <p className="text-[7px] font-extrabold text-slate-400 pt-0.5 border-t border-purple-50 truncate">
-                  Valor de mercancía
+                <p className="w-full text-[9px] sm:text-[10px] font-extrabold text-slate-400 pt-1 border-t border-purple-50 truncate">
+                  Valor mercancía
                 </p>
               </div>
 
-              <div className="bg-white/90 backdrop-blur-md p-2 rounded-lg border border-purple-100 shadow-2xs space-y-1 flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <span className="text-[7px] font-black uppercase tracking-wider text-slate-400">Proyección</span>
-                  <span className="w-4 h-4 rounded bg-emerald-50 text-emerald-600 flex items-center justify-center text-[8px] font-bold">📈</span>
+              <div className="bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-purple-100 shadow-2xs aspect-square flex flex-col justify-between items-center text-center">
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400">Proyección</span>
+                  <span className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">📈</span>
                 </div>
-                <div>
-                  <p className="text-[8px] text-slate-500 font-bold uppercase truncate">Ganancias Futuras</p>
-                  <p className="text-[11px] font-black text-emerald-600 mt-0.2">${gananciasFuturas.toLocaleString()}</p>
+                <div className="my-auto">
+                  <p className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase truncate">Ganancias Futuras</p>
+                  <p className="text-sm sm:text-base font-black text-emerald-600 mt-0.5">${gananciasFuturas.toLocaleString()}</p>
                 </div>
-                <p className="text-[7px] font-extrabold text-emerald-600 pt-0.5 border-t border-purple-50 truncate">
-                  Margen bruto estimado
+                <p className="w-full text-[9px] sm:text-[10px] font-extrabold text-emerald-600 pt-1 border-t border-purple-50 truncate">
+                  Margen estimado
                 </p>
               </div>
 

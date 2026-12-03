@@ -118,7 +118,7 @@ export default function PaginaPrincipal() {
                 EXPLORA POR <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-600 to-purple-600">CATEGORÍAS</span>
               </h2>
             </div>
-            <span className="text-[10px] text-gray-400 font-medium">3 en móvil / 5 en PC</span>
+         
           </div>
 
           {loading ? (

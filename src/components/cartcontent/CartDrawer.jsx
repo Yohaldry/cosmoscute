@@ -5,6 +5,17 @@ import { db } from '../../firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import emailjs from '@emailjs/browser';
 
+const initialFormData = {
+  nombre: '',
+  apellido: '',
+  telefono: '',
+  correo: '',
+  direccion: '',
+  barrio: '',
+  ciudad: '',
+  quienrecibe: ''
+};
+
 export default function CartDrawer() {
   const { cartItems, addToCart, removeFromCart, deleteItem, totalItems, productsPrice, isCartOpen, setIsCartOpen } = useCart();
   
@@ -19,16 +30,7 @@ export default function CartDrawer() {
   const totalPrice = productsPrice + shippingCost;
 
   // Estados para los campos de datos personales del cliente
-  const [formData, setFormData] = useState({
-    nombre: '',
-    apellido: '',
-    telefono: '',
-    correo: '',
-    direccion: '',
-    barrio: '',
-    ciudad: '',
-    quienrecibe: ''
-  });
+  const [formData, setFormData] = useState(initialFormData);
 
   const handleInputChange = (e) => {
     setFormData({
@@ -113,10 +115,13 @@ export default function CartDrawer() {
       await addDoc(collection(db, "pedidos"), nuevaOrden);
       await enviarCorreoCliente(nuevaOrden);
 
+      // Limpia productos del carrito y datos del formulario
+      [...cartItems].forEach(item => deleteItem(item.id));
+      setFormData(initialFormData);
+      setTipoEntrega('envio');
+
       setIsLoading(false);
       setSuccessAlert(true);
-      
-      cartItems.forEach(item => deleteItem(item.id));
 
     } catch (error) {
       console.error("Error al procesar el pedido:", error);
@@ -128,6 +133,7 @@ export default function CartDrawer() {
   const handleCloseSuccess = () => {
     setSuccessAlert(false);
     setShowCheckoutForm(false);
+    setFormData(initialFormData);
     setIsCartOpen(false);
   };
 
