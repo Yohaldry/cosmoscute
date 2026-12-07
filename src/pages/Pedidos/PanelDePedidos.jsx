@@ -351,15 +351,15 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
   const permiteEditar = filtroEstado !== "enviado" && filtroEstado !== "cancelado";
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-[#FAF8FF] to-[#FFF5F7] text-[#2D3142]">
+    <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-lavanda-50 to-chicle-50 text-tinta">
       
       {/* Cabecera del Panel */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4 pb-3 border-b border-rose-100 shadow-xs px-3 bg-white/80 backdrop-blur-md rounded-2xl">
         <div>
-          <h2 className="text-xs sm:text-sm font-black text-[#2D3142] flex items-center gap-2 uppercase tracking-wider">
-            <span className="p-1.5 rounded-xl bg-rose-100 text-rose-500 shadow-2xs text-sm sm:text-base">📦</span> Panel de Pedidos (Firestore - Tiempo Real)
+          <h2 className="text-xs sm:text-sm font-extrabold text-tinta flex items-center gap-2 uppercase tracking-wider">
+            <span className="p-1.5 rounded-xl bg-rose-100 text-rose-500 shadow-2xs text-sm sm:text-base">📦</span> Pedidos en tiempo real
           </h2>
-          <p className="text-[10px] sm:text-[11px] text-[#9EA2B3] ml-1">Gestiona el flujo de estados de tus clientes de forma sincronizada ✨</p>
+          <p className="text-xs sm:text-[11px] text-tinta-300 ml-1">Gestiona el flujo de estados de tus clientes de forma sincronizada ✨</p>
         </div>
         
         <div className="relative">
@@ -369,7 +369,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar por ID, nombre, correo, barrio..."
-            className="w-full md:w-72 bg-white border border-rose-200 rounded-xl pl-9 pr-4 py-2 text-[11px] sm:text-xs font-bold text-[#2D3142] shadow-inner focus:outline-none focus:border-[#7C69EF] focus:ring-2 focus:ring-[#7C69EF]/20 transition-all"
+            className="w-full md:w-72 bg-white border border-rose-200 rounded-xl pl-9 pr-4 py-2 text-[11px] sm:text-xs font-bold text-tinta shadow-inner focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-500/20 transition-all"
           />
         </div>
       </div>
@@ -384,13 +384,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               onClick={() => setFiltroEstado(tab.id)}
               className={`flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all shrink-0 shadow-xs ${
                 filtroEstado === tab.id
-                  ? 'bg-gradient-to-r from-rose-500 to-[#7C69EF] text-white shadow-md shadow-rose-500/20 scale-[1.02]'
-                  : 'bg-white text-[#6E7387] border border-rose-100 hover:bg-rose-50/50 hover:text-rose-600'
+                  ? 'bg-gradient-to-r from-rose-500 to-lavanda-500 text-white shadow-md shadow-rose-500/20 scale-[1.02]'
+                  : 'bg-white text-tinta-500 border border-rose-100 hover:bg-rose-50/50 hover:text-rose-600'
               }`}
             >
               <span className="text-xs sm:text-sm">{tab.icon}</span>
               <span>{tab.label}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black ${filtroEstado === tab.id ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-600'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-xs sm:text-xs font-extrabold ${filtroEstado === tab.id ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-600'}`}>
                 {count}
               </span>
             </button>
@@ -401,7 +401,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
       {/* Contenedor de Pedidos (Lista sofisticada en teléfono / Cuadrícula de 7 columnas en PC) */}
       <div className="flex-1 overflow-y-auto p-1">
         {pedidosFiltrados.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center p-8 text-center text-[#9EA2B3] border-2 border-dashed border-rose-200 rounded-3xl bg-white/50 shadow-inner gap-3">
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center text-tinta-300 border-2 border-dashed border-rose-200 rounded-3xl bg-white/50 shadow-inner gap-3">
             <span className="text-3xl animate-bounce">🛍️</span>
             <p className="text-[11px] sm:text-xs font-bold text-rose-400">No hay pedidos que coincidan con la búsqueda en esta categoría.</p>
           </div>
@@ -426,18 +426,18 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               const badgePrecioClass = esCanceladoTab
                 ? 'bg-gradient-to-r from-red-500 to-rose-600'
                 : esVentaDirecta
-                  ? 'bg-gradient-to-r from-[#7C69EF] to-purple-600'
+                  ? 'bg-gradient-to-r from-lavanda-500 to-lavanda-600'
                   : esTarjetaVerde 
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600' 
-                    : 'bg-gradient-to-r from-rose-500 to-pink-500';
+                    ? 'bg-gradient-to-r from-menta-500 to-menta-600' 
+                    : 'bg-gradient-to-r from-rose-500 to-chicle-500';
 
               const barraSuperiorClass = esCanceladoTab
                 ? 'bg-gradient-to-r from-red-400 via-rose-500 to-red-600'
                 : esVentaDirecta
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-purple-500 to-indigo-600'
+                  ? 'bg-gradient-to-r from-lavanda-500 via-lavanda-500 to-lavanda-600'
                   : esTarjetaVerde 
-                    ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500' 
-                    : 'bg-gradient-to-r from-rose-400 via-pink-400 to-[#7C69EF]';
+                    ? 'bg-gradient-to-r from-menta-400 via-menta-400 to-menta-500' 
+                    : 'bg-gradient-to-r from-rose-400 via-chicle-400 to-lavanda-500';
 
               return (
                 <div 
@@ -446,10 +446,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                     esCanceladoTab
                       ? 'bg-gradient-to-br from-red-50/90 via-white to-rose-100/60 border border-red-300 shadow-red-500/10'
                       : esVentaDirecta
-                        ? 'bg-gradient-to-br from-indigo-50/90 via-white to-purple-50/60 border border-[#7C69EF]/40 shadow-indigo-500/10'
+                        ? 'bg-gradient-to-br from-lavanda-50/90 via-white to-lavanda-50/60 border border-lavanda-500/40 shadow-lavanda-500/10'
                         : esTarjetaVerde 
-                          ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 border border-emerald-300 shadow-emerald-500/10' 
-                          : 'bg-white border border-rose-100 hover:border-[#7C69EF]/40'
+                          ? 'bg-gradient-to-br from-menta-50/90 via-white to-menta-50/60 border border-menta-300 shadow-menta-500/10' 
+                          : 'bg-white border border-rose-100 hover:border-lavanda-500/40'
                   }`}
                 >
                   <div className={`absolute top-0 left-0 right-0 h-1 ${barraSuperiorClass}`}></div>
@@ -458,17 +458,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   <div className="flex lg:hidden items-center justify-between gap-2 w-full min-w-0 pt-0.5">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[9px] font-mono font-bold bg-indigo-50 text-[#7C69EF] px-1.5 py-0.5 rounded border border-indigo-100 shrink-0">
+                        <span className="text-xs font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1.5 py-0.5 rounded border border-lavanda-100 shrink-0">
                           #{String(pedido.id || pedido.firebaseId).slice(-4)}
                         </span>
-                        <h3 className={`text-xs font-black truncate ${
-                          esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-indigo-950' : esTarjetaVerde ? 'text-emerald-900' : 'text-[#2D3142]'
+                        <h3 className={`text-xs font-extrabold truncate ${
+                          esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-lavanda-600' : esTarjetaVerde ? 'text-menta-600' : 'text-tinta'
                         }`}>
                           {pedido.nombre} {pedido.apellido}
                         </h3>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-[#6E7387] min-w-0">
-                        <span className={`font-black text-white px-2 py-0.5 rounded-md shrink-0 ${badgePrecioClass}`}>
+                      <div className="flex items-center gap-2 text-xs text-tinta-500 min-w-0">
+                        <span className={`font-extrabold text-white px-2 py-0.5 rounded-md shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
                         </span>
                         <span className="truncate">📍 {pedido.barrio || pedido.direccion || "Sin barrio"}</span>
@@ -490,7 +490,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                       <button
                         onClick={() => abrirDetallesPedido(pedido)}
-                        className="w-8 h-8 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-100 flex items-center justify-center text-xs shadow-2xs transition-all"
+                        className="w-8 h-8 rounded-xl bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 border border-lavanda-100 flex items-center justify-center text-xs shadow-2xs transition-all"
                         title="Ver detalles"
                         aria-label="Ver detalles"
                       >
@@ -508,7 +508,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                             localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
                             navigate('/boxgame', { state: participantData });
                           }}
-                          className="w-8 h-8 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-100 flex items-center justify-center text-xs shadow-2xs transition-all"
+                          className="w-8 h-8 rounded-xl bg-menta-50 hover:bg-menta-100 text-menta-600 border border-menta-100 flex items-center justify-center text-xs shadow-2xs transition-all"
                           title="Bingo"
                           aria-label="Bingo"
                         >
@@ -521,8 +521,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                           onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
                           className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${
                             esTarjetaVerde
-                              ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
-                              : 'bg-gradient-to-r from-rose-500 to-[#7C69EF]'
+                              ? 'bg-gradient-to-r from-menta-500 to-menta-600'
+                              : 'bg-gradient-to-r from-rose-500 to-lavanda-500'
                           }`}
                           title={pestañaActual.textoBoton}
                           aria-label={pestañaActual.textoBoton}
@@ -559,13 +559,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   <div className="hidden lg:flex lg:flex-col lg:justify-between lg:gap-1.5 lg:w-full lg:h-full min-w-0">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center justify-between gap-0.5 min-w-0">
-                        <span className={`text-[8px] font-black uppercase tracking-tight px-1 py-0.5 rounded-full truncate max-w-[60%] ${
+                        <span className={`text-[11px] font-extrabold uppercase tracking-tight px-1 py-0.5 rounded-full truncate max-w-[60%] ${
                           esCanceladoTab
                             ? 'text-red-700 bg-red-100/90 border border-red-200'
                             : esVentaDirecta
-                              ? 'text-[#7C69EF] bg-indigo-50 border border-indigo-200'
+                              ? 'text-lavanda-500 bg-lavanda-50 border border-lavanda-200'
                               : esTarjetaVerde 
-                                ? 'text-emerald-700 bg-emerald-100/80 border border-emerald-200' 
+                                ? 'text-menta-600 bg-menta-100/80 border border-menta-200' 
                                 : 'text-rose-600 bg-rose-50 border border-rose-100'
                         }`} title={pedido.categoria || "General"}>
                           {esCanceladoTab ? `Motivo: ${pedido.categoria || "Sin motivo"}` : (pedido.categoria || "General")} {esTarjetaVerde && "✨"}
@@ -575,31 +575,31 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                           {permiteEditar && (
                             <button
                               onClick={() => abrirModalEditar(pedido)}
-                              className="p-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200 text-[9px] font-bold transition-all"
+                              className="p-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200 text-xs font-bold transition-all"
                               title="Editar pedido"
                             >
                               ✏️
                             </button>
                           )}
-                          <span className="text-[8px] font-mono font-bold bg-indigo-50 text-[#7C69EF] px-1 py-0.5 rounded border border-indigo-100 truncate max-w-[56px]" title={`ID: ${pedido.id || pedido.firebaseId}`}>
+                          <span className="text-[11px] font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1 py-0.5 rounded border border-lavanda-100 truncate max-w-[56px]" title={`ID: ${pedido.id || pedido.firebaseId}`}>
                             #{String(pedido.id || pedido.firebaseId).slice(-4)}
                           </span>
                         </div>
                       </div>
 
                       <div className="flex flex-col gap-0.5 min-w-0">
-                        <h3 className={`text-[10px] font-black transition-colors truncate ${
-                          esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-indigo-950 group-hover:text-[#7C69EF]' : esTarjetaVerde ? 'text-emerald-900 group-hover:text-emerald-600' : 'text-[#2D3142] group-hover:text-[#7C69EF]'
+                        <h3 className={`text-xs font-extrabold transition-colors truncate ${
+                          esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-lavanda-600 group-hover:text-lavanda-500' : esTarjetaVerde ? 'text-menta-600 group-hover:text-menta-600' : 'text-tinta group-hover:text-lavanda-500'
                         }`} title={`${pedido.nombre} ${pedido.apellido}`}>
                           {pedido.nombre} {pedido.apellido}
                         </h3>
-                        <span className={`text-[10px] font-black text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
+                        <span className={`text-xs font-extrabold text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
                         </span>
                       </div>
 
-                      <div className={`space-y-0.5 text-[9px] p-1.5 rounded-md min-w-0 ${
-                        esCanceladoTab ? 'bg-red-50/50 text-red-900/80 border border-red-100/50' : esVentaDirecta ? 'bg-indigo-50/40 text-indigo-950/80 border border-indigo-100/50' : esTarjetaVerde ? 'bg-emerald-50/50 text-emerald-900/80 border border-emerald-100/50' : 'text-[#6E7387] border-t border-rose-50 bg-[#FAF8FF]/50'
+                      <div className={`space-y-0.5 text-xs p-1.5 rounded-md min-w-0 ${
+                        esCanceladoTab ? 'bg-red-50/50 text-red-900/80 border border-red-100/50' : esVentaDirecta ? 'bg-lavanda-50/40 text-lavanda-600/80 border border-lavanda-100/50' : esTarjetaVerde ? 'bg-menta-50/50 text-menta-600/80 border border-menta-100/50' : 'text-tinta-500 border-t border-rose-50 bg-lavanda-50/50'
                       }`}>
                         <p className="flex items-center gap-0.5 truncate" title={pedido.correo}>
                           <span className="shrink-0">✉</span> <span className="truncate">{pedido.correo}</span>
@@ -613,13 +613,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                       </div>
                     </div>
 
-                    <div className={`pt-1 border-t flex flex-col gap-1 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-indigo-100' : esTarjetaVerde ? 'border-emerald-100' : 'border-rose-50'}`}>
+                    <div className={`pt-1 border-t flex flex-col gap-1 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-lavanda-100' : esTarjetaVerde ? 'border-menta-100' : 'border-rose-50'}`}>
                       {filtroEstado === "pagado" ? (
                         <>
                           <div className="flex items-center gap-0.5">
                             <button
                               onClick={() => abrirDetallesPedido(pedido)}
-                              className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                              className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
                               title="Ver todos los detalles del pedido"
                             >
                               <span>👁️</span> <span className="truncate">Ver</span>
@@ -636,7 +636,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                                   localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
                                   navigate('/boxgame', { state: participantData });
                                 }}
-                                className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-emerald-100 truncate"
+                                className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate"
                                 title="Jugar Bingo con los datos de este cliente"
                               >
                                 <span>🎮</span> <span className="truncate">Bingo</span>
@@ -647,7 +647,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                           {esTarjetaVerde && pestañaActual && pestañaActual.siguienteEstado && (
                             <button
                               onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                              className="w-full font-black py-1 px-1 rounded-md text-[9px] transition-all text-center border bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white border-emerald-400 truncate"
+                              className="w-full font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center border bg-gradient-to-r from-menta-500 to-menta-600 hover:from-menta-600 hover:to-menta-600 text-white border-menta-400 truncate"
                             >
                               {pestañaActual.textoBoton} 🚀
                             </button>
@@ -655,7 +655,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                           <button
                             onClick={() => abrirModalCancelar(pedido)}
-                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
                           >
                             Cancelar ❌
                           </button>
@@ -664,14 +664,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         <div className="flex flex-col gap-0.5">
                           <button
                             onClick={() => abrirDetallesPedido(pedido)}
-                            className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                            className="w-full bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
                             title="Ver todos los detalles del pedido"
                           >
                             <span>👁️</span> <span className="truncate">Ver más</span>
                           </button>
                           <button
                             onClick={() => eliminarPedidoCancelado(pedido)}
-                            className="w-full bg-red-600 hover:bg-red-700 text-white font-black px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 truncate"
+                            className="w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate"
                             title="Eliminar pedido cancelado"
                           >
                             <span>🗑️</span> <span className="truncate">Eliminar</span>
@@ -680,7 +680,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                       ) : filtroEstado === "enviado" ? (
                         <button
                           onClick={() => abrirDetallesPedido(pedido)}
-                          className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                          className="w-full bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
                           title="Ver todos los detalles del pedido"
                         >
                           <span>👁️</span> <span className="truncate">Ver más</span>
@@ -690,7 +690,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                           <div className="flex items-center gap-0.5">
                             <button
                               onClick={() => abrirDetallesPedido(pedido)}
-                              className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-extrabold px-1 py-1 rounded-md text-[9px] transition-all flex items-center justify-center gap-0.5 border border-indigo-100 truncate"
+                              className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
                               title="Ver todos los detalles del pedido"
                             >
                               <span>👁</span> <span className="truncate">Ver</span>
@@ -699,7 +699,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                             {pestañaActual && pestañaActual.siguienteEstado && (
                               <button
                                 onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                                className="flex-1 bg-gradient-to-r from-rose-500 to-[#7C69EF] hover:opacity-90 text-white font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                                className="flex-1 bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90 text-white font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
                               >
                                 {pestañaActual.textoBoton} ⏳
                               </button>
@@ -708,7 +708,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                           <button
                             onClick={() => abrirModalCancelar(pedido)}
-                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black py-1 px-1 rounded-md text-[9px] transition-all text-center truncate"
+                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
                           >
                             Cancelar ❌
                           </button>
@@ -732,23 +732,23 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               ✨
             </div>
             <div className="space-y-1.5">
-              <h3 className="text-xs sm:text-sm font-black text-[#2D3142] uppercase tracking-wider">Confirmar Cambio de Estado</h3>
-              <p className="text-[11px] sm:text-xs text-[#6E7387] leading-relaxed">
-                ¿Estás seguro de pasar el pedido de <strong className="text-[#7C69EF]">{(confirmacionCambioEstado.pedido.nombre || "")}</strong> a la pestaña <strong className="text-rose-500">"{confirmacionCambioEstado.textoAccion}"</strong>?
+              <h3 className="text-xs sm:text-sm font-extrabold text-tinta uppercase tracking-wider">Confirmar Cambio de Estado</h3>
+              <p className="text-[11px] sm:text-xs text-tinta-500 leading-relaxed">
+                ¿Estás seguro de pasar el pedido de <strong className="text-lavanda-500">{(confirmacionCambioEstado.pedido.nombre || "")}</strong> a la pestaña <strong className="text-rose-500">"{confirmacionCambioEstado.textoAccion}"</strong>?
               </p>
             </div>
             <div className="flex gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmacionCambioEstado(null)}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-[#6E7387] font-black py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
+                className="flex-1 bg-tinta-100 hover:bg-tinta-100 text-tinta-500 font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmarCambioEstadoGlobal}
-                className="flex-1 bg-gradient-to-r from-rose-500 to-[#7C69EF] hover:opacity-90 text-white font-black py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-rose-500/25"
+                className="flex-1 bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90 text-white font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-rose-500/25"
               >
                 Confirmar 🚀
               </button>
@@ -764,7 +764,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="flex items-center justify-between border-b border-red-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm p-1.5 rounded-xl bg-red-100 text-red-600 shadow-xs">❌</span>
-                <h3 className="text-xs sm:text-sm font-black text-[#2D3142]">Cancelar Pedido</h3>
+                <h3 className="text-xs sm:text-sm font-extrabold text-tinta">Cancelar Pedido</h3>
               </div>
               <button 
                 onClick={() => setIsModalCancelarOpen(false)} 
@@ -775,15 +775,15 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             </div>
             
             <div className="space-y-2.5">
-              <p className="text-[11px] sm:text-xs text-[#6E7387] leading-relaxed">
-                Por favor, escribe el motivo por el cual se cancela el pedido de <strong className="text-[#2D3142]">{pedidoACancelar.nombre} {pedidoACancelar.apellido}</strong>:
+              <p className="text-[11px] sm:text-xs text-tinta-500 leading-relaxed">
+                Por favor, escribe el motivo por el cual se cancela el pedido de <strong className="text-tinta">{pedidoACancelar.nombre} {pedidoACancelar.apellido}</strong>:
               </p>
               <textarea
                 value={motivoCancelacion}
                 onChange={(e) => setMotivoCancelacion(e.target.value)}
                 placeholder="Escribe el motivo de la cancelación aquí..."
                 rows="3.5"
-                className="w-full bg-red-50/40 border border-red-200 rounded-xl p-3 text-[11px] sm:text-xs font-bold text-[#2D3142] shadow-inner focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all resize-none"
+                className="w-full bg-red-50/40 border border-red-200 rounded-xl p-3 text-[11px] sm:text-xs font-bold text-tinta shadow-inner focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all resize-none"
               ></textarea>
             </div>
 
@@ -791,14 +791,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               <button
                 type="button"
                 onClick={() => setIsModalCancelarOpen(false)}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-[#6E7387] font-black py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
+                className="flex-1 bg-tinta-100 hover:bg-tinta-100 text-tinta-500 font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
               >
                 Volver
               </button>
               <button
                 type="button"
                 onClick={confirmarCancelacionPedido}
-                className="flex-1 bg-gradient-to-r from-red-500 to-rose-600 hover:opacity-90 text-white font-black py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-red-500/25"
+                className="flex-1 bg-gradient-to-r from-red-500 to-rose-600 hover:opacity-90 text-white font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-red-500/25"
               >
                 Confirmar Cancelación
               </button>
@@ -815,7 +815,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="flex items-center justify-between border-b border-amber-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm p-2 rounded-xl bg-amber-100 text-amber-600 shadow-xs">✏️</span>
-                <h3 className="text-xs sm:text-sm font-black text-[#2D3142]">Editar Pedido #{pedidoAEditar.id || pedidoAEditar.firebaseId}</h3>
+                <h3 className="text-xs sm:text-sm font-extrabold text-tinta">Editar Pedido #{pedidoAEditar.id || pedidoAEditar.firebaseId}</h3>
               </div>
               <button 
                 onClick={() => setIsModalEditarOpen(false)} 
@@ -829,88 +829,88 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               
               {/* Sección Datos del Cliente */}
               <div className="bg-amber-50/40 p-3.5 rounded-2xl border border-amber-100 space-y-2.5">
-                <p className="text-[10px] font-black uppercase text-amber-700 tracking-wider">Datos del Cliente</p>
+                <p className="text-xs font-extrabold uppercase text-amber-700 tracking-wider">Datos del Cliente</p>
                 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Nombre:</label>
+                    <label className="block text-tinta-300 text-xs">Nombre:</label>
                     <input 
                       type="text" 
                       value={formEditar.nombre} 
                       onChange={(e) => setFormEditar({ ...formEditar, nombre: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Apellido:</label>
+                    <label className="block text-tinta-300 text-xs">Apellido:</label>
                     <input 
                       type="text" 
                       value={formEditar.apellido} 
                       onChange={(e) => setFormEditar({ ...formEditar, apellido: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Teléfono:</label>
+                    <label className="block text-tinta-300 text-xs">Teléfono:</label>
                     <input 
                       type="text" 
                       value={formEditar.telefono} 
                       onChange={(e) => setFormEditar({ ...formEditar, telefono: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Correo:</label>
+                    <label className="block text-tinta-300 text-xs">Correo:</label>
                     <input 
                       type="text" 
                       value={formEditar.correo} 
                       onChange={(e) => setFormEditar({ ...formEditar, correo: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Dirección:</label>
+                    <label className="block text-tinta-300 text-xs">Dirección:</label>
                     <input 
                       type="text" 
                       value={formEditar.direccion} 
                       onChange={(e) => setFormEditar({ ...formEditar, direccion: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Barrio:</label>
+                    <label className="block text-tinta-300 text-xs">Barrio:</label>
                     <input 
                       type="text" 
                       value={formEditar.barrio} 
                       onChange={(e) => setFormEditar({ ...formEditar, barrio: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">Ciudad:</label>
+                    <label className="block text-tinta-300 text-xs">Ciudad:</label>
                     <input 
                       type="text" 
                       value={formEditar.ciudad} 
                       onChange={(e) => setFormEditar({ ...formEditar, ciudad: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#9EA2B3] text-[10px]">¿Quién recibe?:</label>
+                    <label className="block text-tinta-300 text-xs">¿Quién recibe?:</label>
                     <input 
                       type="text" 
                       value={formEditar.quienrecibe} 
                       onChange={(e) => setFormEditar({ ...formEditar, quienrecibe: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[#9EA2B3] text-[10px]">Categoría / Motivo 🧸:</label>
+                    <label className="block text-tinta-300 text-xs">Categoría / Motivo 🧸:</label>
                     <input 
                       type="text" 
                       value={formEditar.categoria} 
                       onChange={(e) => setFormEditar({ ...formEditar, categoria: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-[#2D3142]"
+                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
                     />
                   </div>
                 </div>
@@ -919,8 +919,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               {/* Sección Gestión de Productos */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[10px] font-black uppercase text-amber-700 tracking-wider">Productos del Pedido</p>
-                  <span className="font-black text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-lg border border-rose-100 text-xs">
+                  <p className="text-xs font-extrabold uppercase text-amber-700 tracking-wider">Productos del Pedido</p>
+                  <span className="font-extrabold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-lg border border-rose-100 text-xs">
                     Total: ${Number(formEditar.precio || 0).toLocaleString()}
                   </span>
                 </div>
@@ -930,7 +930,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   <select 
                     value={productoSeleccionadoInv}
                     onChange={(e) => setProductoSeleccionadoInv(e.target.value)}
-                    className="w-full sm:flex-1 bg-amber-50/50 border border-amber-200 rounded-xl p-2 font-bold text-[#2D3142] text-[11px]"
+                    className="w-full sm:flex-1 bg-amber-50/50 border border-amber-200 rounded-xl p-2 font-bold text-tinta text-[11px]"
                   >
                     <option value="">-- Seleccionar producto del inventario --</option>
                     {inventario.map(prod => (
@@ -946,12 +946,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                       min="1"
                       value={cantidadNuevoProducto}
                       onChange={(e) => setCantidadNuevoProducto(e.target.value)}
-                      className="w-16 bg-white border border-amber-200 rounded-xl p-2 font-bold text-[#2D3142] text-center"
+                      className="w-16 bg-white border border-amber-200 rounded-xl p-2 font-bold text-tinta text-center"
                     />
                     <button
                       type="button"
                       onClick={agregarProductoDesdeInventario}
-                      className="flex-1 sm:flex-none bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black px-3 py-2 rounded-xl hover:opacity-90 transition-all shadow-xs"
+                      className="flex-1 sm:flex-none bg-gradient-to-r from-amber-500 to-orange-500 text-white font-extrabold px-3 py-2 rounded-xl hover:opacity-90 transition-all shadow-xs"
                     >
                       + Agregar
                     </button>
@@ -968,7 +968,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                       return (
                         <div key={idx} className="p-2.5 flex items-center justify-between gap-2">
-                          <span className="font-bold text-[#2D3142] flex-1 truncate">{nombreProd}</span>
+                          <span className="font-bold text-tinta flex-1 truncate">{nombreProd}</span>
 
                           <div className="flex items-center gap-2">
                             <input 
@@ -976,10 +976,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                               min="1"
                               value={cantProd}
                               onChange={(e) => manejarCambioCantidadProd(idx, e.target.value)}
-                              className="w-14 bg-amber-50 border border-amber-200 rounded-lg p-1 text-center font-bold text-[#2D3142]"
+                              className="w-14 bg-amber-50 border border-amber-200 rounded-lg p-1 text-center font-bold text-tinta"
                             />
                             {precioProd > 0 && (
-                              <span className="font-mono font-bold text-[#7C69EF] text-[10px] sm:text-xs">
+                              <span className="font-mono font-bold text-lavanda-500 text-xs sm:text-xs">
                                 ${(precioProd * cantProd).toLocaleString()}
                               </span>
                             )}
@@ -996,7 +996,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                       );
                     })
                   ) : (
-                    <p className="p-4 text-center text-[#9EA2B3]">Sin productos en el pedido.</p>
+                    <p className="p-4 text-center text-tinta-300">Sin productos en el pedido.</p>
                   )}
                 </div>
 
@@ -1008,14 +1008,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               <button
                 type="button"
                 onClick={() => setIsModalEditarOpen(false)}
-                className="bg-gray-100 hover:bg-gray-200 text-[#6E7387] font-black px-4 py-2 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
+                className="bg-tinta-100 hover:bg-tinta-100 text-tinta-500 font-extrabold px-4 py-2 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={guardarCambiosPedido}
-                className="bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-90 text-white font-black px-5 py-2 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-amber-500/20"
+                className="bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-90 text-white font-extrabold px-5 py-2 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-amber-500/20"
               >
                 Guardar Cambios 💾
               </button>
@@ -1034,7 +1034,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="flex items-center justify-between border-b border-rose-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm p-2 rounded-xl bg-rose-100 text-rose-600 shadow-xs">📋</span>
-                <h3 className="text-xs sm:text-sm font-black text-[#2D3142]">Detalles del Pedido</h3>
+                <h3 className="text-xs sm:text-sm font-extrabold text-tinta">Detalles del Pedido</h3>
               </div>
               <button 
                 onClick={() => setIsModalDetallesOpen(false)} 
@@ -1048,56 +1048,56 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="flex-1 overflow-y-auto space-y-3.5 pr-1">
               
               {/* Información del cliente */}
-              <div className="bg-[#FAF8FF] p-4 rounded-2xl border border-[#7C69EF]/15 shadow-inner space-y-2.5">
-                <p className="text-[10px] font-black uppercase text-[#7C69EF] tracking-wider">Información del Cliente</p>
+              <div className="bg-lavanda-50 p-4 rounded-2xl border border-lavanda-500/15 shadow-inner space-y-2.5">
+                <p className="text-xs font-extrabold uppercase text-lavanda-500 tracking-wider">Información del Cliente</p>
                 <div className="grid grid-cols-2 gap-2.5 text-[11px] sm:text-xs">
                   <div className="col-span-2">
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">ID del Pedido:</span>
-                    <span className="font-mono font-bold text-[#7C69EF] bg-indigo-50 px-2.5 py-1 rounded-md inline-block">{pedidoSeleccionado.id || pedidoSeleccionado.firebaseId}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">ID del Pedido:</span>
+                    <span className="font-mono font-bold text-lavanda-500 bg-lavanda-50 px-2.5 py-1 rounded-md inline-block">{pedidoSeleccionado.id || pedidoSeleccionado.firebaseId}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Nombre completo:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.nombre} {pedidoSeleccionado.apellido}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Nombre completo:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.nombre} {pedidoSeleccionado.apellido}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Teléfono:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.telefono}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Teléfono:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.telefono}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Correo Electrónico:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.correo}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Correo Electrónico:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.correo}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Dirección:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.direccion}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Dirección:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.direccion}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Barrio:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.barrio || "No especificado"}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Barrio:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.barrio || "No especificado"}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Ciudad:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.ciudad || "No especificada"}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Ciudad:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.ciudad || "No especificada"}</span>
                   </div>
                   <div>
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Categoría / Motivo 🧸:</span>
-                    <span className="font-bold text-[#D87093]">{pedidoSeleccionado.categoria || "No especificada"}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Categoría / Motivo 🧸:</span>
+                    <span className="font-bold text-chicle-500">{pedidoSeleccionado.categoria || "No especificada"}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">¿Quién recibe?:</span>
-                    <span className="font-bold text-[#2D3142]">{pedidoSeleccionado.quienrecibe || "No especificado"}</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">¿Quién recibe?:</span>
+                    <span className="font-bold text-tinta">{pedidoSeleccionado.quienrecibe || "No especificado"}</span>
                   </div>
 
                   <div className="col-span-2">
                     {pedidoSeleccionado.estadoventa === 'bingo' ? (
                       <div>
-                        <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Cantidad de Partidas:</span>
-                        <span className="font-bold text-[#7C69EF]">{pedidoSeleccionado.cantidadPartidas || 1} Partida(s)</span>
+                        <span className="text-tinta-300 block text-xs sm:text-[11px]">Cantidad de Partidas:</span>
+                        <span className="font-bold text-lavanda-500">{pedidoSeleccionado.cantidadPartidas || 1} Partida(s)</span>
                       </div>
                     ) : (
                       <div>
-                        <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Total de Productos:</span>
-                        <span className="font-bold text-[#7C69EF]">
+                        <span className="text-tinta-300 block text-xs sm:text-[11px]">Total de Productos:</span>
+                        <span className="font-bold text-lavanda-500">
                           {pedidoSeleccionado.productos ? pedidoSeleccionado.productos.length : (pedidoSeleccionado.cantidadPartidas || 1)} Producto(s)
                         </span>
                       </div>
@@ -1105,8 +1105,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   </div>
 
                   <div className="col-span-2">
-                    <span className="text-[#9EA2B3] block text-[10px] sm:text-[11px]">Fecha de Creación:</span>
-                    <span className="font-bold text-[#2D3142]">
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Fecha de Creación:</span>
+                    <span className="font-bold text-tinta">
                       {pedidoSeleccionado.fechaCreacion?.seconds 
                         ? new Date(pedidoSeleccionado.fechaCreacion.seconds * 1000).toLocaleString('es-CO') 
                         : "Fecha reciente"}
@@ -1118,10 +1118,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
               {/* Lista de productos solicitados con cantidad y cálculo de precio total */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between px-1">
-                  <p className="text-[10px] font-black uppercase text-[#7C69EF] tracking-wider">
+                  <p className="text-xs font-extrabold uppercase text-lavanda-500 tracking-wider">
                     {pedidoSeleccionado.estadoventa === 'bingo' ? 'Partidas del Bingo' : 'Productos Solicitados'} ({pedidoSeleccionado.productos ? pedidoSeleccionado.productos.length : 0})
                   </p>
-                  <span className="text-[11px] font-black text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-lg border border-rose-100">
+                  <span className="text-[11px] font-extrabold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-lg border border-rose-100">
                     Total: ${Number(
                       pedidoSeleccionado.precio || 
                       (pedidoSeleccionado.productos && pedidoSeleccionado.productos.reduce((acc, p) => acc + (Number(p.precio || p.price || 0) * Number(p.quantity || p.cantidad || 1)), 0)) || 0
@@ -1139,19 +1139,19 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                       return (
                         <div key={idx} className="p-2.5 sm:p-3 flex items-center justify-between text-[11px] sm:text-xs">
                           <div className="flex items-center gap-2">
-                            <span className="bg-indigo-50 text-[#7C69EF] font-black px-2 py-0.5 rounded-md text-[10px] border border-indigo-100">
+                            <span className="bg-lavanda-50 text-lavanda-500 font-extrabold px-2 py-0.5 rounded-md text-xs border border-lavanda-100">
                               {cantidadProd}x
                             </span>
-                            <span className="font-bold text-[#2D3142]">{nombreProd}</span>
+                            <span className="font-bold text-tinta">{nombreProd}</span>
                           </div>
                           {precioProd > 0 && (
-                            <span className="font-mono font-bold text-[#7C69EF]">${(precioProd * cantidadProd).toLocaleString()}</span>
+                            <span className="font-mono font-bold text-lavanda-500">${(precioProd * cantidadProd).toLocaleString()}</span>
                           )}
                         </div>
                       );
                     })
                   ) : (
-                    <p className="p-4 text-center text-[11px] text-[#9EA2B3]">No hay productos registrados en este pedido.</p>
+                    <p className="p-4 text-center text-[11px] text-tinta-300">No hay productos registrados en este pedido.</p>
                   )}
                 </div>
               </div>
@@ -1162,7 +1162,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="pt-2 border-t border-rose-100 flex justify-end">
               <button
                 onClick={() => setIsModalDetallesOpen(false)}
-                className="bg-gradient-to-r from-rose-500 to-[#7C69EF] text-white font-black px-5 py-2.5 rounded-xl text-[11px] sm:text-xs shadow-md shadow-rose-500/20 hover:opacity-90 transition-all"
+                className="bg-gradient-to-r from-rose-500 to-lavanda-500 text-white font-extrabold px-5 py-2.5 rounded-xl text-[11px] sm:text-xs shadow-md shadow-rose-500/20 hover:opacity-90 transition-all"
               >
                 Cerrar
               </button>

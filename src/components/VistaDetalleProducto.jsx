@@ -1,10 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, ShoppingBag, Plus, Minus, Check, Sparkles, Heart, ShieldCheck, Truck, Star } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { ArrowLeft, ShoppingBag, Plus, Minus, Check, ShieldCheck, Truck, Gift, MessageCircle } from 'lucide-react';
 import { useCart } from './cartcontent/CartContext';
-import { db } from '../firebaseTienda';
-import { doc, getDoc } from 'firebase/firestore/lite';
+import { db, consultaCacheada } from '../firebaseTienda';
+import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore/lite';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
+import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria } from '../lib/tienda';
+import TarjetaProducto from './tienda/TarjetaProducto';
+
+const imagenesDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof v === 'string' && v.startsWith('http') && arr.indexOf(v) === i);
 
 export default function VistaDetalleProducto() {
   const { id } = useParams();
@@ -12,57 +16,48 @@ export default function VistaDetalleProducto() {
   const { addToCart } = useCart();
 
   const location = useLocation();
-  // Si venimos de la lista de la categoría, el producto ya viene en la navegación y se pinta al instante
+  // Si venimos de una lista, el producto ya viene en la navegación y se pinta al instante
   const productoPrevio = location.state?.producto?.id === id ? location.state.producto : null;
   const [producto, setProducto] = useState(productoPrevio);
   const [loading, setLoading] = useState(!productoPrevio);
   const [cantidad, setCantidad] = useState(1);
   const [isAdded, setIsAdded] = useState(false);
+  const [fotoActiva, setFotoActiva] = useState(0);
+  const [relacionados, setRelacionados] = useState([]);
 
   useEffect(() => {
-    async function fetchProducto() {
-      try {
-        if (!productoPrevio) setLoading(true);
-        const docRef = doc(db, 'inventario', id);
-        const docSnap = await getDoc(docRef);
-
-        if (docSnap.exists()) {
-          setProducto({ id: docSnap.id, ...docSnap.data() });
-        } else {
-          setProducto(null);
-        }
-      } catch (error) {
-        console.error("Error al cargar el producto:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (id) {
-      fetchProducto();
-    }
+    let activo = true;
+    setFotoActiva(0);
+    setCantidad(1);
+    if (!productoPrevio) setLoading(true);
+    getDoc(doc(db, 'inventario', id))
+      .then((snap) => { if (activo) setProducto(snap.exists() ? { id: snap.id, ...snap.data() } : null); })
+      .catch((error) => console.error('Error al cargar el producto:', error))
+      .finally(() => { if (activo) setLoading(false); });
+    return () => { activo = false; };
   }, [id, productoPrevio]);
 
-  const handleAddToCart = () => {
-    if (!producto) return;
-    
-    // Añadimos el producto tantas veces como indique la cantidad seleccionada
-    for (let i = 0; i < cantidad; i++) {
-      addToCart(producto);
-    }
-
-    setIsAdded(true);
-    setTimeout(() => {
-      setIsAdded(false);
-    }, 1800);
-  };
+  // Productos de la misma categoría (comparte caché con la vista de categoría)
+  const categoria = (producto?.categoria || '').toUpperCase();
+  useEffect(() => {
+    if (!categoria) return;
+    let activo = true;
+    consultaCacheada(`categoria:${categoria}`, async () => {
+      const snap = await getDocs(query(collection(db, 'inventario'), where('categoria', '==', categoria)));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    })
+      .then((lista) => { if (activo) setRelacionados(lista.filter((p) => p.id !== id && estaActivo(p)).slice(0, 4)); })
+      .catch(() => {});
+    return () => { activo = false; };
+  }, [categoria, id]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-pink-50/40 to-purple-50/50 flex items-center justify-center">
-        <div className="text-center space-y-2">
-          <div className="w-10 h-10 border-4 border-pink-400 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-bold text-purple-600 animate-pulse">Cargando magia...</p>
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-2">
+        <div className="esqueleto aspect-square rounded-4xl" />
+        <div className="space-y-4">
+          <div className="esqueleto h-4 w-24" /><div className="esqueleto h-10 w-3/4" /><div className="esqueleto h-8 w-32" />
+          <div className="esqueleto h-24" /><div className="esqueleto h-14" />
         </div>
       </div>
     );
@@ -70,160 +65,129 @@ export default function VistaDetalleProducto() {
 
   if (!producto) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-pink-50/40 to-purple-50/50 flex items-center justify-center p-4">
-        <div className="text-center space-y-3 bg-white p-6 rounded-3xl border-2 border-pink-200 shadow-xl max-w-sm w-full">
-          <span className="text-4xl">🥺</span>
-          <h2 className="text-base font-black text-purple-950">Producto no encontrado</h2>
-          <p className="text-xs text-gray-500">Es posible que este tesoro ya no esté disponible.</p>
-          <button 
-            onClick={() => navigate(-1)} 
-            className="w-full py-2.5 bg-gradient-to-r from-pink-500 to-purple-600 text-white font-black text-xs rounded-2xl shadow-md cursor-pointer"
-          >
-            Volver Atrás
-          </button>
+      <div className="mx-auto max-w-md px-4 py-20 text-center">
+        <p className="text-6xl">🥺</p>
+        <h2 className="mt-4 text-2xl font-bold text-tinta">Producto no encontrado</h2>
+        <p className="mt-1 text-tinta-500">Es posible que este tesoro ya no esté disponible.</p>
+        <div className="mt-6 flex justify-center gap-2">
+          <button onClick={() => navigate(-1)} className="btn-secundario">Volver</button>
+          <Link to="/categorias" className="btn-primario">Ver catálogo</Link>
         </div>
       </div>
     );
   }
 
-  const precioVal = Number(producto.precio ?? producto.costo ?? producto.price ?? 0);
-  const imagenSrc = optimizarImg(producto.img || producto.image || IMAGEN_POR_DEFECTO, 800);
+  const { precio, precioAntes, porcentaje } = precioProducto(producto);
+  const fotos = imagenesDe(producto);
+  const fotoPrincipal = fotos[fotoActiva] || fotos[0] || IMAGEN_POR_DEFECTO;
+  const stock = Number(producto.udisponibles);
+
+  const agregar = () => {
+    addToCart(paraCarrito(producto), { cantidad });
+    setIsAdded(true);
+    setTimeout(() => setIsAdded(false), 1800);
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-pink-50/50 to-purple-50/70 text-gray-800 font-sans pb-12">
-      
-      {/* HEADER DE NAVEGACIÓN */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-pink-100 sticky top-0 z-30 shadow-xs">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
-          <button 
-            onClick={() => navigate(-1)} 
-            className="flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-pink-600 bg-pink-50 hover:bg-pink-100 px-3 py-1.5 rounded-xl border border-pink-200 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Volver</span>
-          </button>
+    <div className="mx-auto max-w-6xl px-4 pb-10 pt-6 sm:px-6 sm:pt-10">
+      <nav className="flex items-center gap-2 text-sm text-tinta-300" aria-label="Ruta">
+        <button onClick={() => navigate(-1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-tinta-100 bg-white text-tinta transition hover:-translate-x-0.5" aria-label="Volver">
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <Link to="/" className="hover:text-chicle-600">Inicio</Link> /
+        {categoria && <><Link to={`/categoria/${encodeURIComponent(categoria)}`} className="capitalize hover:text-chicle-600">{categoria.toLowerCase()}</Link> /</>}
+        <span className="truncate font-semibold text-tinta-500">{producto.nombre}</span>
+      </nav>
 
-          <span className="text-[10px] font-black tracking-widest text-pink-600 uppercase bg-pink-50 px-3 py-1 rounded-full border border-pink-200 flex items-center gap-1">
-            <Sparkles className="w-3 h-3 animate-spin" /> Detalle Exclusivo
-          </span>
-        </div>
-      </header>
-
-      {/* CONTENIDO PRINCIPAL */}
-      <main className="max-w-4xl mx-auto px-4 py-6 sm:py-8">
-        <div className="bg-white rounded-3xl border-2 border-pink-200 shadow-xl overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-6 p-5 sm:p-8">
-          
-          {/* IMAGEN DEL PRODUCTO */}
-          <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-gradient-to-tr from-pink-50 to-purple-50 border border-pink-100 shadow-inner group">
-            <img 
-              src={imagenSrc} 
-              alt={producto.nombre || producto.categoria} 
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            />
-            {producto.descuento > 0 && (
-              <span className="absolute top-3 left-3 bg-gradient-to-r from-pink-500 to-purple-600 text-white text-[10px] font-black px-3 py-1 rounded-xl shadow-md uppercase tracking-wider">
-                -{producto.descuento} COL OFF ✨
-              </span>
-            )}
-            <div className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs flex items-center justify-center shadow-md text-pink-500">
-              <Heart className="w-4 h-4 fill-pink-500" />
-            </div>
-          </div>
-
-          {/* INFORMACIÓN Y ACCIONES */}
-          <div className="flex flex-col justify-between space-y-6">
-            
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black tracking-widest text-purple-700 uppercase bg-purple-50 px-2.5 py-0.5 rounded-md border border-purple-200">
-                  {producto.categoria || 'COSMOS CUTE'}
-                </span>
-                <div className="flex items-center text-amber-400 text-xs gap-0.5 font-bold">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" /> 5.0 (Calidad Garantizada)
-                </div>
-              </div>
-
-              <h1 className="text-xl sm:text-2xl font-black text-purple-950 uppercase tracking-tight leading-snug">
-                {producto.nombre || producto.categoria}
-              </h1>
-
-              <div className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-pink-600 to-purple-600">
-                ${precioVal.toLocaleString()} <span className="text-xs font-bold text-gray-400">COP</span>
-              </div>
-
-              {producto.descripcion ? (
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed font-medium bg-purple-50/50 p-3.5 rounded-2xl border border-purple-100">
-                  {producto.descripcion}
-                </p>
-              ) : (
-                <p className="text-xs text-gray-400 italic bg-purple-50/50 p-3.5 rounded-2xl border border-purple-100">
-                  Un artículo mágico seleccionado especialmente para ti con detalles únicos de nuestra colección kawaii.
-                </p>
+      <div className="mt-6 grid gap-8 md:grid-cols-2 lg:gap-12">
+        {/* Galería */}
+        <div className="md:sticky md:top-28 md:self-start">
+          <div className="relative rounded-4xl border-2 border-tinta bg-white p-3 shadow-sticker">
+            <span className="washi washi-chicle -top-3 left-8 -rotate-6" />
+            <span className="washi washi-menta -top-3 right-8 rotate-6" />
+            <div className="relative aspect-square overflow-hidden rounded-3xl bg-chicle-50">
+              <img key={fotoPrincipal} src={optimizarImg(fotoPrincipal, 900)} alt={producto.nombre} className="h-full w-full object-cover animate-fade-in" decoding="async" fetchpriority="high" />
+              {porcentaje > 0 && (
+                <span className="absolute left-4 top-4 rotate-[-6deg] rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 font-display text-lg font-bold text-tinta shadow-sticker-sm">-{porcentaje}%</span>
               )}
             </div>
-
-            {/* CONTROLES DE CANTIDAD Y BOTÓN DE COMPRA */}
-            <div className="space-y-4 pt-4 border-t border-purple-100">
-              
-              <div className="flex items-center justify-between bg-pink-50/50 p-3 rounded-2xl border border-pink-200/60">
-                <span className="text-xs font-black text-purple-950 uppercase tracking-wider">Cantidad:</span>
-                <div className="flex items-center gap-3">
-                  <button 
-                    onClick={() => setCantidad(prev => Math.max(1, prev - 1))}
-                    className="w-8 h-8 rounded-xl bg-white border border-pink-300 text-pink-600 font-bold flex items-center justify-center shadow-xs hover:bg-pink-100 transition-colors cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5 stroke-[3]" />
-                  </button>
-                  <span className="text-sm font-black text-purple-950 w-6 text-center">{cantidad}</span>
-                  <button 
-                    onClick={() => setCantidad(prev => Math.min(10, prev + 1))}
-                    className="w-8 h-8 rounded-xl bg-white border border-pink-300 text-pink-600 font-bold flex items-center justify-center shadow-xs hover:bg-pink-100 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                  </button>
-                </div>
-              </div>
-
-              <button 
-                onClick={handleAddToCart}
-                className={`w-full py-3.5 rounded-2xl font-black text-white shadow-lg transition-all transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm uppercase tracking-wider ${
-                  isAdded 
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/30 animate-pulse' 
-                    : 'bg-gradient-to-r from-pink-500 to-purple-600 shadow-pink-500/30 hover:opacity-95'
-                }`}
-              >
-                {isAdded ? (
-                  <>
-                    <Check className="w-5 h-5 stroke-[3] animate-bounce" />
-                    <span>¡Agregado al Carrito! ✨</span>
-                  </>
-                ) : (
-                  <>
-                    <ShoppingBag className="w-5 h-5" />
-                    <span>Añadir al Carrito • ${(precioVal * cantidad).toLocaleString()}</span>
-                  </>
-                )}
-              </button>
-
-              {/* GARANTÍAS */}
-              <div className="grid grid-cols-2 gap-2 pt-2">
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-purple-100 shadow-2xs">
-                  <ShieldCheck className="w-4 h-4 text-purple-600 flex-shrink-0" />
-                  <span className="text-[10px] font-bold text-gray-700">Compra 100% Segura</span>
-                </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-purple-100 shadow-2xs">
-                  <Truck className="w-4 h-4 text-pink-600 flex-shrink-0" />
-                  <span className="text-[10px] font-bold text-gray-700">Envíos a Todo el País</span>
-                </div>
-              </div>
-
+          </div>
+          {fotos.length > 1 && (
+            <div className="mt-4 flex gap-3">
+              {fotos.map((f, i) => (
+                <button key={f} onClick={() => setFotoActiva(i)} aria-label={`Ver foto ${i + 1}`}
+                  className={`h-20 w-20 overflow-hidden rounded-2xl border-2 transition ${i === fotoActiva ? 'border-tinta shadow-sticker-sm' : 'border-tinta-100 opacity-70 hover:opacity-100'}`}>
+                  <img src={optimizarImg(f, 160)} alt="" className="h-full w-full object-cover" loading="lazy" />
+                </button>
+              ))}
             </div>
+          )}
+        </div>
 
+        {/* Información */}
+        <div className="flex flex-col">
+          <span className="chip self-start border border-lavanda-200 bg-lavanda-50 capitalize text-lavanda-600">{emojiCategoria(categoria)} {categoria.toLowerCase() || 'cosmos cute'}</span>
+          <h1 className="mt-3 text-3xl font-bold leading-tight text-tinta sm:text-4xl">{producto.nombre}</h1>
+
+          <div className="mt-4 flex flex-wrap items-end gap-x-3">
+            <span className="font-display text-4xl font-bold text-tinta">{formatearPrecio(precio)}</span>
+            <span className="pb-1 text-sm font-semibold text-tinta-300">COP</span>
+            {precioAntes && <span className="pb-1 text-lg font-semibold text-tinta-300 line-through">{formatearPrecio(precioAntes)}</span>}
+          </div>
+          {precioAntes && <p className="mt-1 text-sm font-bold text-menta-600">¡Ahorras {formatearPrecio(precioAntes - precio)}! 🎉</p>}
+
+          <div className="bg-renglones mt-6 rounded-3xl border border-tinta-100 p-5 leading-7 text-tinta-700">
+            {producto.descripcion || 'Un artículo especial seleccionado para ti, con detalles únicos de nuestra colección cute. ✨'}
           </div>
 
-        </div>
-      </main>
+          {stock > 0 && stock <= 3 && (
+            <p className="mt-4 inline-flex items-center gap-2 self-start rounded-full bg-durazno-50 px-3 py-1 text-sm font-bold text-durazno-500">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-durazno-400" /> ¡Solo {stock === 1 ? 'queda 1' : `quedan ${stock}`}!
+            </p>
+          )}
 
+          {/* Cantidad + agregar */}
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <div className="flex items-center justify-between rounded-2xl border-2 border-tinta-100 bg-white p-1.5 sm:w-40">
+              <button onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="grid h-11 w-11 place-items-center rounded-xl text-tinta transition hover:bg-tinta-50 active:scale-90" aria-label="Menos">
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="font-display text-xl font-bold text-tinta" aria-live="polite">{cantidad}</span>
+              <button onClick={() => setCantidad((c) => Math.min(10, c + 1))} className="grid h-11 w-11 place-items-center rounded-xl text-tinta transition hover:bg-tinta-50 active:scale-90" aria-label="Más">
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+            <button onClick={agregar} className={`btn flex-1 py-4 text-base text-white ${isAdded ? 'bg-menta-500' : 'bg-chicle-500 shadow-brillo hover:bg-chicle-600'}`}>
+              {isAdded ? <><Check className="h-5 w-5 animate-pop" /> ¡Agregado al carrito!</> : <><ShoppingBag className="h-5 w-5" /> Agregar · {formatearPrecio(precio * cantidad)}</>}
+            </button>
+          </div>
+          <a href={enlaceWhatsApp(`¡Hola! Tengo una pregunta sobre: ${producto.nombre} ✨`)} target="_blank" rel="noopener noreferrer" className="btn-fantasma mt-2 self-start">
+            <MessageCircle className="h-4 w-4" /> Preguntar por WhatsApp
+          </a>
+
+          <div className="mt-6 grid grid-cols-3 gap-2">
+            {[
+              { i: ShieldCheck, t: 'Compra segura', c: 'bg-menta-50 text-menta-600' },
+              { i: Truck, t: 'Envíos al país', c: 'bg-cielo-100 text-cielo-400' },
+              { i: Gift, t: 'Regalito sorpresa', c: 'bg-chicle-50 text-chicle-600' },
+            ].map(({ i: Icono, t, c }) => (
+              <div key={t} className="flex flex-col items-center gap-1.5 rounded-2xl border border-tinta-50 bg-white p-3 text-center">
+                <span className={`grid h-9 w-9 place-items-center rounded-xl ${c}`}><Icono className="h-4 w-4" /></span>
+                <span className="text-[11px] font-bold leading-tight text-tinta-500">{t}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {relacionados.length > 0 && (
+        <section className="mt-16">
+          <h2 className="mb-5 text-2xl font-bold text-tinta">También te puede <span className="text-chicle-500">encantar</span> 💕</h2>
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+            {relacionados.map((p, i) => <TarjetaProducto key={p.id} producto={p} indice={i} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

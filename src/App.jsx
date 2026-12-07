@@ -1,22 +1,22 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import PaginaPrincipal from './pages/PaginaPrincipal';
-// Proveedor del Carrito y Botón Flotante (el Drawer se carga bajo demanda)
+import LayoutTienda from './components/tienda/LayoutTienda';
+import Notificaciones from './components/ui/Notificaciones';
 import { CartProvider } from './components/cartcontent/CartContext';
-import BotonFlotanteCarrito from './components/BotonFlotanteCarrito';
 import useContadorVisitas from './pages/estadisticas_web/useContadorVisitas';
 
 // Las vistas secundarias y el panel de administración se descargan solo cuando se visitan.
 const CategoriasTotales = lazy(() => import('./components/CategoriasTotales'));
-const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 const VistaCategoria = lazy(() => import('./components/VistaCategoria'));
 const VistaDetalleProducto = lazy(() => import('./components/VistaDetalleProducto'));
-const CartDrawer = lazy(() => import('./components/cartcontent/CartDrawer'));
+const Buscar = lazy(() => import('./components/Buscar'));
+const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 
-function CargandoVista() {
+function CargandoAdmin() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f8f7fc]">
-      <div className="w-8 h-8 border-4 border-pink-400 border-t-transparent rounded-full animate-spin" />
+    <div className="grid min-h-screen place-items-center bg-papel">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-chicle-300 border-t-transparent" />
     </div>
   );
 }
@@ -28,43 +28,26 @@ function ContadorVisitas() {
   return null;
 }
 
-function ElementosTienda() {
-  return (
-    <>
-      <BotonFlotanteCarrito />
-      <Suspense fallback={null}>
-        <CartDrawer />
-      </Suspense>
-    </>
-  );
-}
-
 export default function App() {
   return (
     <Router>
       <CartProvider>
         <ContadorVisitas />
-        <Suspense fallback={<CargandoVista />}>
-          <Routes>
-            {/* Página principal */}
+        <Notificaciones />
+        <Routes>
+          {/* Tienda pública: encabezado, menú móvil, pie de página y carrito compartidos */}
+          <Route element={<LayoutTienda />}>
             <Route path="/" element={<PaginaPrincipal />} />
-
-            {/* Vista completa de todas las categorías con buscador */}
             <Route path="/categorias" element={<CategoriasTotales />} />
-
-            {/* Panel de administración */}
-            <Route path="/admin" element={<AdminPanel />} />
-
-            {/* Vista dinámica por categoría */}
             <Route path="/categoria/:nombreCategoria" element={<VistaCategoria />} />
-
-            {/* Detalle de producto individual */}
             <Route path="/producto/:id" element={<VistaDetalleProducto />} />
-          </Routes>
-        </Suspense>
+            <Route path="/buscar" element={<Buscar />} />
+            <Route path="*" element={<PaginaPrincipal />} />
+          </Route>
 
-        {/* 🛒 Elementos globales visibles en TODAS las vistas */}
-        <ElementosTienda />
+          {/* Panel de administración */}
+          <Route path="/admin" element={<Suspense fallback={<CargandoAdmin />}><AdminPanel /></Suspense>} />
+        </Routes>
       </CartProvider>
     </Router>
   );

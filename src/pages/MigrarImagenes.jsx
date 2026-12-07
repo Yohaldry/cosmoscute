@@ -97,7 +97,7 @@ export default function MigrarImagenes({ inventario = [] }) {
 
   if (estado === "terminado" && pendientes.length === 0) {
     return (
-      <div className="mx-1.5 md:mx-3 mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-700">
+      <div className="mx-1.5 md:mx-3 mt-2 rounded-lg border border-menta-200 bg-menta-50 px-3 py-2 text-xs font-bold text-menta-600">
         ✅ Fotos migradas a Cloudinary ({progreso.hechos - progreso.errores} documentos). La tienda y el panel ya cargan sin fotos incrustadas.
       </div>
     );
@@ -105,7 +105,7 @@ export default function MigrarImagenes({ inventario = [] }) {
 
   return (
     <div className="mx-1.5 md:mx-3 mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <p className="text-[10px] font-bold text-amber-800 leading-snug">
+      <p className="text-xs font-bold text-amber-800 leading-snug">
         ⚡ Hay <b>{pendientes.length}</b> {pendientes.length === 1 ? "documento" : "documentos"} con fotos guardadas dentro
         de la base de datos. Esto hace lenta la tienda y el panel. Súbelas a Cloudinary con un clic (solo se hace una vez).
         {estado === "migrando" && (
@@ -123,7 +123,7 @@ export default function MigrarImagenes({ inventario = [] }) {
       <button
         onClick={migrar}
         disabled={estado === "migrando"}
-        className="shrink-0 bg-gradient-to-r from-[#7C69EF] to-[#FF59B3] text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] shadow-sm disabled:opacity-60"
+        className="shrink-0 bg-gradient-to-r from-lavanda-500 to-chicle-400 text-white font-extrabold px-3 py-1.5 rounded-lg text-xs shadow-sm disabled:opacity-60"
       >
         {estado === "migrando" ? "Migrando…" : "Migrar fotos a Cloudinary"}
       </button>
