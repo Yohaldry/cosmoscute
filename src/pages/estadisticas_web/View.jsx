@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, doc, getDocs, onSnapshot, query, where, documentId } from "firebase/firestore";
 import { db } from "../../firebase";
+import { ventasPorProducto } from "../../lib/finanzas";
 
 export default function View({ categorias, inventario, setIsAddModalOpen, setIsEditModalOpen, setEditingItemData }) {
   const [totalVisitas, setTotalVisitas] = useState(0);
@@ -208,57 +209,6 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
     return 0;
   };
 
-  const formatearFechaPedido = (pedido) => {
-    const raw = pedido?.fechaCreacion || pedido?.fecha || pedido?.createdAt;
-    if (!raw) return null;
-    if (typeof raw === "string") return raw;
-    if (typeof raw?.toDate === "function") {
-      return raw.toDate().toLocaleDateString("es-CO");
-    }
-    if (typeof raw?.seconds === "number") {
-      return new Date(raw.seconds * 1000).toLocaleDateString("es-CO");
-    }
-    if (raw instanceof Date) {
-      return raw.toLocaleDateString("es-CO");
-    }
-    return null;
-  };
-
-  const obtenerTimestampPedido = (pedido) => {
-    const raw = pedido?.fechaCreacion || pedido?.fecha || pedido?.createdAt;
-    if (!raw) return 0;
-    if (typeof raw?.toMillis === "function") return raw.toMillis();
-    if (typeof raw?.seconds === "number") return raw.seconds * 1000;
-    if (raw instanceof Date) return raw.getTime();
-    if (typeof raw === "number") return raw;
-    const parsed = Date.parse(raw);
-    return Number.isNaN(parsed) ? 0 : parsed;
-  };
-
-  const buscarFechaPedidoProducto = (nombreProducto) => {
-    const objetivo = String(nombreProducto || "").trim().toLowerCase();
-    if (!objetivo || !Array.isArray(pedidosLocal) || pedidosLocal.length === 0) {
-      return "Sin fecha";
-    }
-
-    const pedidosOrdenados = [...pedidosLocal].sort(
-      (a, b) => obtenerTimestampPedido(b) - obtenerTimestampPedido(a)
-    );
-
-    for (const ped of pedidosOrdenados) {
-      const prods = Array.isArray(ped.productos) ? ped.productos : [];
-      const coincide = prods.some((p) => {
-        const nombreItem = typeof p === "object" ? (p.name || p.nombre || "") : String(p);
-        return String(nombreItem).trim().toLowerCase() === objetivo;
-      });
-      if (coincide) {
-        return formatearFechaPedido(ped) || "Sin fecha";
-      }
-    }
-
-    return "Sin fecha";
-  };
-
   const listaInventario = inventarioLocal.length > 0 ? inventarioLocal : (inventario || []);
   const listaCategorias = categoriasLocal.length > 0 ? categoriasLocal : (Array.isArray(categorias) ? categorias : []);
   const totalCategorias = listaCategorias.length;
@@ -284,32 +234,21 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
     return acc + ((precio - costo) * stock);
   }, 0);
 
-  // Lista para la tabla/lista: ordenada de menor a mayor monto
-  const productosVendidos = listaInventario
-    .map((item) => {
-      const rawVendidas = item.uvendidas ?? item.unidadesVendidas ?? item.vendidas ?? 0;
-      const vendidos = parseNumero(rawVendidas);
-      const precioUnitario = parseNumero(item.precio ?? item.price);
-      const costoUnitario = parseNumero(item.costo);
-      // Valor real cobrado por las ventas registradas (combos repartidos, sin domicilio);
-      // las ventas antiguas sin valor guardado se estiman con el precio actual.
-      const ventasValor = parseNumero(item.ventasValor);
-      const unidadesConValor = parseNumero(item.uvendidasValor);
-      const totalProducto = Math.round(ventasValor + Math.max(0, vendidos - unidadesConValor) * precioUnitario);
-      const costoProducto = vendidos * costoUnitario;
-      const nombreProd = item.nombre || item.name || "Producto sin nombre";
-      const fechaPedido = buscarFechaPedidoProducto(nombreProd);
-      return {
-        ...item,
-        nombreProd,
-        vendidos,
-        precioUnitario,
-        costoUnitario,
-        totalProducto,
-        costoProducto,
-        fechaPedido,
-      };
-    })
+  // Ventas por producto calculadas desde los pedidos cobrados (pagados o enviados):
+  // es la misma fuente que usa Caja, así los números de las dos secciones coinciden.
+  // El valor es lo cobrado por los productos (combos repartidos) y nunca incluye domicilios.
+  const productosVendidos = ventasPorProducto(pedidosLocal, listaInventario)
+    .map((v, idx) => ({
+      ...(v.producto || {}),
+      id: v.id || `sin-inventario-${idx}`,
+      nombreProd: v.nombre,
+      vendidos: v.cantidad,
+      precioUnitario: v.cantidad ? Math.round(v.valor / v.cantidad) : 0,
+      costoUnitario: v.costoUnitario,
+      totalProducto: v.valor,
+      costoProducto: v.costo,
+      fechaPedido: v.ultimaVenta ? new Date(v.ultimaVenta).toLocaleDateString("es-CO") : "Sin fecha",
+    }))
     .filter((item) => item.vendidos > 0)
     .sort((a, b) => a.totalProducto - b.totalProducto);
 
