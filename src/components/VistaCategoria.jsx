@@ -97,7 +97,7 @@ export default function VistaCategoria() {
       </div>
 
       {/* Buscador y orden */}
-      <div className="sticky top-[76px] z-20 -mx-4 mt-6 bg-papel/90 px-4 py-3 backdrop-blur sm:top-[84px] sm:mx-0 sm:px-0">
+      <div className="sticky top-[72px] z-20 -mx-4 mt-6 bg-papel/90 px-4 py-3 backdrop-blur sm:top-[80px] lg:top-[84px] sm:mx-0 sm:px-0">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
