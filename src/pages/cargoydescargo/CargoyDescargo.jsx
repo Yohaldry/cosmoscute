@@ -1,17 +1,15 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, doc, updateDoc, increment, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { optimizarImg } from '../../lib/cloudinary';
+import { optimizarImg, esBase64 } from '../../lib/cloudinary';
 import { PackagePlus, PackageMinus, Search, CheckCircle2, AlertCircle, Layers, Sparkles, ShieldAlert, X, History, Truck, Eye } from 'lucide-react';
 import Movimientos from '../movimientos/Movimientos';
 
 export default function CargoyDescargo({ productoSeleccionadoProp }) {
   const [productos, setProductos] = useState([]);
-  const [movimientos, setMovimientos] = useState([]);
   const [pedidosEnviados, setPedidosEnviados] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchMov, setSearchMov] = useState('');
   const [searchPedidos, setSearchPedidos] = useState('');
   const [activeTab, setActiveTab] = useState('gestion'); // 'gestion' | 'movimientos' | 'pedidos_descargados'
   const [selectedProductId, setSelectedProductId] = useState(productoSeleccionadoProp?.id || null);
@@ -36,9 +34,6 @@ export default function CargoyDescargo({ productoSeleccionadoProp }) {
       setProductos(snap.docs.map(d => ({ id: d.id, ...d.data(), udisponibles: Number(d.data().udisponibles ?? d.data().stock ?? d.data().cantidad ?? 0), img: d.data().img || d.data().img1 || '' })));
       setIsLoading(false);
     });
-    const unsubMov = onSnapshot(collection(db, "historial_movimientos"), (snap) => {
-      setMovimientos(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
     const unsubPedidos = onSnapshot(collection(db, "pedidos"), (snap) => {
       const todosPedidos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       const filtrados = todosPedidos.filter(p => {
@@ -47,7 +42,7 @@ export default function CargoyDescargo({ productoSeleccionadoProp }) {
       });
       setPedidosEnviados(filtrados);
     });
-    return () => { unsubInv(); unsubMov(); unsubPedidos(); };
+    return () => { unsubInv(); unsubPedidos(); };
   }, []);
 
   useEffect(() => {
@@ -75,12 +70,6 @@ export default function CargoyDescargo({ productoSeleccionadoProp }) {
     const q = searchQuery.toLowerCase().trim();
     return !q ? productos : productos.filter(p => (p.nombre || '').toLowerCase().includes(q) || (p.categoria || '').toLowerCase().includes(q));
   }, [productos, searchQuery]);
-
-  const filteredMovimientos = useMemo(() => {
-    const q = searchMov.toLowerCase().trim();
-    const sorted = [...movimientos].sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
-    return !q ? sorted : sorted.filter(m => (m.productoNombre || '').toLowerCase().includes(q) || (m.categoria || '').toLowerCase().includes(q) || (m.justificacion || '').toLowerCase().includes(q));
-  }, [movimientos, searchMov]);
 
   const filteredPedidosEnviados = useMemo(() => {
     const q = searchPedidos.toLowerCase().trim();
@@ -135,7 +124,7 @@ export default function CargoyDescargo({ productoSeleccionadoProp }) {
       
       await addDoc(collection(db, "historial_movimientos"), {
         productoId: selectedProduct.id, productoNombre: selectedProduct.nombre || "Sin nombre",
-        categoria: selectedProduct.categoria || "General", imagen: selectedProduct.img || "",
+        categoria: selectedProduct.categoria || "General", imagen: esBase64(selectedProduct.img) ? "" : (selectedProduct.img || ""),
         tipo: tipoOperacion, cantidad, stockAnterior, stockNuevo: stockAnterior + cambioReal,
         justificacion: detalleJust, fecha: serverTimestamp()
       });

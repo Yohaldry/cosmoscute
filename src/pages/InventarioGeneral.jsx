@@ -4,6 +4,8 @@ import { db } from "../firebase";
 import { asegurarUrlImagen, optimizarImg } from "../lib/cloudinary";
 import CargoyDescargo from '../pages/cargoydescargo/CargoyDescargo';
 import Movimientos from '../pages/movimientos/Movimientos';
+const FILAS_POR_PAGINA = 60;
+
 export default function InventarioGeneral({
   inventario,
   productosBingo,
@@ -12,6 +14,8 @@ export default function InventarioGeneral({
   triggerErrorAlert
 }) {
   const [searchTerm, setSearchTerm] = useState("");
+  // Renderizado progresivo de la tabla: se pintan pocas filas y se amplía bajo demanda
+  const [filasVisibles, setFilasVisibles] = useState(FILAS_POR_PAGINA);
   const [isUploading, setIsUploading] = useState(false);
   const [proveedor, setProveedor] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -65,6 +69,9 @@ const calculatedNewPrecio = costoNum > 0 && porcentajeNum < 100
       return nombreItem.includes(term) || categoriaItem.includes(term) || id.includes(term);
     });
   }, [inventario, searchTerm]);
+
+  // Al cambiar la búsqueda se vuelve a la primera "página"
+  React.useEffect(() => { setFilasVisibles(FILAS_POR_PAGINA); }, [searchTerm]);
 
   // Manejar selección de todos los elementos filtrados
   const handleSelectAll = (e) => {
@@ -399,7 +406,7 @@ const handleUpdateInventario = async (e) => {
           </td>
         </tr>
       ) : (
-        filteredInventario.map((item) => {
+        filteredInventario.slice(0, filasVisibles).map((item) => {
           const itemName = item.nombre || item.productos || "";
           const isSelected = selectedIds.includes(item.id);
           const isEditing = editingId === item.id;
@@ -565,6 +572,16 @@ const handleUpdateInventario = async (e) => {
       )}
     </tbody>
   </table>
+  {filteredInventario.length > filasVisibles && (
+    <div className="flex justify-center py-3">
+      <button
+        onClick={() => setFilasVisibles((n) => n + FILAS_POR_PAGINA)}
+        className="bg-white hover:bg-purple-50 border border-purple-200 text-purple-700 font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-2xs transition-all"
+      >
+        Mostrar más ({filteredInventario.length - filasVisibles} restantes)
+      </button>
+    </div>
+  )}
 </div>
   {cargoyDescargoModal.isOpen && cargoyDescargoModal.item && (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-2 sm:p-6 animate-in fade-in">
@@ -590,8 +607,7 @@ const handleUpdateInventario = async (e) => {
         </div>
         <div className="p-6 md:p-8 overflow-y-auto flex-1">
           <CargoyDescargo
-            item={cargoyDescargoModal.item}
-            onClose={() => setCargoyDescargoModal({ isOpen: false, item: null })}
+            productoSeleccionadoProp={cargoyDescargoModal.item}
           />
         </div>
       </div>
@@ -621,8 +637,7 @@ const handleUpdateInventario = async (e) => {
         </div>
         <div className="p-6 md:p-8 overflow-y-auto flex-1">
           <Movimientos
-            item={movimientosModal.item}
-            onClose={() => setMovimientosModal({ isOpen: false, item: null })}
+            productoSeleccionado={movimientosModal.item}
           />
         </div>
       </div>

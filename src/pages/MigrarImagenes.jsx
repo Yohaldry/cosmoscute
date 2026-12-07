@@ -3,16 +3,23 @@ import { collection, doc, getDocs, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { esBase64, subirImagen } from "../lib/cloudinary";
 
-const FLAG_BANNERS_OK = "cosmos_banners_sin_base64_v1";
+const FLAG_REVISADO = "cosmos_fotos_base64_revisado_v1";
 
-// Campos que pueden contener una foto, por colección
+// Campos que pueden contener una foto en base64, por colección.
+// "subir": se sube a Cloudinary y se guarda la URL. "limpiar": la foto no se muestra, se vacía.
 const CAMPOS = {
-  inventario: ["img", "img1"],
-  bannerspromociones: ["imagen"],
+  inventario: { campos: ["img", "img1"], accion: "subir" },
+  bannerspromociones: { campos: ["imagen"], accion: "subir" },
+  historial_movimientos: { campos: ["imagen"], accion: "limpiar" },
 };
 
+// Colecciones que se revisan una sola vez (el inventario llega ya cargado desde el panel)
+const COLECCIONES_EXTRA = ["bannerspromociones", "historial_movimientos"];
+
 const pendientesDe = (coleccion, docs) =>
-  docs.filter((d) => CAMPOS[coleccion].some((campo) => esBase64(d[campo])));
+  docs
+    .filter((d) => CAMPOS[coleccion].campos.some((campo) => esBase64(d[campo])))
+    .map((d) => ({ coleccion, d }));
 
 /**
  * Aviso + herramienta de una sola vez: sube a Cloudinary las fotos antiguas guardadas
@@ -21,29 +28,30 @@ const pendientesDe = (coleccion, docs) =>
  * es el que más acelera la tienda y el panel.
  */
 export default function MigrarImagenes({ inventario = [] }) {
-  const [banners, setBanners] = useState([]);
+  const [extras, setExtras] = useState([]);
   const [estado, setEstado] = useState("inactivo"); // inactivo | migrando | terminado
   const [progreso, setProgreso] = useState({ hechos: 0, total: 0, errores: 0 });
 
   useEffect(() => {
-    if (localStorage.getItem(FLAG_BANNERS_OK)) return;
-    getDocs(collection(db, "bannerspromociones"))
-      .then((snap) => {
-        const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (pendientesDe("bannerspromociones", lista).length === 0) {
-          localStorage.setItem(FLAG_BANNERS_OK, "true");
-        }
-        setBanners(lista);
+    if (localStorage.getItem(FLAG_REVISADO)) return;
+    Promise.all(
+      COLECCIONES_EXTRA.map((coleccion) =>
+        getDocs(collection(db, coleccion)).then((snap) =>
+          pendientesDe(coleccion, snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+        )
+      )
+    )
+      .then((listas) => {
+        const todos = listas.flat();
+        if (todos.length === 0) localStorage.setItem(FLAG_REVISADO, "true");
+        setExtras(todos);
       })
       .catch(() => {});
   }, []);
 
   const pendientes = useMemo(
-    () => [
-      ...pendientesDe("inventario", inventario).map((d) => ({ coleccion: "inventario", d })),
-      ...pendientesDe("bannerspromociones", banners).map((d) => ({ coleccion: "bannerspromociones", d })),
-    ],
-    [inventario, banners]
+    () => [...pendientesDe("inventario", inventario), ...extras],
+    [inventario, extras]
   );
 
   if (pendientes.length === 0 && estado !== "terminado") return null;
@@ -54,21 +62,23 @@ export default function MigrarImagenes({ inventario = [] }) {
     const total = tareas.length;
     let hechos = 0;
     let errores = 0;
+    const terminados = new Set();
     setProgreso({ hechos, total, errores });
 
-    // 3 subidas en paralelo para no saturar la conexión
+    // 3 documentos en paralelo para no saturar la conexión
     const trabajador = async () => {
       while (tareas.length > 0) {
-        const { coleccion, d } = tareas.shift();
+        const tarea = tareas.shift();
+        const { coleccion, d } = tarea;
+        const { campos, accion } = CAMPOS[coleccion];
         try {
           const cambios = {};
-          for (const campo of CAMPOS[coleccion]) {
-            if (esBase64(d[campo])) cambios[campo] = await subirImagen(d[campo]);
+          for (const campo of campos) {
+            if (!esBase64(d[campo])) continue;
+            cambios[campo] = accion === "subir" ? await subirImagen(d[campo]) : "";
           }
           await updateDoc(doc(db, coleccion, d.id), cambios);
-          if (coleccion === "bannerspromociones") {
-            setBanners((prev) => prev.map((b) => (b.id === d.id ? { ...b, ...cambios } : b)));
-          }
+          terminados.add(tarea);
         } catch (error) {
           console.error(`No se pudo migrar ${coleccion}/${d.id}:`, error);
           errores += 1;
@@ -78,7 +88,10 @@ export default function MigrarImagenes({ inventario = [] }) {
       }
     };
     await Promise.all([trabajador(), trabajador(), trabajador()]);
-    if (errores === 0) localStorage.setItem(FLAG_BANNERS_OK, "true");
+
+    // El inventario se actualiza solo (tiempo real); las otras colecciones se quitan aquí
+    setExtras((prev) => prev.filter((t) => !terminados.has(t)));
+    if (errores === 0) localStorage.setItem(FLAG_REVISADO, "true");
     setEstado("terminado");
   };
 

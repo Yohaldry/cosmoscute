@@ -41,7 +41,7 @@ export default function VistaDetalleProducto() {
     if (id) {
       fetchProducto();
     }
-  }, [id]);
+  }, [id, productoPrevio]);
 
   const handleAddToCart = () => {
     if (!producto) return;

@@ -1,25 +1,38 @@
 import { useState, useEffect, useMemo } from 'react';
-import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, where, limit } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { Search, Sparkles, FileText, X } from 'lucide-react';
+
+const TAMANO_PAGINA = 150;
 
 export default function Movimientos({ productoSeleccionado, onLimpiarFiltroProducto }) {
   const [movimientos, setMovimientos] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
+  // Solo se descargan los movimientos más recientes; "Cargar más" amplía el rango
+  const [limite, setLimite] = useState(TAMANO_PAGINA);
+  const [hayMas, setHayMas] = useState(false);
+
+  const productoIdFiltro = productoSeleccionado?.id ? String(productoSeleccionado.id) : '';
 
   useEffect(() => {
-    const q = query(collection(db, "historial_movimientos"), orderBy("fecha", "desc"));
+    // Con un producto seleccionado se consultan solo sus movimientos (ordenados aquí para no requerir índice)
+    const q = productoIdFiltro
+      ? query(collection(db, "historial_movimientos"), where("productoId", "==", productoIdFiltro))
+      : query(collection(db, "historial_movimientos"), orderBy("fecha", "desc"), limit(limite));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      setMovimientos(snapshot.docs.map(d => ({ idFirebase: d.id, ...d.data() })));
+      const lista = snapshot.docs.map(d => ({ idFirebase: d.id, ...d.data() }));
+      if (productoIdFiltro) lista.sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
+      setMovimientos(lista);
+      setHayMas(!productoIdFiltro && snapshot.size >= limite);
       setIsLoading(false);
     }, (error) => {
       console.error("Error al cargar movimientos:", error);
       setIsLoading(false);
     });
     return () => unsubscribe();
-  }, []);
+  }, [productoIdFiltro, limite]);
 
   const nombreProductoActual = useMemo(() => {
     if (!productoSeleccionado) return '';
@@ -210,6 +223,17 @@ export default function Movimientos({ productoSeleccionado, onLimpiarFiltroProdu
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hayMas && (
+          <div className="flex justify-center py-3">
+            <button
+              onClick={() => setLimite((l) => l + TAMANO_PAGINA)}
+              className="bg-white hover:bg-purple-50 border border-purple-200 text-purple-700 font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-2xs transition-all"
+            >
+              Cargar movimientos anteriores
+            </button>
           </div>
         )}
 
