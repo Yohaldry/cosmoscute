@@ -1,40 +1,70 @@
-import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import PaginaPrincipal from './pages/PaginaPrincipal';
-import CategoriasTotales from './components/CategoriasTotales'; 
-import AdminPanel from './pages/AdminPanel';
-import VistaCategoria from './components/VistaCategoria';
-import VistaDetalleProducto from './components/VistaDetalleProducto'
-// Importamos el Proveedor del Carrito, el Drawer y el Botón Flotante
-import { CartProvider } from './components/cartcontent/CartContext'; 
-import CartDrawer from './components/cartcontent/CartDrawer';
+// Proveedor del Carrito y Botón Flotante (el Drawer se carga bajo demanda)
+import { CartProvider } from './components/cartcontent/CartContext';
 import BotonFlotanteCarrito from './components/BotonFlotanteCarrito';
+import useContadorVisitas from './pages/estadisticas_web/useContadorVisitas';
+
+// Las vistas secundarias y el panel de administración se descargan solo cuando se visitan.
+const CategoriasTotales = lazy(() => import('./components/CategoriasTotales'));
+const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+const VistaCategoria = lazy(() => import('./components/VistaCategoria'));
+const VistaDetalleProducto = lazy(() => import('./components/VistaDetalleProducto'));
+const CartDrawer = lazy(() => import('./components/cartcontent/CartDrawer'));
+
+function CargandoVista() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#f8f7fc]">
+      <div className="w-8 h-8 border-4 border-pink-400 border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
+
+// Registra una visita por sesión en la tienda pública (no en el panel de administración).
+function ContadorVisitas() {
+  const { pathname } = useLocation();
+  useContadorVisitas(!pathname.startsWith('/admin'));
+  return null;
+}
+
+function ElementosTienda() {
+  return (
+    <>
+      <BotonFlotanteCarrito />
+      <Suspense fallback={null}>
+        <CartDrawer />
+      </Suspense>
+    </>
+  );
+}
 
 export default function App() {
   return (
     <Router>
       <CartProvider>
-        <Routes>
-          {/* Muestra la página principal en la ruta raíz */}
-          <Route path="/" element={<PaginaPrincipal />} />
-          
-          {/* Muestra la vista completa de todas las categorías con buscador */}
-          <Route path="/categorias" element={<CategoriasTotales />} />
+        <ContadorVisitas />
+        <Suspense fallback={<CargandoVista />}>
+          <Routes>
+            {/* Página principal */}
+            <Route path="/" element={<PaginaPrincipal />} />
 
-          {/* Panel de administración */}
-          <Route path="/admin" element={<AdminPanel />} />
+            {/* Vista completa de todas las categorías con buscador */}
+            <Route path="/categorias" element={<CategoriasTotales />} />
 
-          {/* Vista dinámica por categoría */}
-          <Route path="/categoria/:nombreCategoria" element={<VistaCategoria />} />
+            {/* Panel de administración */}
+            <Route path="/admin" element={<AdminPanel />} />
 
-          {/* 🚀 NUEVA RUTA DINÁMICA PARA DETALLE DE PRODUCTO INDIVIDUAL */}
-          <Route path="/producto/:id" element={<VistaDetalleProducto />} />
-        </Routes>
+            {/* Vista dinámica por categoría */}
+            <Route path="/categoria/:nombreCategoria" element={<VistaCategoria />} />
+
+            {/* Detalle de producto individual */}
+            <Route path="/producto/:id" element={<VistaDetalleProducto />} />
+          </Routes>
+        </Suspense>
 
         {/* 🛒 Elementos globales visibles en TODAS las vistas */}
-        <BotonFlotanteCarrito />
-        <CartDrawer />
-
+        <ElementosTienda />
       </CartProvider>
     </Router>
   );

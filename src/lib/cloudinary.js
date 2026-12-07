@@ -1,0 +1,49 @@
+// Utilidades de imágenes: subida a Cloudinary y URLs optimizadas.
+
+const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/DTKIRMTFQ/image/upload";
+const CLOUDINARY_PRESET = "cosmos_preset";
+
+export const IMAGEN_POR_DEFECTO =
+  "https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg";
+
+export const esBase64 = (valor) =>
+  typeof valor === "string" && valor.trim().startsWith("data:image");
+
+/**
+ * Sube un File, Blob o data URL (base64) a Cloudinary y devuelve la URL segura.
+ */
+export async function subirImagen(archivo) {
+  const formData = new FormData();
+  formData.append("file", archivo);
+  formData.append("upload_preset", CLOUDINARY_PRESET);
+
+  const res = await fetch(CLOUDINARY_UPLOAD_URL, { method: "POST", body: formData });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.secure_url) {
+    throw new Error(data?.error?.message || "No se pudo subir la imagen a Cloudinary");
+  }
+  return data.secure_url;
+}
+
+/**
+ * Si el valor es una imagen base64 la sube y devuelve su URL;
+ * si ya es una URL (o está vacío) la devuelve tal cual.
+ */
+export async function asegurarUrlImagen(valor) {
+  if (!valor) return "";
+  return esBase64(valor) ? subirImagen(valor) : valor;
+}
+
+/**
+ * Devuelve la URL de Cloudinary con formato y calidad automáticos y el ancho indicado.
+ * Las URLs que no son de Cloudinary (o base64) se devuelven sin cambios.
+ */
+export function optimizarImg(url, ancho = 600) {
+  if (typeof url !== "string" || !url.includes("res.cloudinary.com") || !url.includes("/upload/")) {
+    return url;
+  }
+  const [base, resto] = url.split("/upload/");
+  // Si ya trae transformaciones (p. ej. q_auto,f_auto,...) no se duplican.
+  if (/^(?:[a-z]{1,3}_[^/]+,?)+\//.test(resto) && !/^v\d+\//.test(resto)) return url;
+  return `${base}/upload/f_auto,q_auto,c_limit,w_${ancho}/${resto}`;
+}

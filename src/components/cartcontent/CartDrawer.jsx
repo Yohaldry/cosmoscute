@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { X, Trash2, ShoppingBag, Truck, Store, Sparkles, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useCart } from './CartContext';
-import { db } from '../../firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../firebaseTienda';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore/lite';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import emailjs from '@emailjs/browser';
 
 const initialFormData = {
@@ -245,7 +246,7 @@ export default function CartDrawer() {
                     {cartItems.map((item) => (
                       <div key={item.id} className="flex items-center gap-2.5 sm:gap-3.5 bg-purple-900/25 backdrop-blur-md p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-purple-500/20 shadow-md">
                         <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg sm:rounded-xl overflow-hidden bg-purple-950/50 border border-purple-500/20 flex-shrink-0">
-                          <img src={item.img || item.image || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg'} alt={item.nombre || item.name} className="w-full h-full object-cover" />
+                          <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="w-full h-full object-cover" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <h4 className="text-[11px] sm:text-xs font-bold text-white truncate uppercase">{item.nombre || item.name}</h4>

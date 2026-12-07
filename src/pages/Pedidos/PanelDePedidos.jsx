@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { collection, onSnapshot, updateDoc, doc, getDocs, deleteDoc, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useNavigate } from 'react-router-dom';
 
@@ -149,35 +149,41 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
         const productosPedido = datosExtra.productos || pedidoData.productos || [];
 
         if (Array.isArray(productosPedido) && productosPedido.length > 0) {
-          const inventarioSnapshot = await getDocs(collection(db, "inventario"));
+          // Se usa el inventario que ya está en memoria (escuchado en tiempo real) para ubicar
+          // los productos por nombre, en lugar de descargar toda la colección otra vez.
+          const idsPorNombre = new Map();
+          for (const item of inventario) {
+            const nombreInvLimpio = String(item.nombre || "").trim().toLowerCase();
+            if (!nombreInvLimpio) continue;
+            if (!idsPorNombre.has(nombreInvLimpio)) idsPorNombre.set(nombreInvLimpio, []);
+            idsPorNombre.get(nombreInvLimpio).push(item.id);
+          }
 
+          // Cantidad total a descontar por documento de inventario
+          const descuentos = new Map();
           for (const prod of productosPedido) {
             const nombreProdCrudo = typeof prod === 'object' ? (prod.name || prod.nombre || '') : String(prod);
             const nombreLimpioPedido = String(nombreProdCrudo).trim().toLowerCase();
             const cantidadProd = typeof prod === 'object' ? Number(prod.quantity || prod.cantidad || 1) : 1;
-
-            if (nombreLimpioPedido) {
-              for (const invDoc of inventarioSnapshot.docs) {
-                const dataInv = invDoc.data();
-                const nombreInvLimpio = String(dataInv.nombre || "").trim().toLowerCase();
-
-                if (nombreInvLimpio === nombreLimpioPedido) {
-                  const invRef = doc(db, "inventario", invDoc.id);
-                  
-                  const udisponiblesActual = Number(dataInv.udisponibles ?? 0);
-                  const uvendidasActual = Number(dataInv.uvendidas ?? 0);
-
-                  const nuevoDisponible = Math.max(0, udisponiblesActual - cantidadProd);
-                  const nuevoVendido = uvendidasActual + cantidadProd;
-
-                  await updateDoc(invRef, {
-                    udisponibles: nuevoDisponible,
-                    uvendidas: nuevoVendido
-                  });
-                }
-              }
+            if (!nombreLimpioPedido) continue;
+            for (const invId of idsPorNombre.get(nombreLimpioPedido) || []) {
+              descuentos.set(invId, (descuentos.get(invId) || 0) + cantidadProd);
             }
           }
+
+          // Actualizaciones en paralelo, leyendo el stock más reciente de cada producto
+          await Promise.all([...descuentos.entries()].map(async ([invId, cantidadProd]) => {
+            const invRef = doc(db, "inventario", invId);
+            const invSnap = await getDoc(invRef);
+            if (!invSnap.exists()) return;
+            const dataInv = invSnap.data();
+            const udisponiblesActual = Number(dataInv.udisponibles ?? 0);
+            const uvendidasActual = Number(dataInv.uvendidas ?? 0);
+            await updateDoc(invRef, {
+              udisponibles: Math.max(0, udisponiblesActual - cantidadProd),
+              uvendidas: uvendidasActual + cantidadProd
+            });
+          }));
         }
       }
 

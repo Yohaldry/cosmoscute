@@ -1,12 +1,22 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs, setDoc } from "firebase/firestore";
+import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
-import ProductosBingo from "./bingoinfo/ProductosBingo";
-import InventarioGeneral from "../pages/InventarioGeneral";
-import Visitas from "./estadisticas_web/View"; 
-import BannersPromociones from './bannerspromociones/BannersPromociones';
-import { PanelDePedidos } from './Pedidos/PanelDePedidos';
-import CargoyDescargo  from './cargoydescargo/CargoyDescargo';
+import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
+
+// Cada pestaña del panel se descarga solo cuando se abre por primera vez.
+const ProductosBingo = lazy(() => import("./bingoinfo/ProductosBingo"));
+const InventarioGeneral = lazy(() => import("../pages/InventarioGeneral"));
+const Visitas = lazy(() => import("./estadisticas_web/View"));
+const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromociones'));
+const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
+const CargoyDescargo = lazy(() => import('./cargoydescargo/CargoyDescargo'));
+const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
+
+const CargandoPestana = () => (
+  <div className="flex flex-1 h-64 items-center justify-center">
+    <div className="w-6 h-6 border-2 border-[#7C69EF] border-t-transparent rounded-full animate-spin"></div>
+  </div>
+);
 
 const AUTH_STORAGE_KEY = "cosmos_admin_auth_v1";
 const TAB_STORAGE_KEY = "cosmos_admin_active_tab_v1";
@@ -150,10 +160,6 @@ export default function AdminPanel() {
     }
   };
 
-  useEffect(() => {
-    fetchCategorias();
-  }, []);
-
   const handleLock = () => {
     setIsAuthenticated(false);
     setAuthInput("");
@@ -169,18 +175,20 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const timer = setTimeout(() => setIsLoading(false), 1200);
+    // La pantalla de carga se oculta en cuanto llegan los primeros datos (sin espera fija).
+    const finCarga = () => setIsLoading(false);
     const unsubProd = onSnapshot(collection(db, "productos"), (snapshot) => {
       setProductos(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
+      finCarga();
+    }, finCarga);
     const unsubInv = onSnapshot(collection(db, "inventario"), (snapshot) => {
       setInventario(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
+      finCarga();
+    }, finCarga);
     const unsubCat = onSnapshot(collection(db, "categorias"), (snapshot) => {
       setCategorias(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
     });
     return () => {
-      clearTimeout(timer);
       unsubProd();
       unsubInv();
       unsubCat();
@@ -263,26 +271,14 @@ export default function AdminPanel() {
   const handleSaveCategory = async (e) => {
     e.preventDefault();
     try {
-      let imageUrl = editingCategory?.image || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg';
+      let imageUrl = editingCategory?.image || IMAGEN_POR_DEFECTO;
 
       if (catImageFile) {
-        const formData = new FormData();
-        formData.append("file", catImageFile);
-        formData.append("upload_preset", "cosmos_preset");
-
-        const res = await fetch("https://api.cloudinary.com/v1_1/DTKIRMTFQ/image/upload", {
-          method: "POST",
-          body: formData
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          alert(`Error al subir la imagen: ${data.error?.message || 'Bad Request'}`);
-          return; 
-        }
-
-        if (data.secure_url) {
-          imageUrl = data.secure_url;
+        try {
+          imageUrl = await subirImagen(catImageFile);
+        } catch (uploadError) {
+          alert(`Error al subir la imagen: ${uploadError.message || 'Bad Request'}`);
+          return;
         }
       }
 
@@ -490,7 +486,7 @@ export default function AdminPanel() {
             <div className="flex items-center gap-3 truncate w-full">
               <div className="w-10 h-10 shrink-0 rounded-2xl flex items-center justify-center overflow-hidden shadow-md shadow-purple-500/25">
                 <img 
-                  src="https://res.cloudinary.com/dtkirmtfq/image/upload/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png" 
+                  src={optimizarImg("https://res.cloudinary.com/dtkirmtfq/image/upload/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png", 200)} 
                   alt="CosmosCute Logo" 
                   className="w-full h-full object-cover scale-110"
                 />
@@ -732,8 +728,14 @@ export default function AdminPanel() {
           )}
         </header>
 
+        {/* Aviso para migrar a Cloudinary las fotos antiguas guardadas en base64 */}
+        <Suspense fallback={null}>
+          <MigrarImagenes inventario={inventario} />
+        </Suspense>
+
         {/* CONTENEDOR */}
         <main className="flex-1 p-1.5 md:p-3 overflow-hidden flex flex-col">
+          <Suspense fallback={<CargandoPestana />}>
           
           {activeTab === "bingo-productos" && (
             <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs p-2">
@@ -802,6 +804,7 @@ export default function AdminPanel() {
               </div>
             </div>
           )}
+          </Suspense>
 
         </main>
       </div>
@@ -996,7 +999,8 @@ export default function AdminPanel() {
                   <div key={cat.id} className="flex items-center justify-between bg-white border border-[#E4E8F0] p-2 rounded-xl shadow-2xs hover:border-[#7C69EF]/50 transition-all">
                     <div className="flex items-center gap-2 overflow-hidden">
                       <img 
-                        src={cat.image || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg'} 
+                        src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 160)}
+                        loading="lazy" 
                         alt={cat.nombre} 
                         className="w-7 h-7 rounded-lg object-cover border border-[#E4E8F0] shrink-0" 
                       />

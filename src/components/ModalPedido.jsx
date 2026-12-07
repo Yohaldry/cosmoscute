@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import emailjs from '@emailjs/browser';
-import { collection, addDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { collection, addDoc } from 'firebase/firestore/lite';
+import { db } from '../firebaseTienda';
 import { Sparkles, X, Heart, ShoppingBag, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const ModalPedido = ({ isOpen, onClose, onConfirm }) => {

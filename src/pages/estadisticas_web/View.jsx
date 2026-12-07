@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, doc, getDocs, onSnapshot, query, where, documentId } from "firebase/firestore";
 import { db } from "../../firebase";
 
 export default function View({ categorias, inventario, setIsAddModalOpen, setIsEditModalOpen, setEditingItemData }) {
@@ -128,82 +128,59 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
       setLoadingVisitas(false);
     });
 
-    // 2. Función optimizada con Promise.all y fechas locales seguras
+    // 2. Una sola consulta por rango de fechas (antes: una lectura por cada día del año)
     const calcularVisitasPeriodos = async () => {
       try {
         const anioActual = hoyDate.getFullYear();
         const mesActual = hoyDate.getMonth(); // 0-indexed (0 = Enero)
         const diaDelMes = hoyDate.getDate();
 
-        // --- A. SEMANAL (Últimos 7 días en paralelo) ---
-        const promesasSemana = [];
+        const haceSeisDias = new Date(anioActual, mesActual, diaDelMes - 6);
+        const inicioAnio = new Date(anioActual, 0, 1);
+        const desde = formatearFechaLocal(haceSeisDias < inicioAnio ? haceSeisDias : inicioAnio);
+
+        // Los documentos diarios usan como id la fecha "YYYY-MM-DD"; "general" queda fuera del rango
+        const snap = await getDocs(query(
+          collection(db, "estadisticas_web"),
+          where(documentId(), ">=", desde),
+          where(documentId(), "<=", hoyStr)
+        ));
+        const visitasPorDia = new Map();
+        snap.forEach((d) => visitasPorDia.set(d.id, Number(d.data().visitas) || 0));
+        const visitasDe = (fechaKey) => visitasPorDia.get(fechaKey) || 0;
+
+        // --- A. SEMANAL (Últimos 7 días) ---
+        const historialSemanal = [];
         for (let i = 6; i >= 0; i--) {
-          const d = new Date();
-          d.setDate(hoyDate.getDate() - i);
+          const d = new Date(anioActual, mesActual, diaDelMes - i);
           const fechaKey = formatearFechaLocal(d);
           const nombreDia = d.toLocaleDateString("es-ES", { weekday: 'short' });
-          const diaNum = d.getDate();
-
-          promesasSemana.push(
-            getDoc(doc(db, "estadisticas_web", fechaKey)).then(snap => ({
-              label: `${nombreDia} ${diaNum}`,
-              visitas: snap.exists() ? snap.data().visitas || 0 : 0,
-              fecha: fechaKey
-            }))
-          );
+          historialSemanal.push({ label: `${nombreDia} ${d.getDate()}`, visitas: visitasDe(fechaKey), fecha: fechaKey });
         }
-        const historialSemanal = await Promise.all(promesasSemana);
-        const sumaSemana = historialSemanal.reduce((acc, curr) => acc + curr.visitas, 0);
-        setVisitasSemanal(sumaSemana);
+        setVisitasSemanal(historialSemanal.reduce((acc, curr) => acc + curr.visitas, 0));
         setDatosGraficoSemanal(historialSemanal);
 
-        // --- B. MENSUAL (Días del mes actual en paralelo) ---
-        const promesasMes = [];
+        // --- B. MENSUAL (Días del mes actual) ---
+        const historialDiasMes = [];
         for (let i = 1; i <= diaDelMes; i++) {
-          const dMes = new Date(anioActual, mesActual, i);
-          const fechaKey = formatearFechaLocal(dMes);
-
-          promesasMes.push(
-            getDoc(doc(db, "estadisticas_web", fechaKey)).then(snap => ({
-              label: `${i}`,
-              visitas: snap.exists() ? snap.data().visitas || 0 : 0,
-              fecha: fechaKey
-            }))
-          );
+          const fechaKey = formatearFechaLocal(new Date(anioActual, mesActual, i));
+          historialDiasMes.push({ label: `${i}`, visitas: visitasDe(fechaKey), fecha: fechaKey });
         }
-        const historialDiasMes = await Promise.all(promesasMes);
-        const sumaMes = historialDiasMes.reduce((acc, curr) => acc + curr.visitas, 0);
-        setVisitasMensual(sumaMes);
+        setVisitasMensual(historialDiasMes.reduce((acc, curr) => acc + curr.visitas, 0));
         setDatosGraficoMensual(historialDiasMes);
 
         // --- C. ANUAL (Meses del año actual) ---
         const mesesNombres = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
         const historialAnual = [];
         let sumaAnioTotal = 0;
-
         for (let m = 0; m <= mesActual; m++) {
-          const ultimoDiaDelMesIndex = new Date(anioActual, m + 1, 0).getDate();
-          const diasAProbar = (m === mesActual) ? diaDelMes : ultimoDiaDelMesIndex;
-          const promesasMesEspecifico = [];
-
-          for (let day = 1; day <= diasAProbar; day++) {
-            const dAnio = new Date(anioActual, m, day);
-            const fechaKey = formatearFechaLocal(dAnio);
-
-            promesasMesEspecifico.push(
-              getDoc(doc(db, "estadisticas_web", fechaKey)).then(snap => snap.exists() ? snap.data().visitas || 0 : 0)
-            );
-          }
-
-          const visitasDiasMes = await Promise.all(promesasMesEspecifico);
-          const sumaMesEspecifico = visitasDiasMes.reduce((acc, curr) => acc + curr.visitas, 0);
-          sumaAnioTotal += sumaMesEspecifico;
-
-          historialAnual.push({
-            label: mesesNombres[m],
-            visitas: sumaMesEspecifico,
-            fecha: `${anioActual}-${m + 1}`
+          const prefijoMes = `${anioActual}-${String(m + 1).padStart(2, '0')}-`;
+          let sumaMesEspecifico = 0;
+          visitasPorDia.forEach((visitas, fechaKey) => {
+            if (fechaKey.startsWith(prefijoMes)) sumaMesEspecifico += visitas;
           });
+          sumaAnioTotal += sumaMesEspecifico;
+          historialAnual.push({ label: mesesNombres[m], visitas: sumaMesEspecifico, fecha: `${anioActual}-${m + 1}` });
         }
         setVisitasAnual(sumaAnioTotal);
         setDatosGraficoAnual(historialAnual);
