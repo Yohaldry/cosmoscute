@@ -1,7 +1,13 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
+import { notificar } from "../components/ui/Notificaciones";
+import Logo from "../components/ui/Logo";
+import {
+  Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
+  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle,
+} from "lucide-react";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
 const ProductosBingo = lazy(() => import("./bingoinfo/ProductosBingo"));
@@ -13,10 +19,23 @@ const CargoyDescargo = lazy(() => import('./cargoydescargo/CargoyDescargo'));
 const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
 
 const CargandoPestana = () => (
-  <div className="flex flex-1 h-64 items-center justify-center">
-    <div className="w-6 h-6 border-2 border-[#7C69EF] border-t-transparent rounded-full animate-spin"></div>
+  <div className="flex flex-1 flex-col gap-3 p-4">
+    <div className="esqueleto h-10 w-1/3" />
+    <div className="esqueleto h-24" />
+    <div className="esqueleto h-24" />
+    <div className="esqueleto h-24" />
   </div>
 );
+
+// Pestañas del panel: título, etiqueta corta (móvil), icono y color
+const PESTANAS = [
+  { id: "bingo-productos", titulo: "Bingo productos", corto: "Bingo", icono: Package, tono: "bg-chicle-100 text-chicle-700" },
+  { id: "inventario-general", titulo: "Inventario general", corto: "Inventario", icono: ClipboardList, tono: "bg-lavanda-100 text-lavanda-600" },
+  { id: "cargo-y-descargo", titulo: "Cargo y descargo", corto: "Movimientos", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
+  { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
+  { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
+  { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
+];
 
 const AUTH_STORAGE_KEY = "cosmos_admin_auth_v1";
 const TAB_STORAGE_KEY = "cosmos_admin_active_tab_v1";
@@ -44,7 +63,6 @@ export default function AdminPanel() {
   });
   const [authInput, setAuthInput] = useState("");
   const [authError, setAuthError] = useState(false);
-  const [isSuccessAnim, setIsSuccessAnim] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -54,7 +72,6 @@ export default function AdminPanel() {
     }
   });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
   const [productos, setProductos] = useState([]);
   const [inventario, setInventario] = useState([]);
   const [categorias, setCategorias] = useState([]);
@@ -74,8 +91,6 @@ export default function AdminPanel() {
   const [catSearch, setCatSearch] = useState(savedDraft.catSearch || "");
   const [editingCategory, setEditingCategory] = useState(savedDraft.editingCategory || null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [successAlert, setSuccessAlert] = useState({ isOpen: false, message: "" });
-  const [errorAlert, setErrorAlert] = useState({ isOpen: false, message: "" });
   // Agrega estos estados al inicio de tu función AdminPanel
   const [catImageFile, setCatImageFile] = useState(null);
   const [catImagePreview, setCatImagePreview] = useState(savedDraft.catImagePreview || '');
@@ -123,15 +138,9 @@ export default function AdminPanel() {
     catImagePreview
   ]);
 
-  const triggerSuccessAlert = (message) => {
-    setSuccessAlert({ isOpen: true, message });
-    setTimeout(() => setSuccessAlert({ isOpen: false, message: "" }), 2000);
-  };
-
-  const triggerErrorAlert = (message) => {
-    setErrorAlert({ isOpen: true, message });
-    setTimeout(() => setErrorAlert({ isOpen: false, message: "" }), 3500);
-  };
+  // Las alertas de todo el panel usan el sistema global de notificaciones
+  const triggerSuccessAlert = (message) => notificar.exito(message);
+  const triggerErrorAlert = (message) => notificar.error(message);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -277,7 +286,7 @@ export default function AdminPanel() {
         try {
           imageUrl = await subirImagen(catImageFile);
         } catch (uploadError) {
-          alert(`Error al subir la imagen: ${uploadError.message || 'Bad Request'}`);
+          notificar.error(`No se pudo subir la imagen: ${uploadError.message || 'Bad Request'}`);
           return;
         }
       }
@@ -303,11 +312,12 @@ export default function AdminPanel() {
       setCatImagePreview('');
       setEditingCategory(null);
       setIsCategoryModalOpen(false);
-      fetchCategorias(); 
+      fetchCategorias();
+      notificar.exito(editingCategory ? "Categoría actualizada" : "Categoría creada");
 
     } catch (error) {
       console.error("Error al guardar la categoría:", error);
-      alert("Hubo un error al guardar la categoría.");
+      notificar.error("Hubo un error al guardar la categoría.");
     }
   };
 
@@ -360,372 +370,150 @@ export default function AdminPanel() {
     }
   };
 
+  const cerrarEliminar = () => setDeleteModal({ isOpen: false, type: null, id: null, name: "", isMultiple: false });
+  const abrirCategorias = () => { setEditingCategory(null); setCatNombre(""); setCatSearch(""); setIsCategoryModalOpen(true); };
+  const pestanaActual = PESTANAS.find((p) => p.id === activeTab) || PESTANAS[0];
+
+  /* ───────────── Pantalla de acceso ───────────── */
   if (!isAuthenticated) {
     return (
-      <div className="relative flex h-screen items-center justify-center bg-gradient-to-tr from-[#f3e8ff] via-[#e0e7ff] to-[#fce7f3] font-sans text-[10px] overflow-hidden select-none">
-  
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-300/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '6s' }}></div>
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-pink-300/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '5s' }}></div>
-        <div className="absolute top-1/2 right-1/3 w-72 h-72 bg-indigo-200/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '7s' }}></div>
+      <div className="bg-cuadricula relative flex min-h-dvh items-center justify-center overflow-hidden bg-papel px-4">
+        <span className="pointer-events-none absolute -left-16 top-10 h-64 w-64 rounded-full bg-chicle-200/60 blur-3xl" aria-hidden="true" />
+        <span className="pointer-events-none absolute -right-10 bottom-10 h-72 w-72 rounded-full bg-lavanda-200/60 blur-3xl" aria-hidden="true" />
+        <span className="pointer-events-none absolute left-[12%] top-[18%] hidden text-5xl animate-float sm:block" aria-hidden="true">✏️</span>
+        <span className="pointer-events-none absolute bottom-[16%] right-[12%] hidden text-5xl animate-float sm:block" style={{ animationDelay: "1s" }} aria-hidden="true">📒</span>
 
-        <div className={`relative bg-white/40 backdrop-blur-2xl p-7 rounded-3xl shadow-2xl shadow-purple-900/10 border border-white/60 max-w-xs w-full space-y-5 text-center transition-all duration-500 transform ${isSuccessAnim ? 'scale-105 shadow-pink-500/20 border-pink-300' : 'scale-100'}`}>
-          
-          <div className={`w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] flex items-center justify-center text-white font-black text-xl mx-auto shadow-lg shadow-purple-500/30 transition-all duration-500 ${isSuccessAnim ? 'rotate-[360deg] scale-110 from-emerald-400 to-teal-500 shadow-emerald-500/30' : 'animate-bounce'}`}>
-            {isSuccessAnim ? '✨' : '🌸'}
-          </div>
+        <div className="relative w-full max-w-sm animate-zoom-in">
+          <span className="washi washi-chicle -top-3 left-10 -rotate-6" />
+          <span className="washi washi-menta -top-3 right-10 rotate-6" />
+          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-sticker sm:p-8">
+            <div className="flex justify-center"><Logo tamano="lg" subtitulo="panel de administración" /></div>
 
-          <div className="space-y-1.5">
-            <h1 className="text-sm font-black bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent uppercase tracking-wider">
-              {isSuccessAnim ? "¡Acceso Concedido!" : "Cosmos Secure"}
-            </h1>
-            <p className="text-[10px] text-slate-600 font-medium">
-              {isSuccessAnim ? "Entrando al universo de administración..." : "Ingresa tu clave secreta para continuar."}
-            </p>
-          </div>
-
-          {isSuccessAnim ? (
-            <div className="py-6 space-y-3 animate-fade-in">
-              <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-              <p className="text-[11px] font-extrabold text-emerald-600 animate-pulse">Verificando estrellas... 🌟</p>
+            <div className="mt-7 text-center">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-lavanda-100 text-lavanda-600"><KeyRound className="h-5 w-5" /></span>
+              <h1 className="mt-3 text-2xl font-bold text-tinta">¡Hola de nuevo! 👋</h1>
+              <p className="text-sm text-tinta-500">Ingresa tu clave secreta para continuar.</p>
             </div>
-          ) : (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div className="relative group">
+
+            <form onSubmit={handleLogin} className="mt-6 space-y-4">
+              <div>
                 <input
                   type="password"
                   value={authInput}
-                  onChange={(e) => setAuthInput(e.target.value)}
-                  placeholder="Escribe tu clave..."
-                  className={`w-full bg-white/50 backdrop-blur-md border-2 ${authError ? 'border-rose-400 bg-rose-50/40 animate-shake' : 'border-purple-100/60 group-hover:border-purple-300'} rounded-2xl px-4 py-3 text-xs font-bold text-center text-slate-700 tracking-widest focus:outline-none focus:border-[#7C69EF] focus:bg-white/80 transition-all shadow-inner`}
+                  onChange={(e) => { setAuthInput(e.target.value); setAuthError(false); }}
+                  placeholder="Tu clave secreta"
+                  aria-label="Clave de acceso"
+                  className={`campo text-center text-lg tracking-widest ${authError ? "animate-shake border-red-300 bg-red-50" : ""}`}
                   autoFocus
                   required
                 />
-                
-                <div className="flex justify-center gap-1.5 mt-2">
+                <div className="mt-3 flex justify-center gap-1.5" aria-hidden="true">
                   {[...Array(6)].map((_, i) => (
-                    <div 
-                      key={i} 
-                      className={`h-1.5 rounded-full transition-all duration-300 ${
-                        i < authInput.length 
-                          ? 'w-4 bg-gradient-to-r from-[#7C69EF] to-[#FF59B3] shadow-xs' 
-                          : 'w-1.5 bg-slate-300/60'
-                      }`}
-                    ></div>
+                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-chicle-400" : "w-2 bg-tinta-100"}`} />
                   ))}
                 </div>
               </div>
-
-              {authError && (
-                <p className="text-[9px] font-bold text-rose-500 animate-bounce">❌ Clave incorrecta. ¡Inténtalo de nuevo!</p>
-              )}
-
-              <button
-                type="submit"
-                className="w-full bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] hover:opacity-95 text-white font-extrabold py-3 rounded-2xl text-xs shadow-lg shadow-purple-500/20 transition-all transform active:scale-95"
-              >
-                🚀 Verificar Identidad
-              </button>
+              {authError && <p className="text-center text-sm font-bold text-red-500 animate-fade-in">Clave incorrecta, ¡inténtalo de nuevo! 🙈</p>}
+              <button type="submit" className="btn-primario w-full py-3.5 text-base"><Lock className="h-4 w-4" /> Entrar al panel</button>
             </form>
-          )}
-
-          <div className="pt-1 text-[8px] text-slate-500 font-semibold tracking-wide">
-            Carolina Torres • Admin Panel 🌸
           </div>
+          <p className="mt-5 text-center text-xs font-semibold text-tinta-300">Carolina Torres · Cosmos Cute 🌸</p>
         </div>
       </div>
     );
   }
 
+  /* ───────────── Carga inicial ───────────── */
   if (isLoading) {
     return (
-      <div className="relative flex h-screen items-center justify-center bg-gradient-to-tr from-[#f3e8ff] via-[#e0e7ff] to-[#fce7f3] font-sans text-[10px] overflow-hidden select-none">
-  
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-300/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '6s' }}></div>
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-pink-300/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '5s' }}></div>
-        <div className="absolute top-1/2 right-1/3 w-72 h-72 bg-indigo-200/40 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '7s' }}></div>
-
-        <div className="relative bg-white/40 backdrop-blur-2xl p-8 rounded-3xl shadow-2xl shadow-purple-900/10 border border-white/60 flex flex-col items-center gap-4 max-w-xs w-full mx-4 text-center transform transition-all animate-fade-in">
-          
-          <div className="relative w-14 h-14 flex items-center justify-center">
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-[#7C69EF] to-[#FF59B3] opacity-40 blur-md animate-pulse"></div>
-            <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] flex items-center justify-center text-white shadow-lg shadow-purple-500/20">
-              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-            </div>
+      <div className="bg-cuadricula flex min-h-dvh flex-col items-center justify-center gap-5 bg-papel px-4">
+        <div className="animate-float"><Logo tamano="lg" conTexto={false} /></div>
+        <div className="w-56 text-center">
+          <p className="font-display text-lg font-semibold text-tinta">Preparando tu panel…</p>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-tinta-50">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-chicle-300 via-lavanda-300 to-menta-300 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
           </div>
-
-          <div className="space-y-2 w-full">
-            <h2 className="text-xs font-black bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent uppercase tracking-widest animate-pulse">
-              Cargando Universo
-            </h2>
-            
-            <div className="w-full h-1 bg-purple-200/50 rounded-full overflow-hidden p-0.5">
-              <div className="h-full bg-gradient-to-r from-[#7C69EF] to-[#FF59B3] rounded-full animate-[shimmer_2s_infinite]"></div>
-            </div>
-
-            <p className="text-[10px] text-slate-500 font-semibold tracking-wide pt-1">
-              Carolina Torres <span className="text-pink-500">✨</span>
-            </p>
-          </div>
-
         </div>
       </div>
     );
   }
 
+  /* ───────────── Panel ───────────── */
   return (
-    <div className="flex flex-1 flex-row h-screen bg-[#F4F5FB] text-[#2D3142] overflow-hidden font-sans text-[10px] relative">
-      
-      {/* SIDEBAR ESCRITORIO */}
-      <aside 
-        onMouseEnter={() => setIsSidebarCollapsed(false)}
-        onMouseLeave={() => setIsSidebarCollapsed(true)}
-        className={`hidden md:flex ${isSidebarCollapsed ? "w-20" : "w-60"} bg-white/90 backdrop-blur-md border-r border-purple-100/60 flex-col shrink-0 shadow-lg justify-between transition-all duration-300 ease-in-out relative z-10`}
-      >
-        <div>
-          <div className="p-4 border-b border-purple-50 flex items-center justify-between gap-2 overflow-hidden">
-            <div className="flex items-center gap-3 truncate w-full">
-              <div className="w-10 h-10 shrink-0 rounded-2xl flex items-center justify-center overflow-hidden shadow-md shadow-purple-500/25">
-                <img 
-                  src={optimizarImg("https://res.cloudinary.com/dtkirmtfq/image/upload/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png", 200)} 
-                  alt="CosmosCute Logo" 
-                  className="w-full h-full object-cover scale-110"
-                />
-              </div>
-              <div className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "opacity-0 w-0 hidden" : "opacity-100"}`}>
-                <h1 className="text-[11px] font-black bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent tracking-tight truncate">Carolina Torres</h1>
-                <p className="text-[8px] font-bold text-pink-400">Cosmos Admin 🌸</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-3 flex flex-col gap-2">
-            <button
-              onClick={() => setActiveTab("bingo-productos")}
-              title="Bingo Productos"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "bingo-productos"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">📦</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Bingo Productos</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("inventario-general")}
-              title="Inventario General"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "inventario-general"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">📋</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Inventario General</span>
-            </button>
-
-            {/* SECCIÓN CARGO Y DESCARGO */}
-            <button
-              onClick={() => setActiveTab("cargo-y-descargo")}
-              title="Cargo y Descargo"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "cargo-y-descargo"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">🔄</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Cargo y Descargo</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("estadisticas")}
-              title="Estadísticas"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "estadisticas"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">📊</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Estadísticas</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("banners-promociones")}
-              title="Banners y Promociones"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "banners-promociones"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">🖼️</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Banners y Promociones</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("pedidos")}
-              title="Pedidos"
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-[11px] font-extrabold transition-all ${
-                activeTab === "pedidos"
-                  ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30 scale-[1.02]'
-                  : 'text-slate-600 hover:bg-purple-50/70 hover:text-purple-700'
-              }`}
-            >
-              <span className="text-base shrink-0">🛍️</span>
-              <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Pedidos</span>
-            </button>
-          </div>
+    <div className="flex h-dvh overflow-hidden bg-papel text-tinta">
+      {/* Barra lateral (escritorio) */}
+      <aside className={`hidden shrink-0 flex-col border-r-2 border-tinta/5 bg-white transition-[width] duration-300 md:flex ${isSidebarCollapsed ? "w-[84px]" : "w-64"}`}>
+        <div className={`flex h-20 items-center border-b border-tinta-50 ${isSidebarCollapsed ? "justify-center px-2" : "px-5"}`}>
+          <Logo tamano="sm" conTexto={!isSidebarCollapsed} subtitulo="admin" />
         </div>
 
-        <div className="p-3.5 border-t border-purple-50 space-y-1.5">
-      
-          <button
-            onClick={handleLock}
-            title="Bloquear Panel"
-            className="w-full bg-rose-50 hover:bg-rose-100 text-rose-600 font-extrabold py-2.5 px-3 rounded-2xl text-[10px] transition-all flex items-center justify-center gap-2 shadow-xs"
-          >
-            <span className="text-sm shrink-0">🔒</span> <span className={`truncate transition-opacity duration-200 ${isSidebarCollapsed ? "hidden" : "inline"}`}>Bloquear Panel</span>
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Secciones del panel">
+          {!isSidebarCollapsed && <p className="px-3 pb-2 pt-1 text-[11px] font-bold uppercase tracking-widest text-tinta-300">Gestión</p>}
+          {PESTANAS.map((p) => {
+            const activa = p.id === activeTab;
+            const Icono = p.icono;
+            return (
+              <button
+                key={p.id}
+                onClick={() => setActiveTab(p.id)}
+                title={isSidebarCollapsed ? p.titulo : undefined}
+                className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition-all ${isSidebarCollapsed ? "justify-center" : ""} ${activa ? `${p.tono} border-2 border-tinta shadow-sticker-sm` : "border-2 border-transparent text-tinta-500 hover:bg-tinta-50 hover:text-tinta"}`}
+              >
+                <Icono className={`h-5 w-5 shrink-0 transition-transform ${activa ? "" : "group-hover:scale-110"}`} />
+                {!isSidebarCollapsed && <span className="truncate">{p.titulo}</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-1 border-t border-tinta-50 p-3">
+          <a href="/" target="_blank" rel="noopener noreferrer" className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-menta-50 hover:text-menta-600 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Ver tienda">
+            <Store className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Ver tienda"}
+          </a>
+          <button onClick={handleLock} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-lavanda-50 hover:text-lavanda-600 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Bloquear">
+            <Lock className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Bloquear"}
+          </button>
+          <button onClick={handleLogout} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-red-50 hover:text-red-500 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Cerrar sesión">
+            <LogOut className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Cerrar sesión"}
+          </button>
+          <button onClick={() => setIsSidebarCollapsed((v) => !v)} className="mt-1 flex w-full items-center justify-center gap-2 rounded-2xl bg-tinta-50 py-2 text-xs font-bold text-tinta-500 transition hover:bg-tinta-100" aria-label={isSidebarCollapsed ? "Expandir menú" : "Contraer menú"}>
+            {isSidebarCollapsed ? <ChevronsRight className="h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /> Contraer</>}
           </button>
         </div>
       </aside>
 
-      {/* MENÚ MÓVIL ESTÁTICO AL LADO (Z-50 y contenedor absoluto/relativo bien distribuido) */}
-      <div className="md:hidden relative z-30 shrink-0">
-        {isMobileMenuOpen && (
-          <div 
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity duration-300"
-            onClick={() => setIsMobileMenuOpen(false)}
-          />
-        )}
-
-        <div 
-          className={`absolute top-0 left-0 h-full z-50 bg-white/95 backdrop-blur-md shadow-2xl flex flex-col justify-between p-3 transition-all duration-300 ease-in-out border-r border-purple-100 ${
-            isMobileMenuOpen ? "w-64" : "w-16"
-          }`}
-          onClick={() => { if (!isMobileMenuOpen) setIsMobileMenuOpen(true); }}
-        >
-          <div>
-            <div className={`flex items-center ${isMobileMenuOpen ? "justify-between" : "justify-center"} border-b border-purple-100/60 pb-3 mb-3`}>
-              <div className="flex items-center gap-3 overflow-hidden">
-                <div className="w-9 h-9 shrink-0 rounded-2xl bg-gradient-to-tr from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] flex items-center justify-center text-white font-black text-xs shadow-md shadow-purple-500/25">
-                  ✨
-                </div>
-                <div className={`transition-opacity duration-200 whitespace-nowrap ${isMobileMenuOpen ? "opacity-100" : "opacity-0 hidden"}`}>
-                  <h1 className="text-xs font-black bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent tracking-tight">Carolina Torres</h1>
-                  <p className="text-[9px] font-bold text-pink-400">Cosmos Admin 🌸</p>
-                </div>
-              </div>
-              {isMobileMenuOpen && (
-                <button 
-                  onClick={(e) => { e.stopPropagation(); setIsMobileMenuOpen(false); }} 
-                  className="w-6 h-6 flex items-center justify-center bg-purple-50 hover:bg-purple-100 text-purple-600 rounded-full font-bold transition-all text-[10px]"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2 pt-1">
-              {[
-                { id: "bingo-productos", label: "Bingo Productos", icon: "📦" },
-                { id: "inventario-general", label: "Inventario General", icon: "📋" },
-                { id: "cargo-y-descargo", label: "Cargo y Descargo", icon: "🔄" },
-                { id: "estadisticas", label: "Estadísticas", icon: "📊" },
-                { id: "banners-promociones", label: "Banners y Promociones", icon: "🖼️" },
-                { id: "pedidos", label: "Pedidos", icon: "🛍️" },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={(e) => { 
-                    e.stopPropagation();
-                    setActiveTab(tab.id); 
-                    setIsMobileMenuOpen(false); 
-                  }}
-                  title={tab.label}
-                  className={`flex items-center gap-3.5 p-3 rounded-2xl text-xs font-extrabold transition-all whitespace-nowrap ${
-                    activeTab === tab.id 
-                      ? 'bg-gradient-to-r from-[#7C69EF] via-[#9B8AFB] to-[#FF59B3] text-white shadow-md shadow-purple-500/30' 
-                      : 'text-slate-600 bg-purple-50/40 hover:bg-purple-50 hover:text-purple-700'
-                  }`}
-                >
-                  <span className="text-base shrink-0 w-6 text-center">{tab.icon}</span>
-                  <span className={`transition-opacity duration-300 ${isMobileMenuOpen ? "opacity-100" : "opacity-0 hidden"}`}>
-                    {tab.label}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-purple-100/60 space-y-1.5">
-            <button
-              onClick={(e) => { e.stopPropagation(); handleLogout(); }}
-              title="Cerrar Sesión"
-              className={`w-full bg-purple-50 hover:bg-purple-100 text-purple-700 font-extrabold p-3 rounded-2xl text-xs transition-all flex items-center ${isMobileMenuOpen ? "justify-start gap-2" : "justify-center"}`}
-            >
-              <span className="text-sm shrink-0 w-6 text-center">🚪</span> 
-              <span className={`transition-opacity duration-300 whitespace-nowrap ${isMobileMenuOpen ? "opacity-100" : "opacity-0 hidden"}`}>
-                Cerrar Sesión
-              </span>
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); handleLock(); }}
-              title="Bloquear Panel"
-              className={`w-full bg-rose-50 hover:bg-rose-100 text-rose-600 font-extrabold p-3 rounded-2xl text-xs transition-all flex items-center ${isMobileMenuOpen ? "justify-start gap-2" : "justify-center"}`}
-            >
-              <span className="text-sm shrink-0 w-6 text-center">🔒</span> 
-              <span className={`transition-opacity duration-300 whitespace-nowrap ${isMobileMenuOpen ? "opacity-100" : "opacity-0 hidden"}`}>
-                Bloquear Panel
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* CONTENIDO CENTRAL (Empujado a la derecha en móvil gracias a ml-16 y en escritorio por flex) */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden ml-16 md:ml-0">
-        
-        <div className="flex md:hidden bg-white border-b border-[#E4E8F0] px-3 py-2 items-center justify-between shrink-0 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-gradient-to-tr from-[#7C69EF] to-[#9B8AFB] flex items-center justify-center text-white font-black text-[10px]">
-              CT
-            </div>
-            <div>
-              <h1 className="text-[10px] font-extrabold text-[#2D3142] leading-tight">Carolina Torres</h1>
-              <p className="text-[7px] text-[#9EA2B3] leading-tight">Admin</p>
-            </div>
-          </div>
-          <button 
-            onClick={() => setIsMobileMenuOpen(true)}
-            className="w-7 h-7 flex items-center justify-center rounded-md bg-[#F4F5FB] text-[#2D3142] text-xs font-black shadow-2xs border border-[#E4E8F0]"
-          >
-            ☰
-          </button>
-        </div>
-
-        {/* HEADER */}
-        <header className="h-9 md:h-11 bg-white border-b border-[#E4E8F0] px-3 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[10px] md:text-[11px] font-black text-[#2D3142] uppercase tracking-wider">
-              {activeTab === "bingo-productos" && "Bingo Productos"}
-              {activeTab === "inventario-general" && "Inventario General"}
-              {activeTab === "cargo-y-descargo" && "Cargo y Descargo"}
-              {activeTab === "estadisticas" && "Estadísticas y Visitas"}
-              {activeTab === "banners-promociones" && "Banners y Promociones"}
-              {activeTab === "pedidos" && "Pedidos"}
-            </h2>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Encabezado */}
+        <header className="relative z-20 flex shrink-0 items-center gap-3 border-b border-tinta-50 bg-white/90 px-3 py-2.5 backdrop-blur sm:px-5 md:h-20">
+          <div className="md:hidden"><Logo tamano="sm" conTexto={false} /></div>
+          <span className={`hidden h-11 w-11 shrink-0 place-items-center rounded-2xl border-2 border-tinta md:grid ${pestanaActual.tono}`}>
+            <pestanaActual.icono className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="hidden text-xs font-bold uppercase tracking-widest text-tinta-300 sm:block">Panel Cosmos Cute</p>
+            <h1 className="truncate text-lg font-bold leading-tight text-tinta sm:text-2xl">{pestanaActual.titulo}</h1>
           </div>
           {activeTab === "inventario-general" && (
-            <button
-              onClick={() => { setEditingCategory(null); setCatNombre(""); setCatSearch(""); setIsCategoryModalOpen(true); }}
-              className="bg-gradient-to-r from-[#7C69EF] to-[#9B8AFB] hover:opacity-90 text-white font-extrabold px-3 py-1.5 rounded-xl text-[9px] shadow-md shadow-[#7C69EF]/20 transition-all flex items-center gap-1.5"
-            >
-              <span>🏷️</span> Gestionar Categorías
+            <button onClick={abrirCategorias} className="btn-secundario px-3 py-2 text-sm sm:px-4">
+              <Tags className="h-4 w-4 text-chicle-500" /><span className="hidden sm:inline">Categorías</span>
             </button>
           )}
+          {/* Acciones de sesión en móvil */}
+          <div className="relative md:hidden">
+            <button onClick={() => setIsMobileMenuOpen((v) => !v)} className="grid h-10 w-10 place-items-center rounded-2xl border-2 border-tinta-100 bg-white text-tinta-500" aria-label="Opciones de sesión" aria-expanded={isMobileMenuOpen}>
+              {isMobileMenuOpen ? <X className="h-4 w-4" /> : <LogOut className="h-4 w-4" />}
+            </button>
+            {isMobileMenuOpen && (
+              <>
+                <button className="fixed inset-0 z-10 cursor-default" onClick={() => setIsMobileMenuOpen(false)} aria-label="Cerrar menú" />
+                <div className="absolute right-0 top-12 z-20 w-52 overflow-hidden rounded-3xl border-2 border-tinta bg-white p-1.5 shadow-sticker animate-zoom-in">
+                  <a href="/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-700 hover:bg-menta-50"><Store className="h-4 w-4 text-menta-600" /> Ver tienda</a>
+                  <button onClick={() => { setIsMobileMenuOpen(false); handleLock(); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-700 hover:bg-lavanda-50"><Lock className="h-4 w-4 text-lavanda-500" /> Bloquear</button>
+                  <button onClick={() => { setIsMobileMenuOpen(false); handleLogout(); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-red-500 hover:bg-red-50"><LogOut className="h-4 w-4" /> Cerrar sesión</button>
+                </div>
+              </>
+            )}
+          </div>
         </header>
 
         {/* Aviso para migrar a Cloudinary las fotos antiguas guardadas en base64 */}
@@ -733,346 +521,222 @@ export default function AdminPanel() {
           <MigrarImagenes inventario={inventario} />
         </Suspense>
 
-        {/* CONTENEDOR */}
-        <main className="flex-1 p-1.5 md:p-3 overflow-hidden flex flex-col">
-          <Suspense fallback={<CargandoPestana />}>
-          
-          {activeTab === "bingo-productos" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs p-2">
-              <div className="flex-1 flex flex-col overflow-hidden">
-                <ProductosBingo 
-                  productos={productos}
+        {/* Contenido de la pestaña */}
+        <main className="flex flex-1 flex-col overflow-hidden p-2 pb-[calc(76px+env(safe-area-inset-bottom))] sm:p-4 md:pb-4">
+          <div key={activeTab} className="flex flex-1 flex-col overflow-hidden rounded-3xl border-2 border-tinta/10 bg-white shadow-papel animate-fade-in">
+            <Suspense fallback={<CargandoPestana />}>
+              {activeTab === "bingo-productos" && (
+                <div className="flex flex-1 flex-col overflow-hidden p-2">
+                  <ProductosBingo
+                    productos={productos}
+                    categorias={categorias}
+                    activeTab={activeTab}
+                    setActiveTab={setActiveTab}
+                    onOpenProductModal={() => setIsProductModalOpen(true)}
+                    onUpdateProduct={handleUpdateProduct}
+                    onDeleteProduct={handleDeleteProductRequest}
+                    triggerSuccessAlert={triggerSuccessAlert}
+                  />
+                </div>
+              )}
+              {activeTab === "inventario-general" && (
+                <InventarioGeneral
+                  inventario={inventario}
+                  productosBingo={productos}
                   categorias={categorias}
-                  activeTab={activeTab}
-                  setActiveTab={setActiveTab}
-                  onOpenProductModal={() => setIsProductModalOpen(true)}
-                  onUpdateProduct={handleUpdateProduct}
-                  onDeleteProduct={handleDeleteProductRequest}
+                  availableMissingCodes={availableMissingCodes}
+                  onOpenCategoryModal={abrirCategorias}
+                  onDeleteCategory={handleDeleteCategoryRequest}
                   triggerSuccessAlert={triggerSuccessAlert}
+                  triggerErrorAlert={triggerErrorAlert}
                 />
-              </div>
-            </div>
-          )}
-
-          {activeTab === "inventario-general" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs">
-              <InventarioGeneral 
-                inventario={inventario}
-                productosBingo={productos}
-                categorias={categorias}
-                availableMissingCodes={availableMissingCodes}
-                onOpenCategoryModal={() => { setEditingCategory(null); setCatNombre(""); setCatSearch(""); setIsCategoryModalOpen(true); }}
-                onDeleteCategory={handleDeleteCategoryRequest}
-                triggerSuccessAlert={triggerSuccessAlert}
-                triggerErrorAlert={triggerErrorAlert}
-              />
-            </div>
-          )}
-
-          {/* VISTA DE CARGO Y DESCARGO */}
-          {activeTab === "cargo-y-descargo" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs">
-              <CargoyDescargo 
-                triggerSuccessAlert={triggerSuccessAlert}
-                triggerErrorAlert={triggerErrorAlert}
-              />
-            </div>
-          )}
-
-          {activeTab === "banners-promociones" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs">
-              <BannersPromociones 
-                triggerSuccessAlert={triggerSuccessAlert}
-                triggerErrorAlert={triggerErrorAlert}
-              />
-            </div>
-          )}
-
-          {activeTab === "pedidos" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs">
-              <PanelDePedidos 
-                triggerSuccessAlert={triggerSuccessAlert}
-                triggerErrorAlert={triggerErrorAlert}
-              />
-            </div>
-          )}
-
-          {activeTab === "estadisticas" && (
-            <div className="flex-1 flex flex-col overflow-hidden bg-white border border-[#E4E8F0] rounded-lg shadow-2xs p-2">
-              <div className="flex-1 flex flex-col overflow-hidden">
-                <Visitas />
-              </div>
-            </div>
-          )}
-          </Suspense>
-
+              )}
+              {activeTab === "cargo-y-descargo" && (
+                <CargoyDescargo triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
+              )}
+              {activeTab === "banners-promociones" && (
+                <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
+              )}
+              {activeTab === "pedidos" && (
+                <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
+              )}
+              {activeTab === "estadisticas" && (
+                <div className="flex flex-1 flex-col overflow-hidden p-2">
+                  <Visitas />
+                </div>
+              )}
+            </Suspense>
+          </div>
         </main>
       </div>
 
-      {/* MODAL PRODUCTO */}
-      {isProductModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-2">
-          <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-2xl border border-[#E4E8F0] space-y-3">
-            <div className="flex items-center justify-between border-b border-[#E4E8F0] pb-2">
-              <h3 className="text-xs font-black text-[#2D3142]">Nuevo Producto</h3>
-              <button onClick={() => setIsProductModalOpen(false)} className="text-[#9EA2B3] text-xs font-bold">✕</button>
-            </div>
-            <form onSubmit={handleAddProduct} className="space-y-2">
-              <div>
-                <label className="text-[7px] font-extrabold uppercase tracking-wider text-[#9EA2B3]">Código</label>
-                <select 
-                  value={prodCodigo} 
-                  onChange={(e) => setProdCodigo(e.target.value)}
-                  className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl px-2 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF] mt-0.5"
-                  required
-                >
-                  <option value="">Selecciona código...</option>
-                  {availableMissingCodes.map(code => (
-                    <option key={code} value={code}>Código {code}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[7px] font-extrabold uppercase tracking-wider text-[#9EA2B3]">Nombre</label>
-                <input 
-                  type="text" 
-                  value={prodNombre} 
-                  onChange={(e) => setProdNombre(e.target.value)}
-                  placeholder="Ej. Silla..."
-                  className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl px-2 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF] mt-0.5"
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[7px] font-extrabold uppercase tracking-wider text-[#9EA2B3]">Categoría</label>
-                <select 
-                  value={prodCategoria} 
-                  onChange={(e) => setProdCategoria(e.target.value)}
-                  className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl px-2 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF] mt-0.5"
-                >
-                  <option value="General">General</option>
-                  {categorias.map(cat => (
-                    <option key={cat.id} value={cat.nombre}>{cat.nombre}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <label className="text-[7px] font-extrabold uppercase tracking-wider text-[#9EA2B3]">Precio ($)</label>
-                  <input 
-                    type="number" 
-                    value={prodPrecio} 
-                    onChange={(e) => setProdPrecio(e.target.value)}
-                    placeholder="0"
-                    className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl px-2 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF] mt-0.5"
-                  />
-                </div>
-                <div>
-                  <label className="text-[7px] font-extrabold uppercase tracking-wider text-[#9EA2B3]">Stock</label>
-                  <input 
-                    type="number" 
-                    value={prodStockActual} 
-                    onChange={(e) => setProdStockActual(e.target.value)}
-                    placeholder="0"
-                    className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl px-2 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF] mt-0.5"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-1.5 pt-2 border-t border-[#E4E8F0]">
-                <button type="button" onClick={() => setIsProductModalOpen(false)} className="px-3 py-1.5 rounded-xl text-[9px] font-bold text-[#9EA2B3] bg-[#F4F5FB]">Cancelar</button>
-                <button type="submit" className="px-3 py-1.5 rounded-xl text-[9px] font-bold bg-[#7C69EF] text-white shadow-md shadow-[#7C69EF]/20">Guardar</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL CATEGORÍA */}
-      {isCategoryModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-2">
-          <div className="bg-white rounded-2xl max-w-md w-full p-4 shadow-2xl border border-[#E4E8F0] space-y-3 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-[#E4E8F0] pb-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs">🏷️</span>
-                <h3 className="text-xs font-black text-[#2D3142]">Gestión de Categorías</h3>
-              </div>
-              <button onClick={() => setIsCategoryModalOpen(false)} className="text-[#9EA2B3] text-xs font-bold hover:text-[#2D3142]">✕</button>
-            </div>
-
-            <form onSubmit={handleSaveCategory} className="bg-[#F4F5FB] p-3 rounded-xl border border-[#E4E8F0] space-y-2.5">
-              <div className="flex justify-between items-center">
-                <label className="text-[8px] font-extrabold uppercase tracking-wider text-[#7C69EF]">
-                  {editingCategory ? "✏️ Editando Categoría" : "✨ Nueva Categoría"}
-                </label>
-                {editingCategory && (
-                  <button type="button" onClick={handleCancelCategoryEdit} className="text-[8px] font-bold text-rose-500 hover:underline">
-                    Cancelar edición
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                {/* Input para el ID Único de la Categoría */}
-                <div>
-                  <label className="block text-[8px] font-extrabold text-[#9EA2B3] mb-0.5 uppercase">ID Único / Código de la Categoría</label>
-                  <input 
-                    type="text" 
-                    value={catCustomId} 
-                    onChange={(e) => setCatCustomId(e.target.value)}
-                    placeholder="Ej. nino, nina, papeleria..."
-                    className="w-full bg-white border border-[#E4E8F0] rounded-xl px-2.5 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF]"
-                    required
-                  />
-                </div>
-
-                {/* Input de Nombre */}
-                <div>
-                  <label className="block text-[8px] font-extrabold text-[#9EA2B3] mb-0.5 uppercase">Nombre de la Categoría</label>
-                  <input 
-                    type="text" 
-                    value={catNombre} 
-                    onChange={(e) => setCatNombre(e.target.value)}
-                    placeholder="Nombre de la categoría..."
-                    className="w-full bg-white border border-[#E4E8F0] rounded-xl px-2.5 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF]"
-                    required
-                  />
-                </div>
-
-                {/* Input para Subir Foto desde el Dispositivo */}
-                <div className="flex items-center gap-2 bg-white border border-[#E4E8F0] rounded-xl p-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#F4F5FB] border border-[#E4E8F0] overflow-hidden flex items-center justify-center shrink-0">
-                    {catImagePreview ? (
-                      <img src={catImagePreview} alt="Preview" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-xs">📷</span>
-                    )}
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <label className="block text-[8px] font-bold text-[#9EA2B3] truncate">
-                      {catImageFile ? catImageFile.name : "Seleccionar foto del dispositivo..."}
-                    </label>
-                    <input 
-                      type="file" 
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files[0];
-                        if (file) {
-                          setCatImageFile(file);
-                          setCatImagePreview(URL.createObjectURL(file));
-                        }
-                      }}
-                      className="w-full text-[8px] text-[#2D3142] file:mr-2 file:py-0.5 file:px-2 file:rounded-md file:border-0 file:text-[8px] file:font-bold file:bg-[#7C69EF]/10 file:text-[#7C69EF] hover:file:bg-[#7C69EF]/20 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                <button 
-                  type="submit" 
-                  className="w-full bg-[#7C69EF] hover:bg-[#6c59db] text-white font-extrabold py-2 rounded-xl text-[9px] shadow-sm transition-all"
-                >
-                  {editingCategory ? "Actualizar Categoría" : "Guardar Categoría"}
-                </button>
-              </div>
-            </form>
-
-            <div className="relative">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[9px] text-[#9EA2B3]">🔍</span>
-              <input 
-                type="text"
-                value={catSearch}
-                onChange={(e) => setCatSearch(e.target.value)}
-                placeholder="Buscar categoría..."
-                className="w-full bg-[#F4F5FB] border border-[#E4E8F0] rounded-xl pl-7 pr-3 py-1.5 text-[9px] font-bold text-[#2D3142] focus:outline-none focus:border-[#7C69EF]"
-              />
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-44">
-              <p className="text-[8px] font-black uppercase tracking-wider text-[#9EA2B3] px-1">
-                Resultados ({filteredCategorias.length} de {categorias.length})
-              </p>
-              {filteredCategorias.length === 0 ? (
-                <div className="p-4 text-center text-[#9EA2B3] bg-[#F4F5FB]/50 rounded-xl text-[9px]">
-                  {catSearch ? "No se encontraron categorías con ese nombre." : "No hay categorías registradas todavía."}
-                </div>
-              ) : (
-                filteredCategorias.map((cat) => (
-                  <div key={cat.id} className="flex items-center justify-between bg-white border border-[#E4E8F0] p-2 rounded-xl shadow-2xs hover:border-[#7C69EF]/50 transition-all">
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      <img 
-                        src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 160)}
-                        loading="lazy" 
-                        alt={cat.nombre} 
-                        className="w-7 h-7 rounded-lg object-cover border border-[#E4E8F0] shrink-0" 
-                      />
-                      <div className="overflow-hidden">
-                        <span className="block text-[9px] font-bold text-[#2D3142] truncate max-w-[140px]">{cat.nombre}</span>
-                        <span className="block text-[7px] text-[#9EA2B3] font-mono">ID: {cat.id}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button 
-                        type="button" 
-                        onClick={() => handleEditCategoryClick(cat)}
-                        className="bg-[#7C69EF]/10 hover:bg-[#7C69EF]/20 text-[#7C69EF] font-bold px-2 py-1 rounded-lg text-[8px] transition-all"
-                      >
-                        Editar
-                      </button>
-                      <button 
-                        type="button" 
-                        onClick={() => handleDeleteCategoryRequest(cat.id)}
-                        className="bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-2 py-1 rounded-lg text-[8px] transition-all"
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex justify-end pt-2 border-t border-[#E4E8F0]">
-              <button 
-                type="button" 
-                onClick={() => setIsCategoryModalOpen(false)} 
-                className="w-full bg-[#7C69EF] text-white font-extrabold py-2 rounded-xl text-[9px] shadow-md shadow-[#7C69EF]/20"
-              >
-                Cerrar Ventana
+      {/* Navegación inferior (móvil) */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-tinta/10 bg-white/95 backdrop-blur md:hidden" aria-label="Secciones del panel">
+        <div className="grid grid-cols-6 px-1 pt-1.5">
+          {PESTANAS.map((p) => {
+            const activa = p.id === activeTab;
+            const Icono = p.icono;
+            return (
+              <button key={p.id} onClick={() => setActiveTab(p.id)} className="flex flex-col items-center gap-0.5 pb-1.5" aria-current={activa ? "page" : undefined}>
+                <span className={`grid h-9 w-11 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
+                  <Icono className="h-[18px] w-[18px]" />
+                </span>
+                <span className={`text-[10px] font-bold leading-none ${activa ? "text-tinta" : "text-tinta-300"}`}>{p.corto}</span>
               </button>
-            </div>
-          </div>
+            );
+          })}
         </div>
+      </nav>
+
+      {/* Modal: nuevo producto del bingo */}
+      {isProductModalOpen && (
+        <Modal titulo="Nuevo producto" icono={Package} tono="bg-chicle-100 text-chicle-600" onClose={() => setIsProductModalOpen(false)}>
+          <form onSubmit={handleAddProduct} className="space-y-4">
+            <div>
+              <label className="etiqueta">Código</label>
+              <select value={prodCodigo} onChange={(e) => setProdCodigo(e.target.value)} className="campo" required>
+                <option value="">Selecciona un código…</option>
+                {availableMissingCodes.map((code) => <option key={code} value={code}>Código {code}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="etiqueta">Nombre</label>
+              <input type="text" value={prodNombre} onChange={(e) => setProdNombre(e.target.value)} placeholder="Ej. Silla…" className="campo" required />
+            </div>
+            <div>
+              <label className="etiqueta">Categoría</label>
+              <select value={prodCategoria} onChange={(e) => setProdCategoria(e.target.value)} className="campo">
+                <option value="General">General</option>
+                {categorias.map((cat) => <option key={cat.id} value={cat.nombre}>{cat.nombre}</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="etiqueta">Precio ($)</label>
+                <input type="number" inputMode="numeric" value={prodPrecio} onChange={(e) => setProdPrecio(e.target.value)} placeholder="0" className="campo" />
+              </div>
+              <div>
+                <label className="etiqueta">Stock</label>
+                <input type="number" inputMode="numeric" value={prodStockActual} onChange={(e) => setProdStockActual(e.target.value)} placeholder="0" className="campo" />
+              </div>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={() => setIsProductModalOpen(false)} className="btn-suave flex-1">Cancelar</button>
+              <button type="submit" className="btn-primario flex-1"><Plus className="h-4 w-4" /> Crear producto</button>
+            </div>
+          </form>
+        </Modal>
       )}
 
-      {/* MODAL ELIMINAR */}
+      {/* Modal: categorías */}
+      {isCategoryModalOpen && (
+        <Modal titulo="Categorías" icono={Tags} tono="bg-lavanda-100 text-lavanda-600" onClose={() => setIsCategoryModalOpen(false)} ancho="sm:max-w-lg">
+          <form onSubmit={handleSaveCategory} className="bg-cuadricula space-y-3 rounded-3xl border-2 border-dashed border-lavanda-200 bg-lavanda-50/40 p-4">
+            <div className="flex items-center justify-between">
+              <p className="font-display text-base font-semibold text-tinta">{editingCategory ? "✏️ Editando categoría" : "✨ Nueva categoría"}</p>
+              {editingCategory && <button type="button" onClick={handleCancelCategoryEdit} className="text-sm font-bold text-red-500 hover:underline">Cancelar edición</button>}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="etiqueta">ID único</label>
+                <input type="text" value={catCustomId} onChange={(e) => setCatCustomId(e.target.value)} placeholder="Ej. LIB" className="campo uppercase" required />
+              </div>
+              <div>
+                <label className="etiqueta">Nombre</label>
+                <input type="text" value={catNombre} onChange={(e) => setCatNombre(e.target.value)} placeholder="Ej. Libretas" className="campo uppercase" required />
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-tinta-100 bg-white p-2.5 transition hover:border-lavanda-300">
+              <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-lavanda-50 text-lavanda-500">
+                {catImagePreview ? <img src={catImagePreview} alt="Vista previa" className="h-full w-full object-cover" /> : <Camera className="h-5 w-5" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold text-tinta">{catImageFile ? catImageFile.name : "Elegir foto"}</span>
+                <span className="block text-xs text-tinta-300">Toca para subir desde tu dispositivo</span>
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files[0];
+                  if (file) {
+                    setCatImageFile(file);
+                    setCatImagePreview(URL.createObjectURL(file));
+                  }
+                }}
+              />
+            </label>
+            <button type="submit" className="btn-primario w-full">{editingCategory ? "Actualizar categoría" : "Guardar categoría"}</button>
+          </form>
+
+          <div className="relative mt-4">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+            <input type="search" value={catSearch} onChange={(e) => setCatSearch(e.target.value)} placeholder="Buscar categoría…" className="campo rounded-full pl-11" />
+          </div>
+          <p className="mt-3 px-1 text-xs font-bold uppercase tracking-widest text-tinta-300">{filteredCategorias.length} de {categorias.length} categorías</p>
+          <div className="mt-2 space-y-2">
+            {filteredCategorias.length === 0 ? (
+              <div className="rounded-2xl bg-tinta-50/60 p-6 text-center text-sm text-tinta-300">
+                {catSearch ? "No hay categorías con ese nombre." : "Aún no hay categorías."}
+              </div>
+            ) : (
+              filteredCategorias.map((cat) => (
+                <div key={cat.id} className={`flex items-center gap-3 rounded-2xl border-2 bg-white p-2 transition ${editingCategory?.id === cat.id ? "border-lavanda-400" : "border-tinta-50 hover:border-tinta-100"}`}>
+                  <img src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-tinta">{cat.nombre}</p>
+                    <p className="truncate font-mono text-[11px] text-tinta-300">{cat.idpersonalizado || cat.id}</p>
+                  </div>
+                  <button onClick={() => handleEditCategoryClick(cat)} className="grid h-9 w-9 place-items-center rounded-xl bg-lavanda-50 text-lavanda-600 transition hover:bg-lavanda-100" aria-label={`Editar ${cat.nombre}`}><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => handleDeleteCategoryRequest(cat.id)} className="grid h-9 w-9 place-items-center rounded-xl bg-red-50 text-red-500 transition hover:bg-red-100" aria-label={`Eliminar ${cat.nombre}`}><Trash2 className="h-4 w-4" /></button>
+                </div>
+              ))
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal: confirmar eliminación */}
       {deleteModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-2">
-          <div className="bg-white rounded-2xl p-4 max-w-xs w-full shadow-2xl border border-[#E4E8F0] space-y-3 text-center">
-            <div className="w-8 h-8 bg-rose-50 text-rose-500 rounded-xl flex items-center justify-center mx-auto text-xs font-black shadow-sm">⚠️</div>
-            <div className="space-y-1">
-              <h3 className="text-xs font-black text-[#2D3142]">¿Estás seguro?</h3>
-              <p className="text-[9px] text-[#9EA2B3]">
-                Vas a eliminar <span className="font-bold text-[#2D3142]">{deleteModal.name}</span>.
-              </p>
-            </div>
-            <div className="flex gap-1.5 pt-1">
-              <button type="button" onClick={() => setDeleteModal({ isOpen: false, type: null, id: null, name: "", isMultiple: false })} className="flex-1 bg-[#F4F5FB] text-[#2D3142] font-bold py-2 px-2 rounded-xl text-[9px]">Cancelar</button>
-              <button type="button" onClick={executeDelete} className="flex-1 bg-rose-600 text-white font-bold py-2 px-2 rounded-xl text-[9px] shadow-md shadow-rose-600/20">Eliminar</button>
+        <Modal onClose={cerrarEliminar} ancho="sm:max-w-sm" zIndex="z-[60]">
+          <div className="text-center">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-red-50 text-red-500 animate-wiggle"><AlertTriangle className="h-6 w-6" /></span>
+            <h3 className="mt-4 text-xl font-bold text-tinta">¿Eliminar definitivamente?</h3>
+            <p className="mt-1 text-sm text-tinta-500">Vas a eliminar <strong className="text-tinta">{deleteModal.name}</strong>. Esta acción no se puede deshacer.</p>
+            <div className="mt-6 flex gap-2">
+              <button type="button" onClick={cerrarEliminar} className="btn-suave flex-1">Cancelar</button>
+              <button type="button" onClick={executeDelete} className="btn flex-1 bg-red-500 text-white hover:bg-red-600"><Trash2 className="h-4 w-4" /> Eliminar</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
+    </div>
+  );
+}
 
-      {/* ALERTAS */}
-      {successAlert.isOpen && (
-        <div className="fixed bottom-3 right-3 z-50 bg-emerald-600 text-white px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-1.5 text-[9px] font-bold animate-bounce">
-          <span>✅</span> <span>{successAlert.message}</span>
-        </div>
-      )}
-      {errorAlert.isOpen && (
-        <div className="fixed bottom-3 right-3 z-50 bg-rose-600 text-white px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-1.5 text-[9px] font-bold">
-          <span>⚠️</span> <span>{errorAlert.message}</span>
-        </div>
-      )}
+/** Hoja inferior en móvil, ventana centrada en escritorio. */
+function Modal({ titulo, icono: Icono, tono, onClose, children, ancho = "sm:max-w-md", zIndex = "z-50" }) {
+  useEffect(() => {
+    const alTeclear = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [onClose]);
+
+  return (
+    <div className={`fixed inset-0 ${zIndex} flex items-end justify-center sm:items-center sm:p-4`} role="dialog" aria-modal="true">
+      <button className="absolute inset-0 bg-tinta/40 backdrop-blur-sm animate-fade-in" onClick={onClose} aria-label="Cerrar" />
+      <div className={`relative flex max-h-[92dvh] w-full flex-col rounded-t-4xl border-2 border-tinta bg-white shadow-flotante animate-slide-up sm:rounded-4xl sm:animate-zoom-in ${ancho}`}>
+        <span className="mx-auto mt-2.5 h-1.5 w-12 shrink-0 rounded-full bg-tinta-100 sm:hidden" aria-hidden="true" />
+        {titulo && (
+          <div className="flex shrink-0 items-center gap-3 border-b border-tinta-50 px-5 py-4">
+            {Icono && <span className={`grid h-10 w-10 place-items-center rounded-2xl ${tono}`}><Icono className="h-5 w-5" /></span>}
+            <h3 className="flex-1 text-xl font-bold text-tinta">{titulo}</h3>
+            <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-xl bg-tinta-50 text-tinta-500 transition hover:bg-tinta-100" aria-label="Cerrar"><X className="h-4 w-4" /></button>
+          </div>
+        )}
+        <div className="scroll-suave overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</div>
+      </div>
     </div>
   );
 }
