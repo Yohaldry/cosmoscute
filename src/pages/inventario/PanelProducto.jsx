@@ -1,0 +1,153 @@
+import { useState } from 'react';
+import { ArrowUpCircle, ArrowDownCircle, History, X, Minus, Plus } from 'lucide-react';
+import HojaModal from '../../components/ui/HojaModal';
+import { notificar, confirmar } from '../../components/ui/Notificaciones';
+import { registrarMovimiento } from '../../lib/inventario';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import Movimientos from '../movimientos/Movimientos';
+
+const MOTIVOS_DESCARGO = ['DAÑO', 'VENCIMIENTO', 'OBSEQUIO', 'USO INTERNO', 'ERROR DE INGRESO', 'OTRO'];
+const CLAVE_ERROR_INGRESO = '270523';
+
+const PESTANAS = [
+  { id: 'carga', texto: 'Cargo', icono: ArrowUpCircle, activo: 'bg-menta-500 text-white' },
+  { id: 'descargo', texto: 'Descargo', icono: ArrowDownCircle, activo: 'bg-durazno-400 text-white' },
+  { id: 'historial', texto: 'Historial', icono: History, activo: 'bg-lavanda-500 text-white' },
+];
+
+/**
+ * Vida propia de cada producto: cargo, descargo e historial de movimientos.
+ * `producto` llega en tiempo real desde el inventario, así el stock se ve actualizado al instante.
+ */
+export default function PanelProducto({ producto, pestanaInicial = 'carga', onClose }) {
+  const [pestana, setPestana] = useState(pestanaInicial);
+  const [cantidad, setCantidad] = useState(1);
+  const [motivo, setMotivo] = useState('');
+  const [detalle, setDetalle] = useState('');
+  const [autorizado, setAutorizado] = useState('');
+  const [clave, setClave] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  const stock = Number(producto.udisponibles ?? producto.stock ?? 0) || 0;
+  const esCarga = pestana === 'carga';
+  const stockResultante = esCarga ? stock + cantidad : stock - cantidad;
+
+  const limpiar = () => { setCantidad(1); setMotivo(''); setDetalle(''); setAutorizado(''); setClave(''); };
+  const cambiarPestana = (id) => { setPestana(id); limpiar(); };
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!cantidad || cantidad < 1) return notificar.aviso('La cantidad debe ser mayor a 0.');
+    let justificacion = '';
+    if (esCarga) {
+      if (!detalle.trim()) return notificar.aviso('Escribe el motivo del cargo (ej. compra a proveedor).');
+      justificacion = detalle.trim();
+    } else {
+      if (cantidad > stock) return notificar.aviso(`Solo hay ${stock} unidades disponibles.`);
+      if (!motivo) return notificar.aviso('Selecciona el motivo del descargo.');
+      if (motivo === 'USO INTERNO' && !autorizado.trim()) return notificar.aviso('Indica quién autoriza el uso interno.');
+      if (motivo === 'OTRO' && !detalle.trim()) return notificar.aviso('Escribe el detalle del motivo.');
+      if (motivo === 'ERROR DE INGRESO' && clave !== CLAVE_ERROR_INGRESO) return notificar.error('La clave del administrador no es correcta.');
+      justificacion = motivo;
+      if (motivo === 'USO INTERNO') justificacion += ` (Autorizado por: ${autorizado.trim()})`;
+      if (motivo === 'OTRO') justificacion += ` (${detalle.trim()})`;
+    }
+
+    const ok = await confirmar({
+      titulo: esCarga ? '¿Registrar el cargo?' : '¿Registrar el descargo?',
+      mensaje: `${esCarga ? 'Se sumarán' : 'Se descontarán'} ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'} de "${producto.nombre}". El stock quedará en ${stockResultante}.`,
+      textoConfirmar: esCarga ? 'Sí, cargar' : 'Sí, descargar',
+      peligro: !esCarga,
+    });
+    if (!ok) return;
+
+    setGuardando(true);
+    try {
+      await registrarMovimiento({ productoId: producto.id, tipo: pestana, cantidad, justificacion });
+      notificar.exito(`${esCarga ? 'Cargo' : 'Descargo'} registrado: ${esCarga ? '+' : '−'}${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}`);
+      limpiar();
+      setPestana('historial');
+    } catch (error) {
+      console.error(error);
+      notificar.error('No se pudo actualizar el stock. Intenta de nuevo.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const cabecera = (
+    <div className="shrink-0 border-b border-tinta-50">
+      <div className="flex items-center gap-3 px-5 pb-3 pt-4">
+        <img src={optimizarImg(producto.img || IMAGEN_POR_DEFECTO, 120)} alt="" className="h-14 w-14 shrink-0 rounded-2xl border-2 border-tinta-50 object-cover" />
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[11px] font-bold text-lavanda-500">{producto.codigo || 'Sin código'}</p>
+          <h3 className="truncate text-lg font-bold leading-tight text-tinta">{producto.nombre}</h3>
+          <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-bold">
+            <span className={`rounded-full px-2 py-0.5 ${stock > 0 ? 'bg-menta-50 text-menta-600' : 'bg-rose-50 text-rose-500'}`}>Disponibles: {stock}</span>
+            <span className="rounded-full bg-tinta-50 px-2 py-0.5 text-tinta-500">Ingresadas: {Number(producto.uingresadas) || 0}</span>
+            <span className="rounded-full bg-lavanda-50 px-2 py-0.5 text-lavanda-600">Vendidas: {Number(producto.uvendidas) || 0}</span>
+          </div>
+        </div>
+        <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center self-start rounded-xl bg-tinta-50 text-tinta-500 hover:bg-tinta-100" aria-label="Cerrar"><X className="h-4 w-4" /></button>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 px-4 pb-3">
+        {PESTANAS.map((p) => (
+          <button key={p.id} onClick={() => cambiarPestana(p.id)}
+            className={`flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-bold transition ${pestana === p.id ? `${p.activo} shadow-sticker-sm` : 'bg-tinta-50 text-tinta-500 hover:bg-tinta-100'}`}>
+            <p.icono className="h-4 w-4" /> {p.texto}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <HojaModal onClose={onClose} cabecera={cabecera} ancho="sm:max-w-xl">
+      {pestana === 'historial' ? (
+        <Movimientos productoSeleccionado={producto} compacto />
+      ) : (
+        <form onSubmit={guardar} className="space-y-4 p-5" key={pestana}>
+          <div>
+            <label className="etiqueta">Cantidad</label>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center rounded-2xl border-2 border-tinta-100 bg-white p-1">
+                <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tinta-50" aria-label="Menos"><Minus className="h-4 w-4" /></button>
+                <input type="number" inputMode="numeric" min="1" value={cantidad} onChange={(e) => setCantidad(Math.max(1, parseInt(e.target.value, 10) || 1))} className="w-16 bg-transparent text-center font-display text-xl font-bold text-tinta focus:outline-none" aria-label="Cantidad" />
+                <button type="button" onClick={() => setCantidad((c) => c + 1)} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tinta-50" aria-label="Más"><Plus className="h-4 w-4" /></button>
+              </div>
+              <p className="text-sm text-tinta-500">Stock: {stock} → <strong className={stockResultante < 0 ? 'text-rose-500' : 'text-tinta'}>{stockResultante}</strong></p>
+            </div>
+          </div>
+
+          {esCarga ? (
+            <div>
+              <label className="etiqueta">Motivo del cargo</label>
+              <input value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder="Ej. Compra a proveedor, devolución…" className="campo" />
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="etiqueta">Motivo del descargo</label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {MOTIVOS_DESCARGO.map((m) => (
+                    <button key={m} type="button" onClick={() => { setMotivo(m); setDetalle(''); setAutorizado(''); setClave(''); }}
+                      className={`rounded-2xl border-2 px-2 py-2.5 text-xs font-bold transition ${motivo === m ? 'border-durazno-400 bg-durazno-50 text-durazno-500' : 'border-tinta-100 text-tinta-500 hover:border-durazno-200'}`}>
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {motivo === 'USO INTERNO' && <div><label className="etiqueta">¿Quién lo autoriza?</label><input value={autorizado} onChange={(e) => setAutorizado(e.target.value)} className="campo" /></div>}
+              {motivo === 'ERROR DE INGRESO' && <div><label className="etiqueta">Clave del administrador</label><input type="password" value={clave} onChange={(e) => setClave(e.target.value)} className="campo" /></div>}
+              {motivo === 'OTRO' && <div><label className="etiqueta">Detalle</label><input value={detalle} onChange={(e) => setDetalle(e.target.value)} className="campo" /></div>}
+            </>
+          )}
+
+          <button type="submit" disabled={guardando} className={`btn w-full py-3.5 text-base text-white ${esCarga ? 'bg-menta-500 hover:bg-menta-600' : 'bg-durazno-400 hover:bg-durazno-500'}`}>
+            {guardando ? 'Guardando…' : esCarga ? `Cargar ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}` : `Descargar ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}`}
+          </button>
+        </form>
+      )}
+    </HojaModal>
+  );
+}

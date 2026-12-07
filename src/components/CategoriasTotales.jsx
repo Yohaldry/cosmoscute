@@ -32,8 +32,8 @@ export default function CategoriasTotales() {
       {/* Encabezado */}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <span className="chip border border-chicle-200 bg-chicle-50 text-chicle-600"><Sparkles className="h-3 w-3" /> Catálogo completo</span>
-          <h1 className="mt-2 text-3xl font-bold text-tinta sm:text-5xl">Todas las <span className="text-chicle-500">categorías</span> 🗂️</h1>
+          <span className="chip border border-lavanda-200 bg-lavanda-50 text-lavanda-600"><Sparkles className="h-3 w-3" /> Catálogo completo</span>
+          <h1 className="mt-2 text-3xl font-bold text-tinta sm:text-5xl">Todas las <span className="text-lavanda-500">categorías</span> 🗂️</h1>
           <p className="mt-2 text-tinta-500">Encuentra justo lo que buscas, organizado como en tu cartuchera favorita.</p>
         </div>
         <div className="relative w-full sm:max-w-xs">
@@ -59,7 +59,7 @@ export default function CategoriasTotales() {
             <button
               key={cat.id}
               onClick={() => navigate(`/categoria/${encodeURIComponent(cat.nombre || 'PROMOCIONES')}`)}
-              className="group relative mt-8 flex w-full flex-col items-start gap-4 overflow-hidden rounded-4xl border-2 border-tinta bg-chicle-400 p-6 text-left text-white shadow-sticker transition hover:-translate-y-1 sm:flex-row sm:items-center sm:justify-between sm:p-8 animate-fade-up"
+              className="group relative mt-8 flex w-full flex-col items-start gap-4 overflow-hidden rounded-4xl border-2 border-tinta bg-galaxia p-6 text-left text-white shadow-sticker transition hover:-translate-y-1 sm:flex-row sm:items-center sm:justify-between sm:p-8 animate-fade-up"
             >
               <span className="bg-puntos absolute inset-0 opacity-40 [filter:invert(1)]" aria-hidden="true" />
               <span className="absolute -right-6 -top-8 text-[120px] opacity-20 transition group-hover:rotate-12" aria-hidden="true">🏷️</span>

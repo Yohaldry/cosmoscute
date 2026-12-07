@@ -13,7 +13,9 @@ export default {
       },
       colors: {
         // Paleta "papelería cute"
-        papel: { DEFAULT: '#FFFAF3', 50: '#FFFDF9', 100: '#FFF7EC', 200: '#FDEEDC' },
+        papel: { DEFAULT: '#FBF8FF', 50: '#FEFCFF', 100: '#F6F1FF', 200: '#EEE6FF' },
+        // Noche estrellada (fondos cósmicos)
+        noche: { DEFAULT: '#1D1233', 400: '#5B3E91', 500: '#3E2870', 600: '#2E1D55', 700: '#241745', 900: '#140B24' },
         tinta: { DEFAULT: '#3A2A4D', 50: '#F6F3FA', 100: '#E9E3F1', 300: '#A897BD', 500: '#6E5A86', 700: '#4A3962', 900: '#2A1D3A' },
         chicle: { 50: '#FFF1F6', 100: '#FFE1EC', 200: '#FFC4DA', 300: '#FF9EC1', 400: '#FF74A6', 500: '#F44E8C', 600: '#DC3274', 700: '#B6235D' },
         lavanda: { 50: '#F6F2FF', 100: '#EDE5FF', 200: '#DCCDFF', 300: '#C2A9FF', 400: '#A583F7', 500: '#8A63EC', 600: '#7148D4' },
@@ -41,7 +43,9 @@ export default {
         'sticker-sm': '2px 2px 0 0 rgba(58,42,77,0.9)',
         'sticker-chicle': '4px 4px 0 0 #FFC4DA',
         'sticker-lavanda': '4px 4px 0 0 #DCCDFF',
-        'brillo': '0 10px 30px -10px rgba(244,78,140,0.55)',
+        'brillo': '0 10px 30px -10px rgba(138,99,236,0.6)',
+        'brillo-chicle': '0 10px 30px -10px rgba(244,78,140,0.55)',
+        'aura': '0 0 0 6px rgba(194,169,255,0.25), 0 0 40px 6px rgba(165,131,247,0.45)',
         '2xs': '0 1px 2px rgba(0,0,0,0.05)',
         xs: '0 1px 3px rgba(0,0,0,0.07)',
       },
@@ -59,6 +63,9 @@ export default {
         pop: { '0%': { transform: 'scale(1)' }, '40%': { transform: 'scale(1.25)' }, '100%': { transform: 'scale(1)' } },
         marquee: { from: { transform: 'translateX(0)' }, to: { transform: 'translateX(-50%)' } },
         gradient: { '0%,100%': { backgroundPosition: '0% 50%' }, '50%': { backgroundPosition: '100% 50%' } },
+        titilar: { '0%,100%': { opacity: 0.25, transform: 'scale(.7)' }, '50%': { opacity: 1, transform: 'scale(1)' } },
+        orbita: { from: { transform: 'rotate(0deg)' }, to: { transform: 'rotate(360deg)' } },
+        flotar: { '0%,100%': { transform: 'translateY(0) rotate(-4deg)' }, '50%': { transform: 'translateY(-12px) rotate(4deg)' } },
       },
       animation: {
         'fade-in': 'fade-in .35s ease-out both',
@@ -74,6 +81,10 @@ export default {
         pop: 'pop .35s ease-out',
         marquee: 'marquee 28s linear infinite',
         gradient: 'gradient 6s ease infinite',
+        titilar: 'titilar 2.8s ease-in-out infinite',
+        orbita: 'orbita 14s linear infinite',
+        'orbita-rapida': 'orbita 7s linear infinite',
+        flotar: 'flotar 6s ease-in-out infinite',
       },
     },
   },

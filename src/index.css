@@ -23,10 +23,10 @@
     @apply font-display;
   }
   ::selection {
-    @apply bg-chicle-200 text-tinta;
+    @apply bg-lavanda-200 text-tinta;
   }
   :focus-visible {
-    @apply outline-none ring-2 ring-chicle-400 ring-offset-2 ring-offset-papel;
+    @apply outline-none ring-2 ring-lavanda-400 ring-offset-2 ring-offset-papel;
   }
   input, select, textarea, button {
     font-family: inherit;
@@ -40,7 +40,7 @@
 @layer components {
   /* Hoja de cuaderno cuadriculada */
   .bg-cuadricula {
-    background-color: #FFFAF3;
+    background-color: #FBF8FF;
     background-image:
       linear-gradient(rgba(165,131,247,0.09) 1px, transparent 1px),
       linear-gradient(90deg, rgba(165,131,247,0.09) 1px, transparent 1px);
@@ -55,6 +55,35 @@
   .bg-puntos {
     background-image: radial-gradient(rgba(58,42,77,0.12) 1px, transparent 1px);
     background-size: 18px 18px;
+  }
+
+  /* Cielo nocturno con nebulosas lilas */
+  .bg-galaxia {
+    background-color: #1D1233;
+    background-image:
+      radial-gradient(ellipse at 15% 20%, rgba(165,131,247,0.45), transparent 55%),
+      radial-gradient(ellipse at 85% 80%, rgba(255,116,166,0.28), transparent 55%),
+      radial-gradient(ellipse at 60% 10%, rgba(143,207,255,0.18), transparent 50%),
+      linear-gradient(160deg, #2E1D55 0%, #1D1233 55%, #140B24 100%);
+  }
+  /* Polvo de estrellas (puntitos) sobre cualquier fondo */
+  .bg-estrellas {
+    background-image:
+      radial-gradient(1.5px 1.5px at 20px 30px, rgba(255,255,255,0.9), transparent),
+      radial-gradient(1px 1px at 80px 120px, rgba(255,255,255,0.7), transparent),
+      radial-gradient(1.5px 1.5px at 150px 60px, rgba(255,255,255,0.8), transparent),
+      radial-gradient(1px 1px at 200px 160px, rgba(255,255,255,0.6), transparent),
+      radial-gradient(2px 2px at 260px 90px, rgba(220,205,255,0.9), transparent);
+    background-size: 300px 200px;
+  }
+  /* Versión clara: estrellitas lilas sobre papel */
+  .bg-estrellas-lila {
+    background-image:
+      radial-gradient(1.5px 1.5px at 20px 30px, rgba(138,99,236,0.35), transparent),
+      radial-gradient(1px 1px at 90px 110px, rgba(138,99,236,0.25), transparent),
+      radial-gradient(2px 2px at 170px 50px, rgba(165,131,247,0.35), transparent),
+      radial-gradient(1px 1px at 230px 150px, rgba(255,116,166,0.3), transparent);
+    background-size: 260px 190px;
   }
 
   /* Cinta washi decorativa */
@@ -79,7 +108,7 @@
     @apply inline-flex select-none items-center justify-center gap-2 rounded-2xl px-4 py-2.5 font-display text-sm font-semibold transition-all duration-200 active:scale-[.97] disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-primario {
-    @apply btn bg-chicle-500 text-white shadow-brillo hover:bg-chicle-600 hover:-translate-y-0.5;
+    @apply btn bg-lavanda-500 text-white shadow-brillo hover:bg-lavanda-600 hover:-translate-y-0.5;
   }
   .btn-secundario {
     @apply btn border-2 border-tinta bg-white text-tinta shadow-sticker-sm hover:-translate-y-0.5 hover:shadow-sticker;
@@ -93,7 +122,7 @@
 
   /* Campos de formulario */
   .campo {
-    @apply w-full rounded-2xl border-2 border-tinta-100 bg-white px-4 py-2.5 text-sm text-tinta placeholder:text-tinta-300 transition-colors focus:border-chicle-300 focus:outline-none focus:ring-4 focus:ring-chicle-100;
+    @apply w-full rounded-2xl border-2 border-tinta-100 bg-white px-4 py-2.5 text-sm text-tinta placeholder:text-tinta-300 transition-colors focus:border-lavanda-300 focus:outline-none focus:ring-4 focus:ring-lavanda-100;
   }
   .etiqueta {
     @apply mb-1.5 block font-display text-xs font-semibold uppercase tracking-wide text-tinta-500;
@@ -127,7 +156,7 @@
   .scroll-suave::-webkit-scrollbar-track { background: transparent; }
   .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
   .texto-degradado {
-    @apply bg-gradient-to-r from-chicle-500 via-lavanda-500 to-chicle-500 bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-lavanda-500 via-chicle-400 to-lavanda-500 bg-clip-text text-transparent;
     background-size: 200% auto;
   }
 }
@@ -138,5 +167,16 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@layer utilities {
+  /* Degradado para texto sobre fondos oscuros (nombre de la marca) */
+  .texto-degradado-claro {
+    background-image: linear-gradient(90deg, #DCCDFF, #FFC4DA, #C2A9FF, #DCCDFF);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
 import { useNavigate } from 'react-router-dom';
 
 export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
@@ -141,54 +142,31 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
   const cambiarEstadoPedido = async (firebaseId, nuevoEstado, datosExtra = {}) => {
     try {
       const pedidoRef = doc(db, "pedidos", firebaseId);
+      const pedidoSnap = await getDoc(pedidoRef);
+      const pedidoData = pedidoSnap.exists() ? pedidoSnap.data() : {};
+      const pedido = { ...pedidoData, ...datosExtra, firebaseId };
+      const estadoAnterior = String(pedidoData.estado || "recibido").toLowerCase().trim();
+      const marcas = {};
+      let mensaje = "¡Estado actualizado!";
 
-      // Si el nuevo estado es "pagado", actualizamos el inventario: descontamos de udisponibles y sumamos a uvendidas
-      if (nuevoEstado === "pagado") {
-        const pedidoSnap = await getDoc(pedidoRef);
-        const pedidoData = pedidoSnap.exists() ? pedidoSnap.data() : {};
-        const productosPedido = datosExtra.productos || pedidoData.productos || [];
-
-        if (Array.isArray(productosPedido) && productosPedido.length > 0) {
-          // Se usa el inventario que ya está en memoria (escuchado en tiempo real) para ubicar
-          // los productos por nombre, en lugar de descargar toda la colección otra vez.
-          const idsPorNombre = new Map();
-          for (const item of inventario) {
-            const nombreInvLimpio = String(item.nombre || "").trim().toLowerCase();
-            if (!nombreInvLimpio) continue;
-            if (!idsPorNombre.has(nombreInvLimpio)) idsPorNombre.set(nombreInvLimpio, []);
-            idsPorNombre.get(nombreInvLimpio).push(item.id);
-          }
-
-          // Cantidad total a descontar por documento de inventario
-          const descuentos = new Map();
-          for (const prod of productosPedido) {
-            const nombreProdCrudo = typeof prod === 'object' ? (prod.name || prod.nombre || '') : String(prod);
-            const nombreLimpioPedido = String(nombreProdCrudo).trim().toLowerCase();
-            const cantidadProd = typeof prod === 'object' ? Number(prod.quantity || prod.cantidad || 1) : 1;
-            if (!nombreLimpioPedido) continue;
-            for (const invId of idsPorNombre.get(nombreLimpioPedido) || []) {
-              descuentos.set(invId, (descuentos.get(invId) || 0) + cantidadProd);
-            }
-          }
-
-          // Actualizaciones en paralelo, leyendo el stock más reciente de cada producto
-          await Promise.all([...descuentos.entries()].map(async ([invId, cantidadProd]) => {
-            const invRef = doc(db, "inventario", invId);
-            const invSnap = await getDoc(invRef);
-            if (!invSnap.exists()) return;
-            const dataInv = invSnap.data();
-            const udisponiblesActual = Number(dataInv.udisponibles ?? 0);
-            const uvendidasActual = Number(dataInv.uvendidas ?? 0);
-            await updateDoc(invRef, {
-              udisponibles: Math.max(0, udisponiblesActual - cantidadProd),
-              uvendidas: uvendidasActual + cantidadProd
-            });
-          }));
-        }
+      // Productos normales: se venden al pasar a "pagado" (o directo a "enviado" si se saltó el pago).
+      // Solo una vez por pedido; el valor que se suma es el de los productos, nunca el domicilio.
+      const llegaAPagoOEnvio = nuevoEstado === "pagado" || (nuevoEstado === "enviado" && ["recibido", "pendiente"].includes(estadoAnterior));
+      if (llegaAPagoOEnvio && !pedidoData.inventarioDescontado) {
+        const n = await descontarProductosPedido(pedido, inventario);
+        marcas.inventarioDescontado = true;
+        if (n) mensaje = "¡Estado actualizado y stock descontado del inventario!";
       }
 
-      await updateDoc(pedidoRef, { estado: nuevoEstado, ...datosExtra });
-      triggerSuccessAlert("¡Estado actualizado y stock sumado a vendidas correctamente!");
+      // Combos: al enviar el pedido se descuenta cada producto del combo con su parte del valor
+      if (nuevoEstado === "enviado" && pedidoTieneCombos(pedido) && !pedidoData.combosDescontados) {
+        await descontarCombosPedido(pedido);
+        marcas.combosDescontados = true;
+        mensaje = "¡Pedido enviado y productos de los combos descontados del inventario!";
+      }
+
+      await updateDoc(pedidoRef, { estado: nuevoEstado, ...datosExtra, ...marcas });
+      triggerSuccessAlert(mensaje);
     } catch (error) {
       console.error("Error al actualizar estado e inventario:", error);
       triggerErrorAlert("Error al actualizar el estado o el inventario");
@@ -246,12 +224,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     setIsModalEditarOpen(true);
   };
 
+  // Total = productos + domicilio (el domicilio se mantiene tal como estaba en el pedido)
   const calcularPrecioTotalEdicion = (listaProds) => {
-    return listaProds.reduce((acc, p) => {
+    const subtotal = listaProds.reduce((acc, p) => {
       const pr = Number(p.precio || p.price || 0);
       const cant = Number(p.cantidad || p.quantity || 1);
       return acc + (pr * cant);
     }, 0);
+    return subtotal + Number(pedidoAEditar?.costoEnvio || 0);
   };
 
   const manejarCambioCantidadProd = (idx, nuevaCant) => {
@@ -284,6 +264,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     if (!prodInv) return;
 
     const nuevoProdObj = {
+      inventarioId: prodInv.id,
       name: prodInv.nombre || prodInv.name || 'Producto sin nombre',
       nombre: prodInv.nombre || prodInv.name || 'Producto sin nombre',
       precio: Number(prodInv.precio || prodInv.price || 0),
@@ -464,7 +445,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         <h3 className={`text-xs font-extrabold truncate ${
                           esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-lavanda-600' : esTarjetaVerde ? 'text-menta-600' : 'text-tinta'
                         }`}>
-                          {pedido.nombre} {pedido.apellido}
+                          {pedido.nombre} {pedido.apellido} {pedido.origen === "interno" && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}
                         </h3>
                       </div>
                       <div className="flex items-center gap-2 text-xs text-tinta-500 min-w-0">
@@ -591,7 +572,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         <h3 className={`text-xs font-extrabold transition-colors truncate ${
                           esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-lavanda-600 group-hover:text-lavanda-500' : esTarjetaVerde ? 'text-menta-600 group-hover:text-menta-600' : 'text-tinta group-hover:text-lavanda-500'
                         }`} title={`${pedido.nombre} ${pedido.apellido}`}>
-                          {pedido.nombre} {pedido.apellido}
+                          {pedido.nombre} {pedido.apellido} {pedido.origen === "interno" && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}
                         </h3>
                         <span className={`text-xs font-extrabold text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
@@ -922,6 +903,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   <p className="text-xs font-extrabold uppercase text-amber-700 tracking-wider">Productos del Pedido</p>
                   <span className="font-extrabold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-lg border border-rose-100 text-xs">
                     Total: ${Number(formEditar.precio || 0).toLocaleString()}
+                    {Number(pedidoAEditar?.costoEnvio || 0) > 0 && <span className="ml-1 font-bold text-tinta-300">(incluye domicilio ${Number(pedidoAEditar.costoEnvio).toLocaleString()})</span>}
                   </span>
                 </div>
 
@@ -1130,6 +1112,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                 </div>
                 
                 <div className="border border-rose-100 rounded-2xl overflow-hidden divide-y divide-rose-50 bg-white shadow-xs">
+                  {pedidoSeleccionado.origen === 'interno' && (
+                    <p className="bg-lavanda-50 px-3 py-1.5 text-[11px] font-bold text-lavanda-600">🪐 Pedido interno de Cosmos Cute</p>
+                  )}
                   {pedidoSeleccionado.productos && pedidoSeleccionado.productos.length > 0 ? (
                     pedidoSeleccionado.productos.map((prod, idx) => {
                       const nombreProd = typeof prod === 'object' ? (prod.name || prod.nombre || 'Producto sin nombre') : prod;
@@ -1142,7 +1127,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                             <span className="bg-lavanda-50 text-lavanda-500 font-extrabold px-2 py-0.5 rounded-md text-xs border border-lavanda-100">
                               {cantidadProd}x
                             </span>
-                            <span className="font-bold text-tinta">{nombreProd}</span>
+                            <span className="font-bold text-tinta">
+                              {nombreProd}
+                              {prod?.tipo === 'combo' && Array.isArray(prod.componentes) && (
+                                <span className="block text-[10px] font-semibold text-lavanda-500">🎁 Combo: {prod.componentes.map(c => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}</span>
+                              )}
+                            </span>
                           </div>
                           {precioProd > 0 && (
                             <span className="font-mono font-bold text-lavanda-500">${(precioProd * cantidadProd).toLocaleString()}</span>
@@ -1153,6 +1143,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   ) : (
                     <p className="p-4 text-center text-[11px] text-tinta-300">No hay productos registrados en este pedido.</p>
                   )}
+                  {Number(pedidoSeleccionado.costoEnvio || 0) > 0 && (() => {
+                    const envio = Number(pedidoSeleccionado.costoEnvio || 0);
+                    const total = Number(pedidoSeleccionado.precio || 0);
+                    return (
+                      <div className="space-y-1 bg-papel-100 p-3 text-[11px] sm:text-xs">
+                        <div className="flex justify-between text-tinta-500"><span>Subtotal productos</span><span className="font-mono font-bold">${Math.max(0, total - envio).toLocaleString()}</span></div>
+                        <div className="flex justify-between text-tinta-500"><span>🛵 Domicilio <span className="text-tinta-300">(para el domiciliario, no suma a estadísticas)</span></span><span className="font-mono font-bold">${envio.toLocaleString()}</span></div>
+                        <div className="flex justify-between border-t border-tinta-50 pt-1 font-extrabold text-tinta"><span>Total a cobrar</span><span className="font-mono">${total.toLocaleString()}</span></div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

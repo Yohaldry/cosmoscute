@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart } from 'lucide-react';
 import Logo from '../ui/Logo';
+import { CieloEstrellado, Planeta, Luna } from '../ui/Cosmos';
 import { useCart } from '../cartcontent/CartContext';
 import { REDES, enlaceWhatsApp } from '../../lib/tienda';
 
@@ -16,10 +17,10 @@ const ENLACES = [
 
 /* Barra de anuncios que se desplaza */
 function Cinta() {
-  const mensajes = ['✏️ Papelería cute para todos los días', '🚚 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🎮 Bingo galáctico en vivo', '💖 Compra 100% segura'];
+  const mensajes = ['🪐 Bienvenid@ al universo Cosmos Cute', '✏️ Papelería cute para todos los días', '🚀 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🌙 Bingo galáctico en vivo', '💜 Compra 100% segura'];
   const lista = [...mensajes, ...mensajes];
   return (
-    <div className="overflow-hidden bg-tinta text-white">
+    <div className="bg-galaxia overflow-hidden text-white">
       <div className="flex w-max animate-marquee gap-10 py-1.5 font-display text-[12px] font-medium tracking-wide">
         {lista.map((m, i) => <span key={i} className="whitespace-nowrap opacity-90">{m}</span>)}
       </div>
@@ -33,11 +34,11 @@ function BotonCarrito({ className = '' }) {
     <button
       onClick={() => setIsCartOpen(true)}
       aria-label={`Abrir carrito (${totalItems} productos)`}
-      className={`relative grid h-11 w-11 place-items-center rounded-2xl border-2 border-tinta bg-chicle-100 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0 ${className}`}
+      className={`relative grid h-11 w-11 place-items-center rounded-2xl border-2 border-tinta bg-lavanda-200 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0 ${className}`}
     >
       <ShoppingBag className="h-5 w-5" />
       {totalItems > 0 && (
-        <span key={pulsoCarrito} className="absolute -right-2 -top-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-chicle-500 px-1 text-[11px] font-black text-white animate-pop">
+        <span key={pulsoCarrito} className="absolute -right-2 -top-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-chicle-400 px-1 text-[11px] font-black text-white animate-pop">
           {totalItems}
         </span>
       )}
@@ -71,7 +72,7 @@ function Encabezado() {
     <header className={`sticky top-0 z-40 transition-all duration-300 ${scroll ? 'bg-papel/85 shadow-papel backdrop-blur-xl' : 'bg-papel'}`}>
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:gap-6 lg:py-3">
         <Link to="/" className="group shrink-0" aria-label="Ir al inicio">
-          <Logo tamano="md" />
+          <Logo tamano="md" subtitulo="papelería cute · universo" />
         </Link>
 
         <nav className="ml-2 hidden items-center gap-1 lg:flex">
@@ -81,7 +82,7 @@ function Encabezado() {
               to={e.to}
               end={e.end}
               className={({ isActive }) =>
-                `rounded-xl px-3 py-2 font-display text-sm font-medium transition ${isActive ? 'bg-chicle-100 text-chicle-600' : 'text-tinta-500 hover:bg-tinta-50 hover:text-tinta'}`
+                `rounded-xl px-3 py-2 font-display text-sm font-medium transition ${isActive ? 'bg-lavanda-100 text-lavanda-600' : 'text-tinta-500 hover:bg-lavanda-50 hover:text-lavanda-600'}`
               }
             >
               {e.texto}
@@ -110,7 +111,7 @@ function Encabezado() {
           <BotonCarrito className="hidden sm:grid" />
         </div>
       </div>
-      <div className="h-1 w-full bg-[repeating-linear-gradient(90deg,#FFC4DA_0_24px,#DCCDFF_24px_48px,#AEEBD0_48px_72px,#FFEC94_72px_96px)] opacity-80" />
+      <div className="h-1 w-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400" />
     </header>
   );
 }
@@ -119,14 +120,14 @@ function Encabezado() {
 function NavegacionMovil() {
   const { totalItems, setIsCartOpen, pulsoCarrito } = useCart();
   const item = 'flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold font-display transition';
-  const clase = ({ isActive }) => `${item} ${isActive ? 'text-chicle-600' : 'text-tinta-300'}`;
+  const clase = ({ isActive }) => `${item} ${isActive ? 'text-lavanda-600' : 'text-tinta-300'}`;
   return (
     <nav className="fixed inset-x-3 bottom-3 z-40 sm:hidden" aria-label="Navegación principal">
       <div className="pb-safe flex items-stretch rounded-3xl border-2 border-tinta bg-white/95 shadow-flotante backdrop-blur-xl">
         <NavLink to="/" end className={clase}><Home className="h-5 w-5" />Inicio</NavLink>
         <NavLink to="/categorias" className={clase}><LayoutGrid className="h-5 w-5" />Categorías</NavLink>
         <button onClick={() => setIsCartOpen(true)} className={`${item} -mt-5`} aria-label="Abrir carrito">
-          <span className="relative grid h-14 w-14 place-items-center rounded-2xl border-2 border-tinta bg-chicle-400 text-white shadow-sticker-sm">
+          <span className="relative grid h-14 w-14 place-items-center rounded-2xl border-2 border-tinta bg-lavanda-500 text-white shadow-sticker-sm">
             <ShoppingBag className="h-6 w-6" />
             {totalItems > 0 && (
               <span key={pulsoCarrito} className="absolute -right-2 -top-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-tinta px-1 text-[11px] font-black text-white animate-pop">{totalItems}</span>
@@ -143,40 +144,43 @@ function NavegacionMovil() {
 
 function PieDePagina() {
   return (
-    <footer className="relative mt-16 border-t-2 border-dashed border-tinta-100 bg-white">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 pb-32 pt-12 sm:px-6 sm:pb-12 md:grid-cols-[1.4fr_1fr_1fr]">
+    <footer className="bg-galaxia relative mt-20 overflow-hidden text-white">
+      <CieloEstrellado />
+      <Planeta className="pointer-events-none absolute -right-8 -top-6 h-36 w-36 animate-flotar opacity-90 sm:h-44 sm:w-44" />
+      <Luna className="pointer-events-none absolute bottom-24 left-4 h-12 w-12 animate-float opacity-80 sm:bottom-10" />
+      <div className="relative mx-auto grid max-w-7xl gap-10 px-4 pb-32 pt-14 sm:px-6 sm:pb-12 md:grid-cols-[1.4fr_1fr_1fr]">
         <div>
-          <Logo tamano="md" />
-          <p className="mt-4 max-w-sm text-sm leading-relaxed text-tinta-500">
-            Papelería cute, regalos y detalles que alegran tus días. Juegos en vivo, sorpresas y diseños hechos con mucho amor. 💖
+          <Logo tamano="lg" claro subtitulo="papelería cute · universo" />
+          <p className="mt-5 max-w-sm text-sm leading-relaxed text-white/75">
+            En Cosmos Cute cada detalle viene de otra galaxia: papelería cute, regalos y sorpresas hechas con mucho amor. 💜
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             {REDES.map((r) => (
               <a key={r.nombre} href={r.href} target={r.href.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer"
-                className="chip border border-tinta-100 bg-papel py-1.5 text-tinta-500 transition hover:-translate-y-0.5 hover:border-chicle-200 hover:text-chicle-600">
+                className="chip border border-white/15 bg-white/10 py-1.5 text-white/85 backdrop-blur transition hover:-translate-y-0.5 hover:bg-white/20">
                 <span>{r.emoji}</span>{r.nombre}
               </a>
             ))}
           </div>
         </div>
         <div>
-          <h4 className="font-display text-base font-semibold text-tinta">Explora</h4>
-          <ul className="mt-3 space-y-2 text-sm text-tinta-500">
-            {ENLACES.map((e) => <li key={e.to}><Link className="transition hover:text-chicle-600" to={e.to}>{e.texto}</Link></li>)}
-            <li><Link className="transition hover:text-chicle-600" to="/buscar">Buscar productos</Link></li>
+          <h4 className="font-display text-base font-semibold text-lavanda-200">Explora</h4>
+          <ul className="mt-3 space-y-2 text-sm text-white/75">
+            {ENLACES.map((e) => <li key={e.to}><Link className="transition hover:text-white" to={e.to}>{e.texto}</Link></li>)}
+            <li><Link className="transition hover:text-white" to="/buscar">Buscar productos</Link></li>
           </ul>
         </div>
         <div>
-          <h4 className="font-display text-base font-semibold text-tinta">Contacto</h4>
-          <ul className="mt-3 space-y-2 text-sm text-tinta-500">
+          <h4 className="font-display text-base font-semibold text-lavanda-200">Contacto</h4>
+          <ul className="mt-3 space-y-2 text-sm text-white/75">
             {REDES.map((r) => (
-              <li key={r.nombre}><a href={r.href} target={r.href.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer" className="transition hover:text-chicle-600">{r.emoji} {r.usuario}</a></li>
+              <li key={r.nombre}><a href={r.href} target={r.href.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer" className="transition hover:text-white">{r.emoji} {r.usuario}</a></li>
             ))}
           </ul>
         </div>
       </div>
-      <div className="border-t border-tinta-50 py-4 text-center text-xs text-tinta-300 sm:pb-4">
-        <span className="hidden sm:inline">Hecho con <Heart className="inline h-3 w-3 fill-chicle-400 text-chicle-400" /> por Cosmos Cute · </span>© {new Date().getFullYear()} <Sparkles className="inline h-3 w-3 text-limon-400" />
+      <div className="relative border-t border-white/10 py-4 text-center text-xs text-white/60 sm:pb-4">
+        <span className="hidden sm:inline">Hecho con <Heart className="inline h-3 w-3 fill-chicle-300 text-chicle-300" /> desde la galaxia Cosmos Cute · </span>© {new Date().getFullYear()} <Sparkles className="inline h-3 w-3 text-limon-300" />
       </div>
     </footer>
   );
@@ -203,7 +207,7 @@ export function CargandoTienda() {
 export default function LayoutTienda() {
   const { pathname } = useLocation();
   return (
-    <div className="flex min-h-screen flex-col bg-papel">
+    <div className="bg-estrellas-lila flex min-h-screen flex-col bg-papel">
       <ScrollArriba />
       <Cinta />
       <Encabezado />

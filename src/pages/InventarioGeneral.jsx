@@ -2,9 +2,11 @@ import React, { useState } from "react";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { asegurarUrlImagen, optimizarImg } from "../lib/cloudinary";
-import { notificar } from "../components/ui/Notificaciones";
-import CargoyDescargo from '../pages/cargoydescargo/CargoyDescargo';
-import Movimientos from '../pages/movimientos/Movimientos';
+import { notificar, confirmar } from "../components/ui/Notificaciones";
+import MenuPuntos from "../components/ui/MenuPuntos";
+import PanelProducto from "./inventario/PanelProducto";
+import { reservarCodigo, asignarCodigosFaltantes } from "../lib/inventario";
+import { Eye, Pencil, ArrowUpCircle, ArrowDownCircle, History, Trash2, Hash } from "lucide-react";
 const FILAS_POR_PAGINA = 60;
 
 export default function InventarioGeneral({
@@ -24,7 +26,6 @@ const [porcentajeDescuento, setPorcentajeDescuento] = useState(0);
   const [porcentajeGanancia, setPorcentajeGanancia] = useState(50);
 const [descripcion, setDescripcion] = useState("");
 const [estado, setEstado] = useState(true);
-const [activeMenuId, setActiveMenuId] = useState(null);
   const [nombre, setNombre] = useState("");
   const [categoria, setCategoria] = useState(categorias[0]?.nombre || "General");
   const [costo, setCosto] = useState("");
@@ -36,8 +37,9 @@ const [activeMenuId, setActiveMenuId] = useState(null);
   const [editingItemData, setEditingItemData] = useState(null);
   const [editFileImg, setEditFileImg] = useState(null);
   const [editFileImg1, setEditFileImg1] = useState(null);
-const [cargoyDescargoModal, setCargoyDescargoModal] = useState({ isOpen: false, item: null });
-const [movimientosModal, setMovimientosModal] = useState({ isOpen: false, item: null });
+  // Panel propio de cada producto (cargo, descargo, historial)
+  const [panelProducto, setPanelProducto] = useState(null); // { id, pestana }
+  const [asignandoCodigos, setAsignandoCodigos] = useState(false);
   const [precioManual, setPrecioManual] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [editingId, setEditingId] = useState(null);
@@ -66,8 +68,9 @@ const calculatedNewPrecio = costoNum > 0 && porcentajeNum < 100
       const nombreItem = (item.nombre || item.productos || "").toLowerCase();
       const categoriaItem = (item.categoria || "").toLowerCase();
       const id = (item.id || "").toLowerCase();
+      const codigoItem = (item.codigo || "").toLowerCase();
 
-      return nombreItem.includes(term) || categoriaItem.includes(term) || id.includes(term);
+      return nombreItem.includes(term) || categoriaItem.includes(term) || id.includes(term) || codigoItem.includes(term);
     });
   }, [inventario, searchTerm]);
 
@@ -133,7 +136,11 @@ const handleAddInventario = async (e) => {
         asegurarUrlImagen(fileImg1),
       ]);
 
+      // Código consecutivo de la categoría (ej. CCU-PAP-0042)
+      const codigo = await reservarCodigo(categoria || "General", categorias, inventario);
+
       await addDoc(collection(db, "inventario"), {
+        codigo,
         nombre: String(nombre).trim(),
         proveedor: String(proveedor).trim(),
         descripcion: String(descripcion || "").trim(),
@@ -155,7 +162,7 @@ const handleAddInventario = async (e) => {
         createdAt: new Date()
       });
 
-      triggerSuccessAlert("¡Producto registrado con éxito!");
+      triggerSuccessAlert(`¡Producto registrado con el código ${codigo}!`);
       setIsAddModalOpen(false);
       // Limpiar estados del formulario aquí si lo requieres...
     } catch (error) {
@@ -336,8 +343,47 @@ const handleUpdateInventario = async (e) => {
     }
   };
 
+  const sinCodigo = (inventario || []).filter((p) => !p.codigo).length;
+  const productoDelPanel = panelProducto ? (inventario || []).find((p) => p.id === panelProducto.id) : null;
+
+  const asignarCodigos = async () => {
+    const ok = await confirmar({
+      titulo: "¿Asignar códigos?",
+      mensaje: `Se asignará un código a ${sinCodigo} ${sinCodigo === 1 ? "producto" : "productos"} según su categoría, continuando la numeración (ej. CCU-PAP-0001). Los códigos que ya existen no cambian.`,
+      textoConfirmar: "Sí, asignar",
+    });
+    if (!ok) return;
+    setAsignandoCodigos(true);
+    try {
+      const hechos = await asignarCodigosFaltantes(inventario, categorias);
+      notificar.exito(`Se asignaron ${hechos.length} códigos ✨`);
+    } catch (error) {
+      console.error(error);
+      notificar.error("No se pudieron asignar los códigos");
+    } finally {
+      setAsignandoCodigos(false);
+    }
+  };
+
+  const accionesProducto = (item) => [
+    { texto: "Ver detalle", icono: Eye, onClick: () => setDetailModal({ isOpen: true, item }) },
+    { texto: "Editar", icono: Pencil, onClick: () => startEditing(item) },
+    { separador: true },
+    { texto: "Cargo (+)", icono: ArrowUpCircle, tono: "bg-menta-50 text-menta-600", onClick: () => setPanelProducto({ id: item.id, pestana: "carga" }) },
+    { texto: "Descargo (−)", icono: ArrowDownCircle, tono: "bg-durazno-50 text-durazno-500", onClick: () => setPanelProducto({ id: item.id, pestana: "descargo" }) },
+    { texto: "Historial", icono: History, onClick: () => setPanelProducto({ id: item.id, pestana: "historial" }) },
+    { separador: true },
+    { texto: "Eliminar", icono: Trash2, peligro: true, onClick: () => confirmDelete(item.id, false) },
+  ];
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-white">
+      {sinCodigo > 0 && (
+        <div className="mx-3 mt-3 flex flex-col gap-2 rounded-2xl border-2 border-dashed border-lavanda-300 bg-lavanda-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-2 text-sm font-bold text-lavanda-600"><Hash className="h-4 w-4 shrink-0" /> {sinCodigo} {sinCodigo === 1 ? "producto no tiene" : "productos no tienen"} código todavía.</p>
+          <button onClick={asignarCodigos} disabled={asignandoCodigos} className="btn-primario py-2 text-sm">{asignandoCodigos ? "Asignando…" : "Asignar códigos"}</button>
+        </div>
+      )}
       <div className="p-3 sm:p-4 border-b border-tinta-100 bg-papel-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
@@ -353,7 +399,7 @@ const handleUpdateInventario = async (e) => {
         <div className="w-full sm:w-80">
           <input
             type="text"
-            placeholder="🔍 Buscar por nombre, categoría o ID..."
+            placeholder="🔍 Buscar por nombre, categoría o código..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="campo rounded-full py-2.5 text-sm"
@@ -397,7 +443,7 @@ const handleUpdateInventario = async (e) => {
               <p className="font-display text-base font-semibold leading-tight text-tinta">{itemName}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full bg-lavanda-50 px-2 py-0.5 text-[11px] font-bold text-lavanda-600">{item.categoria || "General"}</span>
-                <span className="font-mono text-[11px] text-tinta-300">{item.id ? item.id.substring(0, 8) : "N/A"}</span>
+                <span className="font-mono text-[11px] font-bold text-lavanda-500">{item.codigo || "Sin código"}</span>
               </div>
             </div>
             <button type="button" onClick={() => handleToggleEstadoDirecto(item)} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${isActivo ? "border-menta-200 bg-menta-50 text-menta-600" : "border-rose-200 bg-rose-50 text-rose-600"}`}>
@@ -408,14 +454,14 @@ const handleUpdateInventario = async (e) => {
             {[["Costo", `$${Number(item.costo || 0).toLocaleString()}`], ["Precio", `$${Number(item.precio || 0).toLocaleString()}`], ["Stock", stock], ["Vendidas", item.uvendidas ?? 0]].map(([t, v]) => (
               <div key={t} className="rounded-2xl bg-papel-100 px-1 py-2">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-tinta-300">{t}</p>
-                <p className={`text-sm font-extrabold ${t === "Precio" ? "text-chicle-600" : t === "Stock" && Number(stock) <= 0 ? "text-rose-500" : "text-tinta"}`}>{v}</p>
+                <p className={`text-sm font-extrabold ${t === "Precio" ? "text-lavanda-600" : t === "Stock" && Number(stock) <= 0 ? "text-rose-500" : "text-tinta"}`}>{v}</p>
               </div>
             ))}
           </div>
           <div className="mt-3 flex gap-2">
-            <button onClick={() => setDetailModal({ isOpen: true, item })} className="btn-suave flex-1 py-2 text-sm">👁️ Ver</button>
-            <button onClick={() => startEditing(item)} className="btn-suave flex-1 py-2 text-sm">✏️ Editar</button>
-            <button onClick={() => confirmDelete(item.id, false)} className="btn flex-1 bg-rose-50 py-2 text-sm text-rose-600 hover:bg-rose-100">🗑️</button>
+            <button onClick={() => setPanelProducto({ id: item.id, pestana: "carga" })} className="btn flex-1 bg-menta-50 py-2 text-sm text-menta-600 hover:bg-menta-100"><ArrowUpCircle className="h-4 w-4" /> Cargo</button>
+            <button onClick={() => setPanelProducto({ id: item.id, pestana: "descargo" })} className="btn flex-1 bg-durazno-50 py-2 text-sm text-durazno-500 hover:bg-durazno-100"><ArrowDownCircle className="h-4 w-4" /> Descargo</button>
+            <MenuPuntos acciones={accionesProducto(item)} className="h-10 w-10" />
           </div>
         </div>
       );
@@ -434,7 +480,7 @@ const handleUpdateInventario = async (e) => {
             className="rounded accent-lavanda-500 cursor-pointer w-4 h-4 shadow-xs"
           />
         </th>
-        <th className="py-3 px-3">ID Único</th>
+        <th className="py-3 px-3">Código</th>
         <th className="py-3 px-3">Producto</th>
         <th className="py-3 px-3">Categoría</th>
         <th className="py-3 px-3">Costo</th>
@@ -459,7 +505,6 @@ const handleUpdateInventario = async (e) => {
           const itemName = item.nombre || item.productos || "";
           const isSelected = selectedIds.includes(item.id);
           const isEditing = editingId === item.id;
-          const isMenuOpen = activeMenuId === item.id;
           const isActivo = item.estado === true || item.activo === true || String(item.estado || "").toLowerCase() === "activo" || String(item.estado || "").toLowerCase() === "true" || item.estado === 1 || item.activo === 1;
           const rowStyle = isActivo
             ? 'bg-menta-50/60 hover:bg-menta-50/90 border-l-4 border-l-menta-500 shadow-2xs'
@@ -476,9 +521,9 @@ const handleUpdateInventario = async (e) => {
                   className="rounded accent-lavanda-500 cursor-pointer w-4 h-4 shadow-xs"
                 />
               </td>
-              <td className="py-3 px-3 font-mono text-[11px] text-tinta-300 font-semibold" title={item.id}>
+              <td className="py-3 px-3 font-mono text-[11px] text-lavanda-600 font-bold whitespace-nowrap" title={item.id}>
                 <span className="bg-lavanda-50 px-2 py-1 rounded-xl border border-lavanda-100/60">
-                  {item.id ? `${item.id.substring(0, 6)}...` : 'N/A'}
+                  {item.codigo || "Sin código"}
                 </span>
               </td>
               <td className="py-3 px-3 font-extrabold text-tinta-700 text-xs">
@@ -588,30 +633,7 @@ const handleUpdateInventario = async (e) => {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => setDetailModal({ isOpen: true, item })}
-                        className="w-8 h-8 rounded-xl bg-lavanda-50 hover:bg-sky-500 text-lavanda-600 hover:text-white transition-all flex items-center justify-center shadow-2xs hover:shadow-md"
-                        title="Ver detalles completos"
-                      >
-                        👁️
-                      </button>
-                      <button
-                        onClick={() => startEditing(item)}
-                        className="w-8 h-8 rounded-xl bg-lavanda-50 hover:bg-amber-500 text-lavanda-600 hover:text-white transition-all flex items-center justify-center shadow-2xs hover:shadow-md"
-                        title="Editar"
-                      >
-                        ✏️
-                      </button>
-                      <button
-                        onClick={() => confirmDelete(item.id, false)}
-                        className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-500 text-rose-500 hover:text-white transition-all flex items-center justify-center shadow-2xs hover:shadow-md"
-                        title="Eliminar"
-                      >
-                        🗑️
-                      </button>
-                    
-                    </div>
+                    <MenuPuntos acciones={accionesProducto(item)} />
                   )}
                 </div>
               </td>
@@ -632,65 +654,13 @@ const handleUpdateInventario = async (e) => {
     </div>
   )}
 </div>
-  {cargoyDescargoModal.isOpen && cargoyDescargoModal.item && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-tinta-900/60 backdrop-blur-md p-2 sm:p-6 animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-lavanda-100 w-11/12 max-w-6xl h-[90vh] overflow-hidden flex flex-col relative">
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-lavanda-50 to-chicle-50 border-b border-lavanda-100 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-lavanda-500 text-white flex items-center justify-center font-extrabold shadow-md shadow-lavanda-500/20">
-              📦
-            </div>
-            <div>
-              <h3 className="font-extrabold text-lavanda-600 text-base sm:text-lg">Gestión de Stock: Cargo y Descargo</h3>
-              <p className="text-xs text-tinta-500 font-bold">
-                Producto seleccionado: <span className="text-lavanda-500 font-extrabold">{cargoyDescargoModal.item.nombre || cargoyDescargoModal.item.productos}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setCargoyDescargoModal({ isOpen: false, item: null })}
-            className="w-10 h-10 rounded-2xl bg-white hover:bg-rose-50 text-tinta-300 hover:text-rose-500 border border-lavanda-100 flex items-center justify-center font-extrabold transition-all shadow-xs"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="p-6 md:p-8 overflow-y-auto flex-1">
-          <CargoyDescargo
-            productoSeleccionadoProp={cargoyDescargoModal.item}
-          />
-        </div>
-      </div>
-    </div>
-  )}
-  {movimientosModal.isOpen && movimientosModal.item && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-tinta-900/60 backdrop-blur-md p-2 sm:p-6 animate-in fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl border border-lavanda-100 w-11/12 max-w-6xl h-[90vh] overflow-hidden flex flex-col relative">
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-lavanda-50 to-chicle-50 border-b border-lavanda-100 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-lavanda-600 text-white flex items-center justify-center font-extrabold shadow-md shadow-lavanda-500/20">
-              📋
-            </div>
-            <div>
-              <h3 className="font-extrabold text-lavanda-600 text-base sm:text-lg">Historial de Movimientos</h3>
-              <p className="text-xs text-tinta-500 font-bold">
-                Producto seleccionado: <span className="text-lavanda-500 font-extrabold">{movimientosModal.item.nombre || movimientosModal.item.productos}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setMovimientosModal({ isOpen: false, item: null })}
-            className="w-10 h-10 rounded-2xl bg-white hover:bg-rose-50 text-tinta-300 hover:text-rose-500 border border-lavanda-100 flex items-center justify-center font-extrabold transition-all shadow-xs"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="p-6 md:p-8 overflow-y-auto flex-1">
-          <Movimientos
-            productoSeleccionado={movimientosModal.item}
-          />
-        </div>
-      </div>
-    </div>
+  {productoDelPanel && (
+    <PanelProducto
+      key={productoDelPanel.id}
+      producto={productoDelPanel}
+      pestanaInicial={panelProducto.pestana}
+      onClose={() => setPanelProducto(null)}
+    />
   )}
  {isAddModalOpen && (
   <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto transition-all animate-fade-in">

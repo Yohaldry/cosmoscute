@@ -71,7 +71,7 @@ export default function TarjetaProducto({ producto, indice = 0 }) {
           <button
             onClick={agregar}
             aria-label={`Agregar ${producto.nombre} al carrito`}
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 border-tinta transition-all duration-200 active:scale-90 disabled:opacity-40 sm:h-10 sm:w-10 ${agregado ? 'bg-menta-300 text-tinta' : 'bg-chicle-400 text-white hover:bg-chicle-500'} shadow-sticker-sm`}
+            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 border-tinta transition-all duration-200 active:scale-90 disabled:opacity-40 sm:h-10 sm:w-10 ${agregado ? 'bg-menta-300 text-tinta' : 'bg-lavanda-500 text-white hover:bg-lavanda-600'} shadow-sticker-sm`}
           >
             {agregado ? <Check className="h-4 w-4 animate-pop" /> : <Plus className="h-4 w-4" />}
           </button>

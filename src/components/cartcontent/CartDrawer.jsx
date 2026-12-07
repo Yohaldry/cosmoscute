@@ -36,9 +36,9 @@ function Pasos({ paso }) {
     <ol className="flex items-center gap-2 px-5 pb-3">
       {pasos.map((p, i) => (
         <li key={p} className="flex flex-1 items-center gap-2">
-          <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 text-[11px] font-black transition-colors ${i <= paso ? 'border-tinta bg-chicle-300 text-tinta' : 'border-tinta-100 bg-white text-tinta-300'}`}>{i + 1}</span>
+          <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 text-[11px] font-black transition-colors ${i <= paso ? 'border-tinta bg-lavanda-300 text-tinta' : 'border-tinta-100 bg-white text-tinta-300'}`}>{i + 1}</span>
           <span className={`hidden font-display text-xs font-semibold min-[380px]:inline ${i <= paso ? 'text-tinta' : 'text-tinta-300'}`}>{p}</span>
-          {i < pasos.length - 1 && <span className={`h-0.5 flex-1 rounded-full transition-colors ${i < paso ? 'bg-chicle-300' : 'bg-tinta-100'}`} />}
+          {i < pasos.length - 1 && <span className={`h-0.5 flex-1 rounded-full transition-colors ${i < paso ? 'bg-lavanda-300' : 'bg-tinta-100'}`} />}
         </li>
       ))}
     </ol>
@@ -124,6 +124,8 @@ export default function CartDrawer() {
       ciudad: tipoEntrega === 'envio' ? formData.ciudad : 'RECOGE EN TIENDA',
       quienrecibe: formData.quienrecibe,
       productos: cartItems.map(item => ({
+        // id del inventario para descontar el producto exacto (los combos de la portada no lo tienen)
+        ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         quantity: item.quantity || 1,
         price: item.price || 0
@@ -185,7 +187,7 @@ export default function CartDrawer() {
               <ArrowLeft className="h-4 w-4" />
             </button>
           ) : (
-            <span className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-chicle-200 text-tinta"><ShoppingBag className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-lavanda-200 text-tinta"><ShoppingBag className="h-5 w-5" /></span>
           )}
           <div className="flex-1 leading-tight">
             <h2 className="font-display text-xl font-semibold text-tinta">{successAlert ? '¡Pedido enviado!' : showCheckoutForm ? 'Tus datos' : 'Tu carrito'}</h2>
@@ -222,7 +224,7 @@ export default function CartDrawer() {
                 <ul className="space-y-3">
                   {cartItems.map((item) => (
                     <li key={item.id} className="flex gap-3 rounded-3xl border border-tinta-100 bg-white p-2.5 animate-fade-up">
-                      <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 shrink-0 rounded-2xl bg-chicle-50 object-cover" />
+                      <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 shrink-0 rounded-2xl bg-lavanda-50 object-cover" />
                       <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex items-start justify-between gap-2">
                           <h4 className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{item.nombre || item.name}</h4>
@@ -254,8 +256,8 @@ export default function CartDrawer() {
                     { id: 'tienda', icono: Store, titulo: 'Recoger', sub: 'Gratis' },
                   ].map((op) => (
                     <button key={op.id} type="button" role="radio" aria-checked={tipoEntrega === op.id} onClick={() => setTipoEntrega(op.id)}
-                      className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-left transition ${tipoEntrega === op.id ? 'border-tinta bg-chicle-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
-                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${tipoEntrega === op.id ? 'bg-chicle-300 text-tinta' : 'bg-tinta-50 text-tinta-300'}`}><op.icono className="h-4 w-4" /></span>
+                      className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-left transition ${tipoEntrega === op.id ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
+                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${tipoEntrega === op.id ? 'bg-lavanda-300 text-tinta' : 'bg-tinta-50 text-tinta-300'}`}><op.icono className="h-4 w-4" /></span>
                       <span className="leading-tight">
                         <span className="block font-display text-sm font-semibold text-tinta">{op.titulo}</span>
                         <span className="text-xs text-tinta-300">{op.sub}</span>

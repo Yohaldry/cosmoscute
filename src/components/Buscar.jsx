@@ -42,7 +42,7 @@ export default function Buscar() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-10 pt-8 sm:px-6 sm:pt-12">
-      <h1 className="text-3xl font-bold text-tinta sm:text-5xl">¿Qué estás <span className="text-chicle-500">buscando</span>? 🔎</h1>
+      <h1 className="text-3xl font-bold text-tinta sm:text-5xl">¿Qué estás <span className="text-lavanda-500">buscando</span>? 🔎</h1>
       <div className="relative mt-5 max-w-2xl">
         <Search className="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-tinta-300" />
         <input

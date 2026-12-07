@@ -9,6 +9,8 @@ import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
 import { obtenerDestacados, obtenerCombos, formatearPrecio, aNumero, enlaceWhatsApp, REDES, TONOS, emojiCategoria } from '../lib/tienda';
 import TarjetaProducto, { EsqueletoProductos } from '../components/tienda/TarjetaProducto';
 import { useCart } from '../components/cartcontent/CartContext';
+import { LOGO_URL } from '../components/ui/Logo';
+import { CieloEstrellado, Planeta, Destello, Luna } from '../components/ui/Cosmos';
 
 // El modal (y EmailJS) se descarga solo cuando el cliente lo abre
 const ModalPedido = lazy(() => import('../components/ModalPedido'));
@@ -36,9 +38,9 @@ function TituloSeccion({ etiqueta, titulo, resaltado, accion }) {
   return (
     <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
       <div>
-        <span className="chip border border-chicle-200 bg-chicle-50 text-chicle-600"><Sparkles className="h-3 w-3" />{etiqueta}</span>
+        <span className="chip border border-lavanda-200 bg-lavanda-50 text-lavanda-600"><Sparkles className="h-3 w-3" />{etiqueta}</span>
         <h2 className="mt-2 text-2xl font-bold leading-tight text-tinta sm:text-3xl">
-          {titulo} <span className="relative whitespace-nowrap text-chicle-500">
+          {titulo} <span className="relative whitespace-nowrap text-lavanda-500">
             {resaltado}
             <svg className="absolute -bottom-1.5 left-0 h-2.5 w-full text-limon-300" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M1 7 Q 25 1 50 6 T 99 4" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /></svg>
           </span>
@@ -51,79 +53,91 @@ function TituloSeccion({ etiqueta, titulo, resaltado, accion }) {
 
 function Portada({ categorias, onBingo }) {
   const fotos = categorias.filter((c) => c.image).slice(0, 3);
+  // Posición de cada "planeta-categoría" sobre la órbita exterior
+  const posiciones = ['left-1/2 top-0 -translate-x-1/2 -translate-y-1/2', 'left-[6%] bottom-[14%] -translate-x-1/2 translate-y-1/2', 'right-[6%] bottom-[14%] translate-x-1/2 translate-y-1/2'];
   return (
-    <section className="relative overflow-hidden">
-      <div className="bg-cuadricula absolute inset-0" aria-hidden="true" />
-      <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 sm:pt-12 lg:grid-cols-[1.1fr_1fr] lg:pb-20 lg:pt-16">
+    <section className="bg-galaxia relative overflow-hidden text-white">
+      <CieloEstrellado />
+      <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-lavanda-400/30 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute -right-10 bottom-0 h-72 w-72 rounded-full bg-chicle-400/20 blur-3xl" aria-hidden="true" />
+
+      <div className="relative mx-auto grid max-w-7xl items-center gap-4 px-4 pb-20 pt-6 sm:px-6 sm:pt-12 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:pb-28 lg:pt-14">
         {/* Texto */}
-        <div className="animate-fade-up">
-          <span className="chip -rotate-2 border-2 border-tinta bg-limon-300 px-3 py-1 text-xs text-tinta shadow-sticker-sm">
-            <PenLine className="h-3.5 w-3.5" /> Nueva colección 2026
+        <div className="order-2 text-center animate-fade-up lg:order-1 lg:text-left">
+          <span className="chip -rotate-2 border-2 border-white/20 bg-white/10 px-3 py-1 text-xs text-lavanda-100 backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5 text-limon-300" /> Bienvenid@ a nuestra galaxia
           </span>
-          <h1 className="mt-5 text-[2.6rem] font-bold leading-[1.02] tracking-tight text-tinta sm:text-6xl lg:text-7xl">
-            Papelería que te hace{' '}
-            <span className="relative inline-block">
-              <span className="relative z-10 text-chicle-500">sonreír</span>
-              <span className="absolute inset-x-0 bottom-1 z-0 h-4 -rotate-1 rounded-full bg-chicle-100 sm:h-6" aria-hidden="true" />
-            </span>{' '}
-            <span className="inline-block animate-wiggle">✨</span>
+          <h1 className="mt-4 font-display font-bold leading-[0.95] tracking-tight">
+            <span className="block text-[3.2rem] sm:text-7xl lg:text-8xl">Cosmos</span>
+            <span className="texto-degradado-claro block animate-gradient text-[3.6rem] sm:text-8xl lg:text-[7.5rem]">Cute</span>
           </h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-tinta-500 sm:text-lg">
-            Libretas, stickers, accesorios y detallitos cute para tu día a día. Además, juegos en vivo y regalos sorpresa en cada pedido. 💖
+          <p className="mx-auto mt-4 max-w-xl text-lg font-semibold text-lavanda-100 sm:text-2xl lg:mx-0">
+            Papelería que te hace sonreír, traída de otra galaxia <span className="inline-block animate-wiggle">🪐</span>
           </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/categorias" className="btn-primario px-6 py-3.5 text-base">
-              Ver catálogo <ArrowRight className="h-4 w-4" />
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base lg:mx-0">
+            Libretas, stickers, accesorios y detallitos cute para tu día a día. Además, juegos en vivo y regalos sorpresa en cada pedido. 💜
+          </p>
+          <div className="mt-7 flex flex-wrap justify-center gap-3 lg:justify-start">
+            <Link to="/categorias" className="btn bg-white px-6 py-3.5 text-base text-lavanda-600 shadow-aura hover:-translate-y-0.5">
+              Explorar el universo <ArrowRight className="h-4 w-4" />
             </Link>
-            <button onClick={onBingo} className="btn-secundario px-6 py-3.5 text-base">
-              <Rocket className="h-4 w-4 text-lavanda-500" /> Bingo galáctico
+            <button onClick={onBingo} className="btn border-2 border-white/30 bg-white/10 px-6 py-3.5 text-base text-white backdrop-blur hover:bg-white/20">
+              <Rocket className="h-4 w-4 text-limon-300" /> Bingo galáctico
             </button>
           </div>
-          <div className="mt-8 flex items-center gap-4">
+          <div className="mt-8 flex items-center justify-center gap-4 lg:justify-start">
             <div className="flex -space-x-2">
               {['bg-chicle-300', 'bg-lavanda-300', 'bg-menta-300', 'bg-limon-300'].map((c, i) => (
-                <span key={c} className={`grid h-9 w-9 place-items-center rounded-full border-2 border-white ${c} text-sm`}>{['🌸', '⭐', '🍓', '🎀'][i]}</span>
+                <span key={c} className={`grid h-9 w-9 place-items-center rounded-full border-2 border-noche ${c} text-sm`}>{['🌸', '⭐', '🪐', '🎀'][i]}</span>
               ))}
             </div>
-            <div className="text-sm leading-tight">
-              <div className="flex text-limon-400">{Array.from({ length: 5 }, (_, i) => <Star key={i} className="h-4 w-4 fill-current" />)}</div>
-              <span className="font-semibold text-tinta-500">Clientas felices en todo el país</span>
+            <div className="text-left text-sm leading-tight">
+              <div className="flex text-limon-300">{Array.from({ length: 5 }, (_, i) => <Star key={i} className="h-4 w-4 fill-current" />)}</div>
+              <span className="font-semibold text-white/75">Clientas felices en todo el país</span>
             </div>
           </div>
         </div>
 
-        {/* Collage tipo polaroid */}
-        <div className="relative mx-auto h-[340px] w-full max-w-md sm:h-[420px] lg:max-w-none">
-          <div className="absolute right-4 top-2 h-56 w-56 rounded-full bg-chicle-200/70 blur-3xl sm:h-72 sm:w-72" aria-hidden="true" />
-          <div className="absolute bottom-0 left-4 h-48 w-48 rounded-full bg-lavanda-200/70 blur-3xl" aria-hidden="true" />
-          {[0, 1, 2].map((i) => {
-            const foto = fotos[i];
-            const pos = [
-              'left-[4%] top-[8%] w-[52%] -rotate-6 z-10',
-              'right-[2%] top-0 w-[48%] rotate-6 z-20',
-              'left-[26%] bottom-0 w-[52%] -rotate-2 z-30',
-            ][i];
-            const washi = ['washi-chicle', 'washi-menta', 'washi-lavanda'][i];
-            return (
-              <div key={i} className={`absolute ${pos} animate-fade-up`} style={{ animationDelay: `${150 + i * 120}ms` }}>
-                <div className={`relative rounded-2xl border-2 border-tinta bg-white p-2.5 pb-9 shadow-sticker transition-transform duration-300 hover:rotate-0 hover:scale-105`}>
-                  <span className={`washi ${washi} -top-3 left-1/2 -translate-x-1/2 rotate-[-4deg]`} />
-                  <div className="aspect-square overflow-hidden rounded-xl bg-papel-200">
-                    <img src={optimizarImg(foto?.image || IMAGEN_POR_DEFECTO, 360)} alt={foto?.nombre || 'Cosmos Cute'} className="h-full w-full object-cover" decoding="async" fetchpriority={i === 2 ? 'high' : 'auto'} />
-                  </div>
-                  <span className="absolute inset-x-0 bottom-2 text-center font-display text-sm font-semibold text-tinta-500">
-                    {foto ? `${emojiCategoria(foto.nombre)} ${foto.nombre.toLowerCase()}` : 'cosmos cute ✨'}
-                  </span>
-                </div>
+        {/* Sistema solar: el logo en el centro y las categorías en órbita */}
+        <div className="order-1 mx-auto w-full max-w-[230px] sm:max-w-[380px] lg:order-2 lg:max-w-[460px]">
+          <div className="relative aspect-square">
+            {/* Órbita exterior con las categorías */}
+            <div className="absolute inset-[6%] rounded-full border-2 border-dashed border-lavanda-300/40" aria-hidden="true" />
+            <div className="absolute inset-[6%] animate-[orbita_40s_linear_infinite]">
+              {[0, 1, 2].map((i) => {
+                const foto = fotos[i];
+                return (
+                  <Link key={i} to={foto ? `/categoria/${encodeURIComponent(foto.nombre)}` : '/categorias'} className={`absolute ${posiciones[i]}`} aria-label={foto?.nombre || 'Categorías'}>
+                    <span className="block animate-[orbita_40s_linear_infinite_reverse]">
+                      <span className="block h-16 w-16 overflow-hidden rounded-full border-[3px] border-white bg-lavanda-200 shadow-aura transition hover:scale-110 sm:h-20 sm:w-20">
+                        <img src={optimizarImg(foto?.image || IMAGEN_POR_DEFECTO, 200)} alt={foto?.nombre || ''} className="h-full w-full object-cover" decoding="async" />
+                      </span>
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+            {/* Órbita interior con un planetita y una estrella */}
+            <div className="absolute inset-[22%] rounded-full border border-lavanda-200/30" aria-hidden="true" />
+            <div className="absolute inset-[22%] animate-orbita-rapida [animation-direction:reverse]" aria-hidden="true">
+              <Planeta className="absolute -top-5 left-1/2 h-11 w-11 -translate-x-1/2 sm:h-14 sm:w-14" color="#FFB386" anillo="#FFE066" />
+              <Destello className="absolute -bottom-2 left-[20%] h-5 w-5" color="#FFE066" />
+            </div>
+            {/* Logo protagonista */}
+            <div className="absolute inset-[30%] grid place-items-center">
+              <div className="relative grid h-full w-full place-items-center rounded-full border-4 border-white bg-white shadow-aura animate-float">
+                <img src={optimizarImg(LOGO_URL, 400)} alt="Cosmos Cute" className="h-[88%] w-[88%] rounded-full object-contain" fetchpriority="high" decoding="async" />
               </div>
-            );
-          })}
-          <span className="absolute -left-1 bottom-16 z-40 grid h-16 w-16 rotate-12 place-items-center rounded-full border-2 border-tinta bg-limon-300 text-center font-display text-[11px] font-bold leading-tight text-tinta shadow-sticker-sm animate-float sm:h-20 sm:w-20 sm:text-xs">
-            ¡Envíos<br />rápidos!
-          </span>
-          <span className="absolute -right-1 bottom-24 z-40 text-4xl animate-float" style={{ animationDelay: '1s' }} aria-hidden="true">🌷</span>
+            </div>
+            <Luna className="absolute right-[4%] top-[6%] h-10 w-10 animate-flotar sm:h-12 sm:w-12" />
+          </div>
         </div>
       </div>
+
+      {/* Borde inferior ondulado hacia el papel */}
+      <svg className="absolute -bottom-px left-0 h-10 w-full text-papel sm:h-14" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 40 C 240 90 480 0 720 36 C 960 72 1200 10 1440 44 L1440 80 L0 80 Z" fill="currentColor" />
+      </svg>
     </section>
   );
 }
@@ -179,7 +193,7 @@ function Categorias({ categorias, cargando }) {
               );
             })}
         {!cargando && (
-          <Link to="/categorias" className="grid w-32 shrink-0 snap-start place-items-center rounded-3xl border-2 border-dashed border-tinta-300 bg-white p-3 text-center transition hover:-translate-y-1 hover:border-chicle-400 sm:w-auto">
+          <Link to="/categorias" className="grid w-32 shrink-0 snap-start place-items-center rounded-3xl border-2 border-dashed border-tinta-300 bg-white p-3 text-center transition hover:-translate-y-1 hover:border-lavanda-400 sm:w-auto">
             <div>
               <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-papel-200 text-2xl">🗂️</span>
               <p className="mt-2 font-display text-sm font-semibold text-tinta">Ver todas</p>
@@ -256,7 +270,7 @@ function Destacados({ productos, cargando }) {
 function BannerBingo({ onBingo }) {
   return (
     <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
-      <div className="relative overflow-hidden rounded-5xl border-2 border-tinta bg-tinta p-6 text-white shadow-sticker-chicle sm:p-10 lg:p-12">
+      <div className="bg-galaxia relative overflow-hidden rounded-5xl border-2 border-tinta p-6 text-white shadow-sticker-lavanda sm:p-10 lg:p-12">
         <div className="bg-puntos absolute inset-0 opacity-30 [filter:invert(1)]" aria-hidden="true" />
         <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-lavanda-500/40 blur-3xl" aria-hidden="true" />
         <div className="absolute -bottom-20 left-10 h-64 w-64 rounded-full bg-chicle-500/30 blur-3xl" aria-hidden="true" />
@@ -266,10 +280,10 @@ function BannerBingo({ onBingo }) {
         <div className="relative grid items-center gap-8 lg:grid-cols-[1.3fr_1fr]">
           <div>
             <span className="chip bg-white/10 text-limon-200 ring-1 ring-white/20"><Radio className="h-3 w-3" /> En vivo</span>
-            <h2 className="mt-3 text-3xl font-bold leading-tight sm:text-5xl">Bingo <span className="text-chicle-300">galáctico</span> 🪐</h2>
+            <h2 className="mt-3 text-3xl font-bold leading-tight sm:text-5xl">Bingo <span className="text-lavanda-300">galáctico</span> 🪐</h2>
             <p className="mt-3 max-w-lg text-white/75">Compra tu partida, juega en vivo con nosotras y gana premios al instante. ¡Cada cartón trae una sorpresa!</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button onClick={onBingo} className="btn bg-chicle-400 px-6 py-3.5 text-base text-white shadow-brillo hover:bg-chicle-500">
+              <button onClick={onBingo} className="btn bg-lavanda-400 px-6 py-3.5 text-base text-white shadow-brillo hover:bg-lavanda-500">
                 <Rocket className="h-4 w-4" /> Comprar partida
               </button>
               <a href={enlaceWhatsApp('¡Hola! Quiero saber cuándo es el próximo Bingo Galáctico 🪐')} target="_blank" rel="noopener noreferrer" className="btn bg-white/10 px-5 py-3.5 text-white ring-1 ring-white/25 hover:bg-white/20">

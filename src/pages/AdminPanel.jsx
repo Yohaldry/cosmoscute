@@ -4,9 +4,10 @@ import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
 import { notificar } from "../components/ui/Notificaciones";
 import Logo from "../components/ui/Logo";
+import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle,
+  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle, Gift,
 } from "lucide-react";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
@@ -15,7 +16,8 @@ const InventarioGeneral = lazy(() => import("../pages/InventarioGeneral"));
 const Visitas = lazy(() => import("./estadisticas_web/View"));
 const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromociones'));
 const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
-const CargoyDescargo = lazy(() => import('./cargoydescargo/CargoyDescargo'));
+const Movimientos = lazy(() => import('./movimientos/Movimientos'));
+const PedidosInternos = lazy(() => import('./pedidosinternos/PedidosInternos'));
 const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
 
 const CargandoPestana = () => (
@@ -31,8 +33,9 @@ const CargandoPestana = () => (
 const PESTANAS = [
   { id: "bingo-productos", titulo: "Bingo productos", corto: "Bingo", icono: Package, tono: "bg-chicle-100 text-chicle-700" },
   { id: "inventario-general", titulo: "Inventario general", corto: "Inventario", icono: ClipboardList, tono: "bg-lavanda-100 text-lavanda-600" },
-  { id: "cargo-y-descargo", titulo: "Cargo y descargo", corto: "Movimientos", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
+  { id: "movimientos", titulo: "Historial de movimientos", corto: "Historial", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
+  { id: "pedidos-internos", titulo: "Pedidos internos y combos", corto: "Internos", icono: Gift, tono: "bg-lavanda-200 text-lavanda-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
 ];
@@ -66,7 +69,8 @@ export default function AdminPanel() {
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(() => {
     try {
-      return localStorage.getItem(TAB_STORAGE_KEY) || "bingo-productos";
+      const guardada = localStorage.getItem(TAB_STORAGE_KEY);
+      return PESTANAS.some((p) => p.id === guardada) ? guardada : "bingo-productos";
     } catch {
       return "bingo-productos";
     }
@@ -377,16 +381,15 @@ export default function AdminPanel() {
   /* ───────────── Pantalla de acceso ───────────── */
   if (!isAuthenticated) {
     return (
-      <div className="bg-cuadricula relative flex min-h-dvh items-center justify-center overflow-hidden bg-papel px-4">
-        <span className="pointer-events-none absolute -left-16 top-10 h-64 w-64 rounded-full bg-chicle-200/60 blur-3xl" aria-hidden="true" />
-        <span className="pointer-events-none absolute -right-10 bottom-10 h-72 w-72 rounded-full bg-lavanda-200/60 blur-3xl" aria-hidden="true" />
-        <span className="pointer-events-none absolute left-[12%] top-[18%] hidden text-5xl animate-float sm:block" aria-hidden="true">✏️</span>
-        <span className="pointer-events-none absolute bottom-[16%] right-[12%] hidden text-5xl animate-float sm:block" style={{ animationDelay: "1s" }} aria-hidden="true">📒</span>
+      <div className="bg-galaxia relative flex min-h-dvh items-center justify-center overflow-hidden px-4">
+        <CieloEstrellado />
+        <Planeta className="pointer-events-none absolute left-[6%] top-[10%] hidden h-28 w-28 animate-flotar sm:block" />
+        <Luna className="pointer-events-none absolute bottom-[12%] right-[10%] hidden h-16 w-16 animate-float sm:block" />
 
         <div className="relative w-full max-w-sm animate-zoom-in">
-          <span className="washi washi-chicle -top-3 left-10 -rotate-6" />
-          <span className="washi washi-menta -top-3 right-10 rotate-6" />
-          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-sticker sm:p-8">
+          <span className="washi washi-lavanda -top-3 left-10 -rotate-6" />
+          <span className="washi washi-chicle -top-3 right-10 rotate-6" />
+          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-aura sm:p-8">
             <div className="flex justify-center"><Logo tamano="lg" subtitulo="panel de administración" /></div>
 
             <div className="mt-7 text-center">
@@ -409,7 +412,7 @@ export default function AdminPanel() {
                 />
                 <div className="mt-3 flex justify-center gap-1.5" aria-hidden="true">
                   {[...Array(6)].map((_, i) => (
-                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-chicle-400" : "w-2 bg-tinta-100"}`} />
+                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-lavanda-400" : "w-2 bg-tinta-100"}`} />
                   ))}
                 </div>
               </div>
@@ -417,7 +420,7 @@ export default function AdminPanel() {
               <button type="submit" className="btn-primario w-full py-3.5 text-base"><Lock className="h-4 w-4" /> Entrar al panel</button>
             </form>
           </div>
-          <p className="mt-5 text-center text-xs font-semibold text-tinta-300">Carolina Torres · Cosmos Cute 🌸</p>
+          <p className="mt-5 text-center text-xs font-semibold text-lavanda-200">Carolina Torres · Cosmos Cute 🪐</p>
         </div>
       </div>
     );
@@ -426,12 +429,13 @@ export default function AdminPanel() {
   /* ───────────── Carga inicial ───────────── */
   if (isLoading) {
     return (
-      <div className="bg-cuadricula flex min-h-dvh flex-col items-center justify-center gap-5 bg-papel px-4">
+      <div className="bg-galaxia relative flex min-h-dvh flex-col items-center justify-center gap-5 overflow-hidden px-4">
+        <CieloEstrellado />
         <div className="animate-float"><Logo tamano="lg" conTexto={false} /></div>
-        <div className="w-56 text-center">
-          <p className="font-display text-lg font-semibold text-tinta">Preparando tu panel…</p>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-tinta-50">
-            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-chicle-300 via-lavanda-300 to-menta-300 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
+        <div className="relative w-56 text-center">
+          <p className="font-display text-lg font-semibold text-white">Preparando tu panel…</p>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
           </div>
         </div>
       </div>
@@ -442,7 +446,7 @@ export default function AdminPanel() {
   return (
     <div className="flex h-dvh overflow-hidden bg-papel text-tinta">
       {/* Barra lateral (escritorio) */}
-      <aside className={`hidden shrink-0 flex-col border-r-2 border-tinta/5 bg-white transition-[width] duration-300 md:flex ${isSidebarCollapsed ? "w-[84px]" : "w-64"}`}>
+      <aside className={`bg-estrellas-lila hidden shrink-0 flex-col border-r-2 border-lavanda-100 bg-gradient-to-b from-lavanda-100 via-lavanda-50 to-papel transition-[width] duration-300 md:flex ${isSidebarCollapsed ? "w-[84px]" : "w-64"}`}>
         <div className={`flex h-20 items-center border-b border-tinta-50 ${isSidebarCollapsed ? "justify-center px-2" : "px-5"}`}>
           <Logo tamano="sm" conTexto={!isSidebarCollapsed} subtitulo="admin" />
         </div>
@@ -495,7 +499,7 @@ export default function AdminPanel() {
           </div>
           {activeTab === "inventario-general" && (
             <button onClick={abrirCategorias} className="btn-secundario px-3 py-2 text-sm sm:px-4">
-              <Tags className="h-4 w-4 text-chicle-500" /><span className="hidden sm:inline">Categorías</span>
+              <Tags className="h-4 w-4 text-lavanda-500" /><span className="hidden sm:inline">Categorías</span>
             </button>
           )}
           {/* Acciones de sesión en móvil */}
@@ -551,8 +555,9 @@ export default function AdminPanel() {
                   triggerErrorAlert={triggerErrorAlert}
                 />
               )}
-              {activeTab === "cargo-y-descargo" && (
-                <CargoyDescargo triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
+              {activeTab === "movimientos" && <Movimientos />}
+              {activeTab === "pedidos-internos" && (
+                <PedidosInternos inventario={inventario} categorias={categorias} />
               )}
               {activeTab === "banners-promociones" && (
                 <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
@@ -572,13 +577,13 @@ export default function AdminPanel() {
 
       {/* Navegación inferior (móvil) */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-tinta/10 bg-white/95 backdrop-blur md:hidden" aria-label="Secciones del panel">
-        <div className="grid grid-cols-6 px-1 pt-1.5">
+        <div className="grid grid-cols-7 px-0.5 pt-1.5">
           {PESTANAS.map((p) => {
             const activa = p.id === activeTab;
             const Icono = p.icono;
             return (
               <button key={p.id} onClick={() => setActiveTab(p.id)} className="flex flex-col items-center gap-0.5 pb-1.5" aria-current={activa ? "page" : undefined}>
-                <span className={`grid h-9 w-11 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
+                <span className={`grid h-9 w-10 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
                   <Icono className="h-[18px] w-[18px]" />
                 </span>
                 <span className={`text-[10px] font-bold leading-none ${activa ? "text-tinta" : "text-tinta-300"}`}>{p.corto}</span>
