@@ -1,0 +1,810 @@
+import { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../firebase';
+import {
+  Wallet, TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowLeftRight, PieChart, Plus, Search, Pencil, Trash2,
+  CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X,
+} from 'lucide-react';
+import HojaModal from '../../components/ui/HojaModal';
+import MenuPuntos from '../../components/ui/MenuPuntos';
+import BuscadorInventario from '../../components/ui/BuscadorInventario';
+import { notificar, confirmar } from '../../components/ui/Notificaciones';
+import {
+  calcularArqueo, flujoMensual, ventasPorProducto, pesos, num, fechaMs, totalCompra, normalizarCuenta,
+  SIN_CUENTA, ESTADOS_COMPRA, subtotalPedido,
+} from '../../lib/finanzas';
+import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
+
+/* ─────────────────────────── utilidades de vista ─────────────────────────── */
+
+const ICONO_CUENTA = { NEQUI: Smartphone, EFECTIVO: Banknote, 'LLAVE NU': KeyRound };
+const TONO_CUENTA = {
+  NEQUI: 'from-chicle-400 to-lavanda-500',
+  EFECTIVO: 'from-menta-400 to-menta-600',
+  'LLAVE NU': 'from-lavanda-500 to-noche-500',
+};
+const iconoCuenta = (c) => ICONO_CUENTA[c] || (c === SIN_CUENTA ? AlertTriangle : Landmark);
+const tonoCuenta = (c) => TONO_CUENTA[c] || (c === SIN_CUENTA ? 'from-durazno-300 to-durazno-500' : 'from-cielo-300 to-lavanda-500');
+
+const fechaCorta = (ms) => (ms ? new Date(ms).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Sin fecha');
+
+const PERIODOS = [
+  { id: 'mes', texto: 'Este mes' },
+  { id: 'anterior', texto: 'Mes anterior' },
+  { id: 'anio', texto: 'Este año' },
+  { id: 'todo', texto: 'Todo' },
+];
+function rangoPeriodo(id) {
+  const h = new Date();
+  if (id === 'mes') return [new Date(h.getFullYear(), h.getMonth(), 1).getTime(), Infinity];
+  if (id === 'anterior') return [new Date(h.getFullYear(), h.getMonth() - 1, 1).getTime(), new Date(h.getFullYear(), h.getMonth(), 1).getTime() - 1];
+  if (id === 'anio') return [new Date(h.getFullYear(), 0, 1).getTime(), Infinity];
+  return [0, Infinity];
+}
+
+function Tarjeta({ titulo, valor, detalle, icono: Icono, tono = 'bg-lavanda-100 text-lavanda-600', valorClase = 'text-tinta' }) {
+  return (
+    <div className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
+      <div className="flex items-center gap-2">
+        <span className={`grid h-8 w-8 place-items-center rounded-xl ${tono}`}><Icono className="h-4 w-4" /></span>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-tinta-300">{titulo}</p>
+      </div>
+      <p className={`mt-2 font-display text-2xl font-bold ${valorClase}`}>{valor}</p>
+      {detalle && <p className="text-xs text-tinta-300">{detalle}</p>}
+    </div>
+  );
+}
+
+function Vacio({ emoji, titulo, texto }) {
+  return (
+    <div className="rounded-4xl border-2 border-dashed border-lavanda-200 py-12 text-center">
+      <p className="text-4xl">{emoji}</p>
+      <p className="mt-2 font-display font-semibold text-tinta">{titulo}</p>
+      <p className="text-sm text-tinta-300">{texto}</p>
+    </div>
+  );
+}
+
+function SelectorCuenta({ cuentas, valor, onCambiar, opcional = false }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {cuentas.map((c) => {
+        const Icono = iconoCuenta(c);
+        return (
+          <button key={c} type="button" onClick={() => onCambiar(c)}
+            className={`flex items-center gap-1.5 rounded-2xl border-2 px-3 py-2 text-sm font-bold transition ${valor === c ? 'border-tinta bg-lavanda-50 text-tinta shadow-sticker-sm' : 'border-tinta-100 text-tinta-500 hover:border-lavanda-300'}`}>
+            <Icono className="h-4 w-4 text-lavanda-500" /> {c}
+          </button>
+        );
+      })}
+      {opcional && (
+        <button type="button" onClick={() => onCambiar('')}
+          className={`rounded-2xl border-2 px-3 py-2 text-sm font-bold transition ${!valor ? 'border-tinta bg-durazno-50 text-tinta' : 'border-tinta-100 text-tinta-300 hover:border-durazno-300'}`}>
+          Sin cuenta
+        </button>
+      )}
+    </div>
+  );
+}
+
+const Campo = ({ etiqueta, children, className = '' }) => (
+  <label className={`block ${className}`}><span className="etiqueta">{etiqueta}</span>{children}</label>
+);
+
+/* ─────────────────────────── Formularios ─────────────────────────── */
+
+function FormularioPagos({ venta, cuentas, onClose }) {
+  const [pagos, setPagos] = useState(() => venta.pagos.filter((p) => p.medio !== SIN_CUENTA).map((p) => ({ ...p })).concat(
+    venta.pagos.every((p) => p.medio === SIN_CUENTA) ? [{ medio: cuentas[0], valor: venta.subtotal }] : [],
+  ));
+  const [guardando, setGuardando] = useState(false);
+  const asignado = pagos.reduce((a, p) => a + num(p.valor), 0);
+  const falta = venta.subtotal - asignado;
+
+  const guardar = async () => {
+    if (Math.abs(falta) > 0.5) return notificar.aviso(falta > 0 ? `Faltan ${pesos(falta)} por asignar.` : `Te pasaste ${pesos(-falta)} del valor de la venta.`);
+    if (pagos.some((p) => !p.medio)) return notificar.aviso('Elige la cuenta de cada pago.');
+    setGuardando(true);
+    try {
+      const limpios = pagos.filter((p) => num(p.valor) > 0).map((p) => ({ medio: normalizarCuenta(p.medio), valor: Math.round(num(p.valor)) }));
+      await updateDoc(doc(db, 'pedidos', venta.id), { pagos: limpios, medioPago: limpios[0]?.medio || '' });
+      notificar.exito('Medio de pago guardado 💜');
+      onClose();
+    } catch (e) {
+      console.error(e);
+      notificar.error('No se pudo guardar el medio de pago.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <HojaModal titulo="¿Cómo pagó el cliente?" subtitulo={`${venta.cliente} · ${pesos(venta.subtotal)} en productos`} icono={Wallet} onClose={onClose}
+      pie={<button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar'}</button>}>
+      <div className="space-y-4 p-5">
+        {pagos.map((p, i) => (
+          <div key={i} className="space-y-2 rounded-3xl border-2 border-tinta-50 p-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold uppercase tracking-wider text-tinta-300">Pago {i + 1}</p>
+              {pagos.length > 1 && <button type="button" onClick={() => setPagos((l) => l.filter((_, j) => j !== i))} className="text-xs font-bold text-rose-500">Quitar</button>}
+            </div>
+            <SelectorCuenta cuentas={cuentas} valor={p.medio} onCambiar={(m) => setPagos((l) => l.map((x, j) => (j === i ? { ...x, medio: m } : x)))} />
+            <input type="number" min="0" value={p.valor} onChange={(e) => setPagos((l) => l.map((x, j) => (j === i ? { ...x, valor: e.target.value } : x)))} className="campo" aria-label="Valor" />
+          </div>
+        ))}
+        <button type="button" onClick={() => setPagos((l) => [...l, { medio: cuentas.find((c) => !l.some((x) => x.medio === c)) || cuentas[0], valor: Math.max(0, falta) }])} className="btn-suave w-full text-sm">
+          <Plus className="h-4 w-4" /> Dividir el pago en otra cuenta
+        </button>
+        <div className={`rounded-2xl p-3 text-sm font-bold ${Math.abs(falta) <= 0.5 ? 'bg-menta-50 text-menta-600' : 'bg-durazno-50 text-durazno-500'}`}>
+          {Math.abs(falta) <= 0.5 ? '✓ El valor está completo' : falta > 0 ? `Faltan ${pesos(falta)} por asignar` : `Sobran ${pesos(-falta)}`}
+        </div>
+        {venta.domicilio > 0 && <p className="text-xs text-tinta-300">🛵 El domicilio ({pesos(venta.domicilio)}) no se registra: es dinero del domiciliario.</p>}
+      </div>
+    </HojaModal>
+  );
+}
+
+function FormularioCompra({ compra, inventario, cuentas, onClose }) {
+  const [f, setF] = useState(() => ({
+    fecha: compra?.fecha || hoyISO(),
+    proveedor: compra?.proveedor || '',
+    productoId: compra?.productoId || '',
+    producto: compra?.producto || '',
+    codigo: compra?.codigo || '',
+    cantidad: compra?.cantidad ?? 1,
+    costoUnitario: compra?.costoUnitario ?? '',
+    medioPago: compra?.medioPago ?? cuentas[cuentas.length - 1] ?? '',
+    estado: compra?.estado || 'RECIBIDO',
+    nota: compra?.nota || '',
+  }));
+  const [actualizarCosto, setActualizarCosto] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const bloqueado = Boolean(compra?.stockCargado);
+  const total = num(f.cantidad) * num(f.costoUnitario);
+  const producto = inventario.find((p) => p.id === f.productoId);
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!f.producto.trim()) return notificar.aviso('Elige el producto del inventario o escribe qué se compró.');
+    if (!(num(f.cantidad) > 0) && !compra?.ajuste) return notificar.aviso('La cantidad debe ser mayor a 0.');
+    setGuardando(true);
+    const datos = {
+      fecha: f.fecha || null,
+      proveedor: f.proveedor.trim().toUpperCase(),
+      productoId: f.productoId || null,
+      producto: f.producto.trim(),
+      codigo: f.codigo || '',
+      cantidad: num(f.cantidad),
+      costoUnitario: num(f.costoUnitario),
+      total: Math.round(total),
+      medioPago: normalizarCuenta(f.medioPago),
+      estado: f.estado,
+      nota: f.nota.trim(),
+      actualizado: serverTimestamp(),
+    };
+    try {
+      let id = compra?.id;
+      if (id) await updateDoc(doc(db, COL_COMPRAS, id), datos);
+      else id = (await addDoc(collection(db, COL_COMPRAS), { ...datos, stockCargado: false, creado: serverTimestamp() })).id;
+      if (datos.estado === 'RECIBIDO' && datos.productoId && !bloqueado) {
+        await cargarCompraAlInventario({ ...datos, id, stockCargado: false }, { actualizarCosto });
+        notificar.exito(`Compra guardada y +${datos.cantidad} al inventario 📦`);
+      } else {
+        notificar.exito('Compra guardada ✨');
+      }
+      onClose();
+    } catch (err) {
+      console.error(err);
+      notificar.error('No se pudo guardar la compra.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <HojaModal titulo={compra?.id ? 'Editar compra' : 'Nueva compra'} subtitulo="Mercancía comprada a proveedores" icono={ShoppingCart} onClose={onClose} ancho="sm:max-w-xl"
+      pie={<button form="form-compra" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : `Guardar compra · ${pesos(total)}`}</button>}>
+      <form id="form-compra" onSubmit={guardar} className="space-y-4 p-5">
+        <Campo etiqueta="Producto *">
+          {bloqueado ? (
+            <p className="rounded-2xl bg-tinta-50 px-4 py-3 text-sm font-bold text-tinta">{f.producto} <span className="font-mono text-xs text-lavanda-500">{f.codigo}</span><span className="block text-[11px] font-normal text-tinta-300">Ya entró al inventario: el producto y la cantidad no se pueden cambiar.</span></p>
+          ) : f.productoId ? (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-lavanda-200 bg-lavanda-50 px-4 py-2.5">
+              <span className="min-w-0"><span className="block truncate text-sm font-bold text-tinta">{f.producto}</span><span className="font-mono text-[11px] text-lavanda-500">{f.codigo} · Stock {num(producto?.udisponibles)}</span></span>
+              <button type="button" onClick={() => setF({ ...f, productoId: '', producto: '', codigo: '' })} className="grid h-8 w-8 place-items-center rounded-xl hover:bg-white" aria-label="Cambiar producto"><X className="h-4 w-4" /></button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <BuscadorInventario inventario={inventario} onElegir={(p) => setF({ ...f, productoId: p.id, producto: p.nombre, codigo: p.codigo || '', costoUnitario: f.costoUnitario || p.costo || '' })} />
+              <input value={f.producto} onChange={set('producto')} placeholder="…o escribe qué se compró (no entra al inventario)" className="campo text-sm" />
+            </div>
+          )}
+        </Campo>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo etiqueta="Fecha"><input type="date" value={f.fecha || ''} onChange={set('fecha')} className="campo" /></Campo>
+          <Campo etiqueta="Proveedor"><input value={f.proveedor} onChange={set('proveedor')} placeholder="Ej. TEMU, MORITA" className="campo uppercase placeholder:normal-case" /></Campo>
+          <Campo etiqueta="Cantidad"><input type="number" min="0" value={f.cantidad} onChange={set('cantidad')} disabled={bloqueado} className="campo disabled:opacity-60" /></Campo>
+          <Campo etiqueta="Costo unitario"><input type="number" value={f.costoUnitario} onChange={set('costoUnitario')} placeholder="Ej. 2233" className="campo" /></Campo>
+        </div>
+        <Campo etiqueta="¿Con qué cuenta se pagó?"><SelectorCuenta cuentas={cuentas} valor={f.medioPago} onCambiar={set('medioPago')} opcional /></Campo>
+        <Campo etiqueta="Estado">
+          <div className="grid grid-cols-3 gap-2">
+            {ESTADOS_COMPRA.map((e) => (
+              <button key={e} type="button" disabled={bloqueado && e !== 'RECIBIDO'} onClick={() => setF({ ...f, estado: e })}
+                className={`rounded-2xl border-2 py-2.5 text-xs font-bold transition disabled:opacity-40 ${f.estado === e ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500'}`}>{e}</button>
+            ))}
+          </div>
+        </Campo>
+        {f.estado === 'RECIBIDO' && f.productoId && !bloqueado && (
+          <label className="flex items-start gap-3 rounded-2xl bg-menta-50 p-3 text-sm text-tinta-700">
+            <input type="checkbox" checked={actualizarCosto} onChange={(e) => setActualizarCosto(e.target.checked)} className="mt-0.5 h-4 w-4 accent-lavanda-500" />
+            <span><strong>Se sumarán {num(f.cantidad)} unidades al inventario.</strong><br /><span className="text-xs">Actualizar también el costo del producto a {pesos(f.costoUnitario)}</span></span>
+          </label>
+        )}
+        {f.estado === 'PENDIENTE' && <p className="rounded-2xl bg-durazno-50 p-3 text-xs text-tinta-700">El dinero ya salió de la cuenta. Cuando llegue la mercancía, márcala como <strong>recibida</strong> y el stock se sumará solo.</p>}
+        <Campo etiqueta="Nota (opcional)"><input value={f.nota} onChange={set('nota')} className="campo" /></Campo>
+      </form>
+    </HojaModal>
+  );
+}
+
+function FormularioGasto({ gasto, cuentas, categorias, onClose }) {
+  const [f, setF] = useState(() => ({
+    fecha: gasto?.fecha || hoyISO(),
+    concepto: gasto?.concepto || '',
+    categoria: gasto?.categoria || categorias[0] || '',
+    valor: gasto?.valor ?? '',
+    proveedor: gasto?.proveedor || '',
+    medioPago: gasto?.medioPago ?? cuentas[cuentas.length - 1] ?? '',
+  }));
+  const [guardando, setGuardando] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!f.concepto.trim()) return notificar.aviso('Escribe el concepto del gasto.');
+    if (!num(f.valor)) return notificar.aviso('Escribe el valor del gasto.');
+    setGuardando(true);
+    const datos = { ...f, concepto: f.concepto.trim().toUpperCase(), proveedor: f.proveedor.trim().toUpperCase(), valor: Math.round(num(f.valor)), medioPago: normalizarCuenta(f.medioPago), fecha: f.fecha || null, actualizado: serverTimestamp() };
+    try {
+      if (gasto?.id) await updateDoc(doc(db, COL_GASTOS, gasto.id), datos);
+      else await addDoc(collection(db, COL_GASTOS), { ...datos, creado: serverTimestamp() });
+      notificar.exito('Gasto guardado ✨');
+      onClose();
+    } catch (err) {
+      console.error(err);
+      notificar.error('No se pudo guardar el gasto.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <HojaModal titulo={gasto?.id ? 'Editar gasto' : 'Nuevo gasto'} subtitulo="Empaques, publicidad, envíos, impuestos…" icono={Receipt} onClose={onClose}
+      pie={<button form="form-gasto" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar gasto'}</button>}>
+      <form id="form-gasto" onSubmit={guardar} className="space-y-4 p-5">
+        <Campo etiqueta="Concepto *"><input value={f.concepto} onChange={set('concepto')} placeholder="Ej. Publicidad TikTok" className="campo uppercase placeholder:normal-case" /></Campo>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo etiqueta="Valor *"><input type="number" value={f.valor} onChange={set('valor')} placeholder="Ej. 15000" className="campo" /></Campo>
+          <Campo etiqueta="Fecha"><input type="date" value={f.fecha || ''} onChange={set('fecha')} className="campo" /></Campo>
+        </div>
+        <Campo etiqueta="¿De qué bolsa sale?">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {categorias.map((c) => (
+              <button key={c} type="button" onClick={() => setF({ ...f, categoria: c })}
+                className={`rounded-2xl border-2 px-2 py-2.5 text-[11px] font-bold transition ${f.categoria === c ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500 hover:border-lavanda-300'}`}>{c}</button>
+            ))}
+          </div>
+        </Campo>
+        <Campo etiqueta="Proveedor (opcional)"><input value={f.proveedor} onChange={set('proveedor')} className="campo uppercase" /></Campo>
+        <Campo etiqueta="¿Con qué cuenta se pagó?"><SelectorCuenta cuentas={cuentas} valor={f.medioPago} onCambiar={set('medioPago')} opcional /></Campo>
+      </form>
+    </HojaModal>
+  );
+}
+
+function FormularioAjuste({ cuentas, onClose }) {
+  const [f, setF] = useState({ tipo: 'traslado', cuenta: cuentas[0], cuentaDestino: cuentas[1] || cuentas[0], valor: '', concepto: '', fecha: hoyISO() });
+  const [guardando, setGuardando] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+  const TIPOS = [
+    { id: 'traslado', texto: 'Traslado', desc: 'Mover dinero entre cuentas' },
+    { id: 'ingreso', texto: 'Entrada', desc: 'Aporte, saldo inicial…' },
+    { id: 'egreso', texto: 'Retiro', desc: 'Sacar dinero de una cuenta' },
+  ];
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!(num(f.valor) > 0)) return notificar.aviso('Escribe el valor.');
+    if (f.tipo === 'traslado' && f.cuenta === f.cuentaDestino) return notificar.aviso('Elige dos cuentas diferentes.');
+    if (!f.concepto.trim()) return notificar.aviso('Escribe el motivo.');
+    setGuardando(true);
+    try {
+      await addDoc(collection(db, COL_AJUSTES), { ...f, valor: Math.round(num(f.valor)), concepto: f.concepto.trim(), cuentaDestino: f.tipo === 'traslado' ? f.cuentaDestino : null, creado: serverTimestamp() });
+      notificar.exito('Movimiento de caja registrado ✨');
+      onClose();
+    } catch (err) {
+      console.error(err);
+      notificar.error('No se pudo registrar el movimiento.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <HojaModal titulo="Movimiento de caja" subtitulo="Traslados entre cuentas, entradas y retiros" icono={ArrowLeftRight} onClose={onClose}
+      pie={<button form="form-ajuste" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Registrar'}</button>}>
+      <form id="form-ajuste" onSubmit={guardar} className="space-y-4 p-5">
+        <div className="grid grid-cols-3 gap-2">
+          {TIPOS.map((t) => (
+            <button key={t.id} type="button" onClick={() => setF({ ...f, tipo: t.id })}
+              className={`rounded-2xl border-2 p-2.5 text-left transition ${f.tipo === t.id ? 'border-tinta bg-lavanda-50' : 'border-tinta-100 hover:border-lavanda-300'}`}>
+              <span className="block text-sm font-bold text-tinta">{t.texto}</span><span className="block text-[10px] leading-tight text-tinta-300">{t.desc}</span>
+            </button>
+          ))}
+        </div>
+        <Campo etiqueta={f.tipo === 'traslado' ? 'Sale de' : f.tipo === 'ingreso' ? 'Entra a' : 'Sale de'}><SelectorCuenta cuentas={cuentas} valor={f.cuenta} onCambiar={set('cuenta')} /></Campo>
+        {f.tipo === 'traslado' && <Campo etiqueta="Llega a"><SelectorCuenta cuentas={cuentas} valor={f.cuentaDestino} onCambiar={set('cuentaDestino')} /></Campo>}
+        <div className="grid grid-cols-2 gap-3">
+          <Campo etiqueta="Valor *"><input type="number" value={f.valor} onChange={set('valor')} className="campo" /></Campo>
+          <Campo etiqueta="Fecha"><input type="date" value={f.fecha} onChange={set('fecha')} className="campo" /></Campo>
+        </div>
+        <Campo etiqueta="Motivo *"><input value={f.concepto} onChange={set('concepto')} placeholder="Ej. Consigné el efectivo en Nequi" className="campo" /></Campo>
+      </form>
+    </HojaModal>
+  );
+}
+
+function FormularioConfig({ config, onClose }) {
+  const [distribucion, setDistribucion] = useState(config.distribucion.map((d) => ({ ...d })));
+  const [cuentas, setCuentas] = useState([...config.cuentas]);
+  const [nuevaCuenta, setNuevaCuenta] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const total = distribucion.reduce((a, d) => a + num(d.porcentaje), 0);
+
+  const guardar = async () => {
+    if (Math.abs(total - 100) > 0.01) return notificar.aviso(`Los porcentajes deben sumar 100% (ahora suman ${total}%).`);
+    if (distribucion.some((d) => !String(d.nombre).trim())) return notificar.aviso('Cada bolsa necesita un nombre.');
+    if (!cuentas.length) return notificar.aviso('Debe existir al menos una cuenta.');
+    setGuardando(true);
+    try {
+      await guardarConfigCaja({
+        cuentas: cuentas.map(normalizarCuenta),
+        distribucion: distribucion.map((d) => ({ nombre: String(d.nombre).trim().toUpperCase(), porcentaje: num(d.porcentaje), ...(d.compras ? { compras: true } : {}) })),
+      });
+      notificar.exito('Configuración guardada 💜');
+      onClose();
+    } catch (e) {
+      console.error(e);
+      notificar.error('No se pudo guardar la configuración.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <HojaModal titulo="Configurar caja" subtitulo="Cuentas y reparto de los ingresos" icono={Settings2} onClose={onClose} ancho="sm:max-w-xl"
+      pie={<button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar configuración'}</button>}>
+      <div className="space-y-5 p-5">
+        <div>
+          <p className="etiqueta">Distribución de los ingresos</p>
+          <div className="space-y-2">
+            {distribucion.map((d, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input value={d.nombre} onChange={(e) => setDistribucion((l) => l.map((x, j) => (j === i ? { ...x, nombre: e.target.value } : x)))} className="campo flex-1 py-2 text-sm uppercase" />
+                <div className="relative w-24"><input type="number" value={d.porcentaje} onChange={(e) => setDistribucion((l) => l.map((x, j) => (j === i ? { ...x, porcentaje: e.target.value } : x)))} className="campo py-2 pr-7 text-sm" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-tinta-300">%</span></div>
+                {d.compras ? <span className="w-8 text-center text-[10px] font-bold text-lavanda-500" title="Las compras de mercancía salen de esta bolsa">🛒</span>
+                  : <button type="button" onClick={() => setDistribucion((l) => l.filter((_, j) => j !== i))} className="grid h-8 w-8 place-items-center rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar bolsa"><Trash2 className="h-4 w-4" /></button>}
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex items-center justify-between">
+            <button type="button" onClick={() => setDistribucion((l) => [...l, { nombre: '', porcentaje: 0 }])} className="text-sm font-bold text-lavanda-600"><Plus className="inline h-4 w-4" /> Agregar bolsa</button>
+            <span className={`rounded-full px-3 py-1 text-sm font-bold ${Math.abs(total - 100) < 0.01 ? 'bg-menta-50 text-menta-600' : 'bg-durazno-50 text-durazno-500'}`}>Total: {total}%</span>
+          </div>
+          <p className="mt-1 text-[11px] text-tinta-300">🛒 Las compras de mercancía siempre salen de la bolsa de reinversión.</p>
+        </div>
+        <div>
+          <p className="etiqueta">Cuentas de dinero</p>
+          <div className="flex flex-wrap gap-2">
+            {cuentas.map((c) => (
+              <span key={c} className="flex items-center gap-1.5 rounded-full bg-lavanda-50 py-1.5 pl-3 pr-1.5 text-sm font-bold text-lavanda-600">
+                {c}<button type="button" onClick={() => setCuentas((l) => l.filter((x) => x !== c))} className="grid h-6 w-6 place-items-center rounded-full hover:bg-white" aria-label={`Quitar ${c}`}><X className="h-3 w-3" /></button>
+              </span>
+            ))}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <input value={nuevaCuenta} onChange={(e) => setNuevaCuenta(e.target.value)} placeholder="Ej. BANCOLOMBIA" className="campo flex-1 py-2 text-sm uppercase placeholder:normal-case" />
+            <button type="button" onClick={() => { const c = normalizarCuenta(nuevaCuenta); if (c && !cuentas.includes(c)) setCuentas([...cuentas, c]); setNuevaCuenta(''); }} className="btn-suave text-sm">Agregar</button>
+          </div>
+        </div>
+      </div>
+    </HojaModal>
+  );
+}
+
+/* ─────────────────────────── Vista principal ─────────────────────────── */
+
+const PESTANAS = [
+  { id: 'resumen', texto: 'Arqueo', icono: PieChart },
+  { id: 'ventas', texto: 'Ventas', icono: TrendingUp },
+  { id: 'compras', texto: 'Compras', icono: ShoppingCart },
+  { id: 'gastos', texto: 'Gastos', icono: Receipt },
+  { id: 'movimientos', texto: 'Traslados', icono: ArrowLeftRight },
+];
+
+export default function Caja({ inventario = [] }) {
+  const [pestana, setPestana] = useState('resumen');
+  const [periodo, setPeriodo] = useState('mes');
+  const [pedidos, setPedidos] = useState([]);
+  const [cargandoPedidos, setCargandoPedidos] = useState(true);
+  const { lista: compras } = useColeccion(COL_COMPRAS);
+  const { lista: gastos } = useColeccion(COL_GASTOS);
+  const { lista: ajustes } = useColeccion(COL_AJUSTES);
+  const config = useConfigCaja();
+  const [modal, setModal] = useState(null); // { tipo, dato }
+  const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState('todos');
+
+  useEffect(() => onSnapshot(collection(db, 'pedidos'), (snap) => {
+    setPedidos(snap.docs.map((d) => ({ firebaseId: d.id, ...d.data() })));
+    setCargandoPedidos(false);
+  }, (e) => { console.error(e); setCargandoPedidos(false); }), []);
+
+  const cuentas = config.cuentas.map(normalizarCuenta);
+  const categoriasGasto = config.distribucion.map((d) => String(d.nombre).toUpperCase());
+
+  // Saldos reales: acumulado de toda la historia
+  const arqueo = useMemo(() => calcularArqueo({ pedidos, compras, gastos, ajustes, config }), [pedidos, compras, gastos, ajustes, config]);
+  // Resultado del periodo elegido
+  const [desde, hasta] = rangoPeriodo(periodo);
+  const delPeriodo = useMemo(() => calcularArqueo({ pedidos, compras, gastos, ajustes, config, desde, hasta }), [pedidos, compras, gastos, ajustes, config, desde, hasta]);
+  const costoVendido = useMemo(() => {
+    const enRango = pedidos.filter((p) => { const f = fechaMs(p.fechaPago) || fechaMs(p.fechaCreacion) || fechaMs(p.fecha); return f >= desde && f <= hasta; });
+    return ventasPorProducto(enRango, inventario).reduce((a, v) => a + v.costo, 0);
+  }, [pedidos, inventario, desde, hasta]);
+  const flujo = useMemo(() => flujoMensual({ pedidos, compras, gastos }, 6), [pedidos, compras, gastos]);
+  const maxFlujo = Math.max(1, ...flujo.flatMap((m) => [m.ingresos, m.egresos]));
+
+  const cambiarPestana = (id, f = 'todos') => { setPestana(id); setFiltro(f); setBusqueda(''); };
+  const cerrar = () => setModal(null);
+
+  const marcarRecibida = async (c) => {
+    const ok = await confirmar({ titulo: '¿Llegó la mercancía?', mensaje: c.productoId ? `Se sumarán ${c.cantidad} unidades de "${c.producto}" al inventario.` : 'La compra quedará como recibida (no está ligada a un producto del inventario).', textoConfirmar: 'Sí, recibida' });
+    if (!ok) return;
+    try {
+      await updateDoc(doc(db, COL_COMPRAS, c.id), { estado: 'RECIBIDO' });
+      if (c.productoId) await cargarCompraAlInventario({ ...c, estado: 'RECIBIDO' });
+      notificar.exito(c.productoId ? `+${c.cantidad} unidades al inventario 📦` : 'Compra recibida');
+    } catch (e) { console.error(e); notificar.error('No se pudo actualizar la compra.'); }
+  };
+  const cancelarCompra = async (c) => {
+    const ok = await confirmar({ titulo: '¿Cancelar la compra?', mensaje: `Dejará de contar como egreso (${pesos(totalCompra(c))}).${c.stockCargado ? ' Ojo: el stock que ya se sumó no se descuenta; hazlo con un descargo si hace falta.' : ''}`, textoConfirmar: 'Sí, cancelar', peligro: true });
+    if (ok) await updateDoc(doc(db, COL_COMPRAS, c.id), { estado: 'CANCELADO' }).catch(() => notificar.error('No se pudo cancelar.'));
+  };
+  const eliminar = async (coleccion, item, texto) => {
+    const ok = await confirmar({ titulo: '¿Eliminar registro?', mensaje: `${texto} se borrará y los saldos se recalcularán.`, textoConfirmar: 'Sí, eliminar', peligro: true });
+    if (!ok) return;
+    try { await deleteDoc(doc(db, coleccion, item.id)); notificar.exito('Registro eliminado'); } catch { notificar.error('No se pudo eliminar.'); }
+  };
+
+  const q = busqueda.toLowerCase().trim();
+  const ventasFiltradas = arqueo.ventas.filter((v) =>
+    (filtro === 'todos' || v.pagos.some((p) => p.medio === filtro)) &&
+    (!q || `${v.cliente} ${(v.pedido.productos || []).map((l) => l?.name || l).join(' ')}`.toLowerCase().includes(q)));
+  const comprasFiltradas = compras.filter((c) => (filtro === 'todos' || c.estado === filtro) && (!q || `${c.producto} ${c.proveedor} ${c.codigo}`.toLowerCase().includes(q)));
+  const gastosFiltrados = gastos.filter((g) => (filtro === 'todos' || String(g.categoria).toUpperCase() === filtro) && (!q || `${g.concepto} ${g.proveedor}`.toLowerCase().includes(q)));
+
+  const botonNuevo = {
+    compras: { texto: 'Nueva compra', accion: () => setModal({ tipo: 'compra' }) },
+    gastos: { texto: 'Nuevo gasto', accion: () => setModal({ tipo: 'gasto' }) },
+    movimientos: { texto: 'Nuevo movimiento', accion: () => setModal({ tipo: 'ajuste' }) },
+  }[pestana];
+
+  const ChipCuenta = ({ medio, valor }) => {
+    const Icono = iconoCuenta(medio);
+    return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${medio === SIN_CUENTA ? 'bg-durazno-50 text-durazno-500' : 'bg-lavanda-50 text-lavanda-600'}`}><Icono className="h-3 w-3" />{medio === SIN_CUENTA ? 'Sin asignar' : medio}{valor !== undefined && ` · ${pesos(valor)}`}</span>;
+  };
+
+  return (
+    <div className="scroll-suave flex flex-1 flex-col overflow-y-auto bg-white">
+      {/* Encabezado con el saldo real */}
+      <div className="relative shrink-0 overflow-hidden bg-galaxia px-4 pb-4 pt-5 text-white sm:px-6">
+        <span className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-lavanda-400/30 blur-3xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · caja</p>
+            <p className="mt-1 text-sm text-lavanda-100/80">Saldo neto real en cuentas</p>
+            <p className="font-display text-4xl font-bold sm:text-5xl">{pesos(arqueo.saldo)}</p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => setModal({ tipo: 'config' })} className="flex items-center gap-1.5 rounded-2xl bg-white/10 px-3 py-2 text-sm font-bold backdrop-blur hover:bg-white/20"><Settings2 className="h-4 w-4" /> Configurar</button>
+          </div>
+        </div>
+        <div className="relative mt-4 grid grid-cols-3 gap-2 text-xs sm:max-w-xl">
+          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Ingresos</p><p className="text-base font-bold">{pesos(arqueo.ingresos)}</p></div>
+          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Egresos</p><p className="text-base font-bold">{pesos(arqueo.egresosCuentas)}</p></div>
+          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Por cobrar</p><p className="text-base font-bold">{pesos(arqueo.totalPorCobrar)}</p></div>
+        </div>
+        <div className="no-scrollbar relative mt-4 -mx-1 flex gap-1 overflow-x-auto px-1">
+          {PESTANAS.map((p) => (
+            <button key={p.id} onClick={() => cambiarPestana(p.id)} className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition ${pestana === p.id ? 'bg-white text-lavanda-600 shadow' : 'text-white/80 hover:bg-white/10 hover:text-white'}`}>
+              <p.icono className="h-4 w-4" /> {p.texto}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-5 p-4 sm:p-6">
+        {/* ═══════════ ARQUEO ═══════════ */}
+        {pestana === 'resumen' && (
+          <>
+            {arqueo.ventasSinCuenta > 0 && (
+              <button onClick={() => cambiarPestana('ventas', SIN_CUENTA)} className="flex w-full items-center gap-3 rounded-3xl border-2 border-durazno-200 bg-durazno-50 p-3 text-left transition hover:border-durazno-300">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-durazno-500" />
+                <span className="flex-1 text-sm text-tinta-700"><strong>{arqueo.ventasSinCuenta} {arqueo.ventasSinCuenta === 1 ? 'venta no tiene' : 'ventas no tienen'} medio de pago.</strong> Asígnalo para que el saldo de cada cuenta sea exacto.</span>
+                <span className="text-sm font-bold text-durazno-500">Asignar →</span>
+              </button>
+            )}
+
+            {/* Cuentas */}
+            <section>
+              <h3 className="mb-2 flex items-center gap-2 font-display text-lg font-bold text-tinta"><Wallet className="h-5 w-5 text-lavanda-500" /> Cuentas</h3>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+                {arqueo.cuentas.map((c) => {
+                  const Icono = iconoCuenta(c.nombre);
+                  return (
+                    <div key={c.nombre} className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${tonoCuenta(c.nombre)} p-3.5 text-white shadow-brillo sm:p-4`}>
+                      <span className="pointer-events-none absolute -bottom-6 -right-6 h-24 w-24 rounded-full bg-white/15" />
+                      <div className="flex items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/20 sm:h-9 sm:w-9"><Icono className="h-5 w-5" /></span><p className="truncate text-sm font-bold sm:text-base">{c.nombre === SIN_CUENTA ? 'Sin asignar' : c.nombre}</p></div>
+                      <p className="mt-2 truncate font-display text-2xl font-bold sm:mt-3 sm:text-3xl">{pesos(c.saldo)}</p>
+                      <div className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-white/85">
+                        <span>↑ {pesos(c.ingresos)}</span><span>↓ {pesos(c.egresos)}</span>{c.ajustes !== 0 && <span>⇄ {c.ajustes > 0 ? '+' : ''}{pesos(c.ajustes)}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Distribución */}
+            <section className="rounded-4xl border-2 border-tinta-50 p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><PieChart className="h-5 w-5 text-lavanda-500" /> Distribución de los ingresos</h3>
+                  <p className="text-xs text-tinta-300">Cada venta se reparte en bolsas. Disponible = lo asignado − lo que ya se usó de esa bolsa.</p>
+                </div>
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${arqueo.totalPorcentaje === 100 ? 'bg-menta-50 text-menta-600' : 'bg-durazno-50 text-durazno-500'}`}>{arqueo.totalPorcentaje}%</span>
+              </div>
+              <div className="space-y-3">
+                {arqueo.distribucion.map((d) => {
+                  const uso = d.asignado > 0 ? Math.min(100, (d.usado / d.asignado) * 100) : 0;
+                  return (
+                    <div key={d.nombre}>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                        <p className="font-bold text-tinta">{d.nombre} <span className="text-xs font-semibold text-tinta-300">{d.porcentaje}%{d.compras ? ' · incluye compras' : ''}</span></p>
+                        <p className={`font-display text-lg font-bold ${d.disponible < 0 ? 'text-rose-500' : 'text-tinta'}`}>{pesos(d.disponible)}</p>
+                      </div>
+                      <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-lavanda-50"><div className={`h-full rounded-full ${d.disponible < 0 ? 'bg-rose-400' : 'bg-gradient-to-r from-lavanda-400 to-chicle-400'}`} style={{ width: `${uso}%` }} /></div>
+                      <p className="mt-0.5 text-[11px] text-tinta-300">Asignado {pesos(d.asignado)} · Usado {pesos(d.usado)}</p>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-lavanda-50 p-3 text-sm">
+                <span className="font-bold text-tinta">Total disponible en bolsas</span>
+                <span className="font-display text-lg font-bold text-lavanda-600">{pesos(arqueo.totalDisponible)}</span>
+                {Math.abs(arqueo.totalDisponible - arqueo.saldo) > 1 && (
+                  <p className="w-full text-[11px] text-tinta-500">Diferencia con el saldo en cuentas: {pesos(arqueo.totalDisponible - arqueo.saldo)} (registros sin cuenta asignada o traslados/retiros).</p>
+                )}
+              </div>
+            </section>
+
+            {/* Resultado del periodo */}
+            <section className="rounded-4xl border-2 border-tinta-50 p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><TrendingUp className="h-5 w-5 text-lavanda-500" /> Estado de resultados</h3>
+                <div className="flex gap-1 rounded-2xl bg-lavanda-50 p-1">
+                  {PERIODOS.map((p) => <button key={p.id} onClick={() => setPeriodo(p.id)} className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${periodo === p.id ? 'bg-white text-lavanda-600 shadow-sm' : 'text-tinta-500'}`}>{p.texto}</button>)}
+                </div>
+              </div>
+              <dl className="divide-y divide-tinta-50 text-sm">
+                {[
+                  ['Ventas (sin domicilios)', delPeriodo.totalVentas, 'text-tinta'],
+                  ['− Costo de lo vendido', -costoVendido, 'text-tinta-500'],
+                  ['= Utilidad bruta', delPeriodo.totalVentas - costoVendido, 'font-bold text-tinta'],
+                  ['− Gastos', -delPeriodo.totalGastos, 'text-tinta-500'],
+                  ['= Utilidad operativa', delPeriodo.totalVentas - costoVendido - delPeriodo.totalGastos, 'font-bold text-lavanda-600'],
+                ].map(([t, v, c]) => (
+                  <div key={t} className="flex justify-between py-2"><dt className={c}>{t}</dt><dd className={`font-mono ${c} ${v < 0 && t.startsWith('=') ? 'text-rose-500' : ''}`}>{pesos(v)}</dd></div>
+                ))}
+              </dl>
+              <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+                <p className="rounded-2xl bg-papel-100 p-2.5 text-tinta-500">🛒 Compras de mercancía: <strong className="text-tinta">{pesos(delPeriodo.totalCompras)}</strong></p>
+                <p className="rounded-2xl bg-papel-100 p-2.5 text-tinta-500">🧾 Pedidos cobrados: <strong className="text-tinta">{delPeriodo.ventas.length}</strong></p>
+                <p className="rounded-2xl bg-papel-100 p-2.5 text-tinta-500">🛵 Domicilios (no son de Cosmos): <strong className="text-tinta">{pesos(delPeriodo.totalDomicilios)}</strong></p>
+              </div>
+            </section>
+
+            {/* Flujo mensual */}
+            <section className="rounded-4xl border-2 border-tinta-50 p-4 sm:p-5">
+              <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-bold text-tinta"><ArrowLeftRight className="h-5 w-5 text-lavanda-500" /> Flujo de los últimos 6 meses</h3>
+              <div className="flex h-44 items-end gap-2 sm:gap-4">
+                {flujo.map((m) => (
+                  <div key={m.clave} className="flex flex-1 flex-col items-center gap-1">
+                    <div className="flex h-36 w-full items-end justify-center gap-1">
+                      <div className="w-1/2 max-w-[22px] rounded-t-lg bg-gradient-to-t from-lavanda-500 to-lavanda-300 transition-all" style={{ height: `${(m.ingresos / maxFlujo) * 100}%` }} title={`Ingresos ${pesos(m.ingresos)}`} />
+                      <div className="w-1/2 max-w-[22px] rounded-t-lg bg-gradient-to-t from-durazno-400 to-durazno-200 transition-all" style={{ height: `${(m.egresos / maxFlujo) * 100}%` }} title={`Egresos ${pesos(m.egresos)}`} />
+                    </div>
+                    <span className="text-[11px] font-bold capitalize text-tinta-300">{m.etiqueta}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex justify-center gap-4 text-xs text-tinta-500"><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lavanda-400" /> Ingresos</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-durazno-300" /> Egresos</span></div>
+            </section>
+
+            <p className="flex items-start gap-2 rounded-2xl bg-menta-50 p-3 text-xs text-tinta-700"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-menta-600" /> Las ventas de Caja y de Estadísticas salen de los mismos pedidos cobrados ({pesos(arqueo.totalVentas)} en total), sin contar domicilios. Los números siempre coinciden.</p>
+          </>
+        )}
+
+        {/* ═══════════ LISTAS ═══════════ */}
+        {pestana !== 'resumen' && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2.5 pl-11 text-sm" />
+            </div>
+            {botonNuevo && <button onClick={botonNuevo.accion} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> {botonNuevo.texto}</button>}
+          </div>
+        )}
+
+        {pestana === 'ventas' && (
+          <>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+              {['todos', ...cuentas, SIN_CUENTA].map((c) => (
+                <button key={c} onClick={() => setFiltro(c)} className={`chip shrink-0 border py-1.5 text-xs ${filtro === c ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{c === 'todos' ? 'Todas' : c === SIN_CUENTA ? 'Sin asignar' : c}</button>
+              ))}
+            </div>
+            <p className="text-xs text-tinta-300">{ventasFiltradas.length} ventas · {pesos(ventasFiltradas.reduce((a, v) => a + v.subtotal, 0))} en productos. Las ventas entran a caja cuando el pedido pasa a <strong>Pagado</strong>.</p>
+            {cargandoPedidos ? <div className="esqueleto h-40" /> : ventasFiltradas.length === 0 ? <Vacio emoji="🧾" titulo="No hay ventas" texto="Cuando un pedido se marque como pagado aparecerá aquí." /> : (
+              <ul className="grid gap-2.5 lg:grid-cols-2">
+                {ventasFiltradas.map((v) => (
+                  <li key={v.id} className="rounded-3xl border-2 border-tinta-50 bg-white p-3.5 transition hover:border-lavanda-200">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-tinta">{v.cliente} {v.interno && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}</p>
+                        <p className="text-[11px] text-tinta-300">{fechaCorta(v.fecha)} · {(v.pedido.productos || []).length} producto(s) · {String(v.pedido.estado).toLowerCase()}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-display text-lg font-bold text-tinta">{pesos(v.subtotal)}</p>
+                        {v.domicilio > 0 && <p className="text-[10px] text-tinta-300">+ {pesos(v.domicilio)} domicilio</p>}
+                      </div>
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-xs text-tinta-500">{(v.pedido.productos || []).map((l) => typeof l === 'object' ? `${l.quantity || l.cantidad || 1}× ${l.name || l.nombre}` : l).join(' · ')}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {v.pagos.map((p, i) => <ChipCuenta key={i} medio={p.medio} valor={v.pagos.length > 1 ? p.valor : undefined} />)}
+                      <button onClick={() => setModal({ tipo: 'pagos', dato: v })} className="ml-auto rounded-full px-2 py-1 text-[11px] font-bold text-lavanda-600 hover:bg-lavanda-50"><Pencil className="inline h-3 w-3" /> Medio de pago</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {arqueo.porCobrar.length > 0 && filtro === 'todos' && (
+              <section className="rounded-3xl border-2 border-dashed border-durazno-200 p-4">
+                <p className="font-bold text-tinta">⏳ Por cobrar ({arqueo.porCobrar.length}) · {pesos(arqueo.totalPorCobrar)}</p>
+                <p className="text-xs text-tinta-300">Pedidos recibidos o pendientes de pago. Entran a caja cuando se marquen como pagados en Pedidos.</p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {arqueo.porCobrar.map((p) => <li key={p.firebaseId} className="flex justify-between gap-2"><span className="truncate text-tinta-700">{p.nombre} {p.apellido}</span><span className="font-mono font-bold text-tinta">{pesos(subtotalPedido(p))}</span></li>)}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+
+        {pestana === 'compras' && (
+          <>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+              {['todos', ...ESTADOS_COMPRA].map((e) => (
+                <button key={e} onClick={() => setFiltro(e)} className={`chip shrink-0 border py-1.5 text-xs ${filtro === e ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{e === 'todos' ? 'Todas' : e}</button>
+              ))}
+            </div>
+            <p className="text-xs text-tinta-300">{comprasFiltradas.length} compras · {pesos(comprasFiltradas.filter((c) => c.estado !== 'CANCELADO').reduce((a, c) => a + totalCompra(c), 0))}. Al marcar una compra como <strong>recibida</strong>, el stock se suma solo al inventario.</p>
+            {comprasFiltradas.length === 0 ? <Vacio emoji="🛒" titulo="Sin compras" texto="Registra la mercancía que le compras a tus proveedores." /> : (
+              <ul className="grid gap-2.5 lg:grid-cols-2">
+                {comprasFiltradas.map((c) => (
+                  <li key={c.id} className={`rounded-3xl border-2 bg-white p-3.5 ${c.estado === 'CANCELADO' ? 'border-tinta-50 opacity-60' : 'border-tinta-50 hover:border-lavanda-200'}`}>
+                    <div className="flex items-start gap-3">
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${c.estado === 'RECIBIDO' ? 'bg-menta-50 text-menta-600' : c.estado === 'PENDIENTE' ? 'bg-durazno-50 text-durazno-500' : 'bg-tinta-50 text-tinta-300'}`}>{c.estado === 'RECIBIDO' ? <PackageCheck className="h-5 w-5" /> : c.estado === 'PENDIENTE' ? <Truck className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold text-tinta">{c.producto}</p>
+                        <p className="text-[11px] text-tinta-300">{c.codigo && <span className="font-mono text-lavanda-500">{c.codigo} · </span>}{fechaCorta(fechaMs(c.fecha))}{c.proveedor && ` · ${c.proveedor}`}</p>
+                        <p className="mt-1 text-xs text-tinta-500">{num(c.cantidad)} × {pesos(c.costoUnitario)}</p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <p className={`font-display text-lg font-bold ${totalCompra(c) < 0 ? 'text-menta-600' : 'text-tinta'}`}>{pesos(totalCompra(c))}</p>
+                        <MenuPuntos acciones={[
+                          c.estado === 'PENDIENTE' && { texto: 'Marcar recibida', icono: PackageCheck, tono: 'bg-menta-50 text-menta-600', onClick: () => marcarRecibida(c) },
+                          { texto: 'Editar', icono: Pencil, onClick: () => setModal({ tipo: 'compra', dato: c }) },
+                          c.estado !== 'CANCELADO' && { texto: 'Cancelar compra', icono: XCircle, onClick: () => cancelarCompra(c) },
+                          { separador: true },
+                          { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_COMPRAS, c, 'La compra') },
+                        ]} />
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${c.estado === 'RECIBIDO' ? 'bg-menta-50 text-menta-600' : c.estado === 'PENDIENTE' ? 'bg-durazno-50 text-durazno-500' : 'bg-tinta-50 text-tinta-300'}`}>{c.estado || 'SIN ESTADO'}</span>
+                      {c.medioPago ? <ChipCuenta medio={c.medioPago} /> : <ChipCuenta medio={SIN_CUENTA} />}
+                      {c.stockCargado && <span className="rounded-full bg-tinta-50 px-2 py-0.5 text-[11px] font-bold text-tinta-500">📦 En inventario</span>}
+                      {c.importado && <span className="rounded-full bg-tinta-50 px-2 py-0.5 text-[11px] text-tinta-300">Del Excel</span>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {pestana === 'gastos' && (
+          <>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+              {['todos', ...categoriasGasto].map((c) => (
+                <button key={c} onClick={() => setFiltro(c)} className={`chip shrink-0 border py-1.5 text-xs ${filtro === c ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{c === 'todos' ? 'Todos' : c}</button>
+              ))}
+            </div>
+            <p className="text-xs text-tinta-300">{gastosFiltrados.length} gastos · {pesos(gastosFiltrados.reduce((a, g) => a + num(g.valor), 0))}</p>
+            {gastosFiltrados.length === 0 ? <Vacio emoji="🧾" titulo="Sin gastos" texto="Registra empaques, publicidad, envíos, impuestos…" /> : (
+              <ul className="divide-y divide-tinta-50 overflow-hidden rounded-3xl border-2 border-tinta-50">
+                {gastosFiltrados.map((g) => (
+                  <li key={g.id} className="flex items-center gap-3 bg-white p-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-lavanda-50 text-lavanda-600"><Receipt className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-tinta">{g.concepto}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-tinta-300">
+                        <span>{fechaCorta(fechaMs(g.fecha))}</span>
+                        <span className="rounded-full bg-papel-100 px-2 py-0.5 font-bold text-tinta-500">{g.categoria}</span>
+                        {g.medioPago ? <ChipCuenta medio={g.medioPago} /> : <ChipCuenta medio={SIN_CUENTA} />}
+                        {g.proveedor && <span>{g.proveedor}</span>}
+                      </p>
+                    </div>
+                    <p className="font-display text-base font-bold text-tinta">{pesos(g.valor)}</p>
+                    <MenuPuntos acciones={[
+                      { texto: 'Editar', icono: Pencil, onClick: () => setModal({ tipo: 'gasto', dato: g }) },
+                      { separador: true },
+                      { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_GASTOS, g, 'El gasto') },
+                    ]} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {pestana === 'movimientos' && (
+          <>
+            <p className="text-xs text-tinta-300">Mueve dinero entre cuentas (ej. consignar el efectivo en Nequi), registra un saldo inicial o un retiro. No cuentan como ventas ni como gastos.</p>
+            {ajustes.length === 0 ? <Vacio emoji="⇄" titulo="Sin movimientos de caja" texto="Aquí verás traslados entre cuentas, entradas y retiros." /> : (
+              <ul className="divide-y divide-tinta-50 overflow-hidden rounded-3xl border-2 border-tinta-50">
+                {ajustes.filter((a) => !q || `${a.concepto}`.toLowerCase().includes(q)).map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 bg-white p-3">
+                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${a.tipo === 'egreso' ? 'bg-durazno-50 text-durazno-500' : a.tipo === 'ingreso' ? 'bg-menta-50 text-menta-600' : 'bg-lavanda-50 text-lavanda-600'}`}>{a.tipo === 'egreso' ? <TrendingDown className="h-5 w-5" /> : a.tipo === 'ingreso' ? <TrendingUp className="h-5 w-5" /> : <ArrowLeftRight className="h-5 w-5" />}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-tinta">{a.concepto}</p>
+                      <p className="text-[11px] text-tinta-300">{fechaCorta(fechaMs(a.fecha))} · {a.tipo === 'traslado' ? `${a.cuenta} → ${a.cuentaDestino}` : `${a.tipo === 'ingreso' ? 'Entrada a' : 'Retiro de'} ${a.cuenta}`}</p>
+                    </div>
+                    <p className="font-display text-base font-bold text-tinta">{pesos(a.valor)}</p>
+                    <MenuPuntos acciones={[{ texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_AJUSTES, a, 'El movimiento') }]} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      {modal?.tipo === 'pagos' && <FormularioPagos venta={modal.dato} cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'gasto' && <FormularioGasto gasto={modal.dato} cuentas={cuentas} categorias={categoriasGasto} onClose={cerrar} />}
+      {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'config' && <FormularioConfig config={config} onClose={cerrar} />}
+    </div>
+  );
+}

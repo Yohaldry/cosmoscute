@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
+import { useConfigCaja } from '../../lib/caja';
+import { subtotalPedido, pesos } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
 
 export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
@@ -18,6 +20,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
   // Estados para la Alerta Visual Central de Confirmación de Cambio de Estado
   const [confirmacionCambioEstado, setConfirmacionCambioEstado] = useState(null);
+  const [medioPagoElegido, setMedioPagoElegido] = useState('');
+  const { cuentas: cuentasCaja } = useConfigCaja();
 
   // Estados para el Modal de Cancelación de Pedido con Motivo
   const [isModalCancelarOpen, setIsModalCancelarOpen] = useState(false);
@@ -135,8 +139,20 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
   const confirmarCambioEstadoGlobal = async () => {
     if (!confirmacionCambioEstado) return;
     const { pedido, siguienteEstado } = confirmacionCambioEstado;
+    const extra = { productos: pedido.productos };
+    // Al cobrar el pedido se registra con qué cuenta se pagó (solo el valor de los productos: el domicilio no es de Cosmos)
+    if (siguienteEstado === "pagado") {
+      if (!medioPagoElegido) {
+        triggerErrorAlert("Elige con qué cuenta pagó el cliente");
+        return;
+      }
+      extra.medioPago = medioPagoElegido;
+      extra.pagos = [{ medio: medioPagoElegido, valor: subtotalPedido(pedido) }];
+      extra.fechaPago = serverTimestamp();
+    }
     setConfirmacionCambioEstado(null);
-    await cambiarEstadoPedido(pedido.firebaseId, siguienteEstado, { productos: pedido.productos });
+    setMedioPagoElegido('');
+    await cambiarEstadoPedido(pedido.firebaseId, siguienteEstado, extra);
   };
 
   const cambiarEstadoPedido = async (firebaseId, nuevoEstado, datosExtra = {}) => {
@@ -718,10 +734,27 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                 ¿Estás seguro de pasar el pedido de <strong className="text-lavanda-500">{(confirmacionCambioEstado.pedido.nombre || "")}</strong> a la pestaña <strong className="text-rose-500">"{confirmacionCambioEstado.textoAccion}"</strong>?
               </p>
             </div>
+            {confirmacionCambioEstado.siguienteEstado === "pagado" && (
+              <div className="space-y-2 text-left">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-tinta-500">¿Con qué cuenta pagó? 💳</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {cuentasCaja.map((c) => (
+                    <button key={c} type="button" onClick={() => setMedioPagoElegido(c)}
+                      className={`rounded-xl border-2 px-2 py-2 text-xs font-extrabold transition ${medioPagoElegido === c ? "border-tinta bg-lavanda-100 text-tinta" : "border-tinta-100 text-tinta-500 hover:border-lavanda-300"}`}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-tinta-300">
+                  Entra a caja: <strong className="text-tinta">{pesos(subtotalPedido(confirmacionCambioEstado.pedido))}</strong>
+                  {Number(confirmacionCambioEstado.pedido.costoEnvio || 0) > 0 && ` (sin el domicilio de ${pesos(confirmacionCambioEstado.pedido.costoEnvio)})`}. Si pagó en varias cuentas, divídelo después en Caja › Ventas.
+                </p>
+              </div>
+            )}
             <div className="flex gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setConfirmacionCambioEstado(null)}
+                onClick={() => { setConfirmacionCambioEstado(null); setMedioPagoElegido(''); }}
                 className="flex-1 bg-tinta-100 hover:bg-tinta-100 text-tinta-500 font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
               >
                 Cancelar

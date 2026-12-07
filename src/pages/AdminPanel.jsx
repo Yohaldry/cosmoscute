@@ -7,7 +7,7 @@ import Logo from "../components/ui/Logo";
 import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle, Gift,
+  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle, Gift, Wallet,
 } from "lucide-react";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
@@ -18,6 +18,7 @@ const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromoc
 const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
 const Movimientos = lazy(() => import('./movimientos/Movimientos'));
 const PedidosInternos = lazy(() => import('./pedidosinternos/PedidosInternos'));
+const Caja = lazy(() => import('./caja/Caja'));
 const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
 
 const CargandoPestana = () => (
@@ -36,6 +37,7 @@ const PESTANAS = [
   { id: "movimientos", titulo: "Historial de movimientos", corto: "Historial", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
   { id: "pedidos-internos", titulo: "Pedidos internos y combos", corto: "Internos", icono: Gift, tono: "bg-lavanda-200 text-lavanda-600" },
+  { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
 ];
@@ -556,6 +558,7 @@ export default function AdminPanel() {
                 />
               )}
               {activeTab === "movimientos" && <Movimientos />}
+              {activeTab === "caja" && <Caja inventario={inventario} />}
               {activeTab === "pedidos-internos" && (
                 <PedidosInternos inventario={inventario} categorias={categorias} />
               )}
@@ -577,12 +580,12 @@ export default function AdminPanel() {
 
       {/* Navegación inferior (móvil) */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-tinta/10 bg-white/95 backdrop-blur md:hidden" aria-label="Secciones del panel">
-        <div className="grid grid-cols-7 px-0.5 pt-1.5">
+        <div className="no-scrollbar flex overflow-x-auto px-0.5 pt-1.5">
           {PESTANAS.map((p) => {
             const activa = p.id === activeTab;
             const Icono = p.icono;
             return (
-              <button key={p.id} onClick={() => setActiveTab(p.id)} className="flex flex-col items-center gap-0.5 pb-1.5" aria-current={activa ? "page" : undefined}>
+              <button key={p.id} onClick={() => setActiveTab(p.id)} className="flex min-w-[56px] flex-1 flex-col items-center gap-0.5 pb-1.5" aria-current={activa ? "page" : undefined}>
                 <span className={`grid h-9 w-10 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
                   <Icono className="h-[18px] w-[18px]" />
                 </span>
