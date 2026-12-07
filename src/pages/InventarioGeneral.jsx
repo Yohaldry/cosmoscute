@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { asegurarUrlImagen, optimizarImg } from "../lib/cloudinary";
 import { notificar, confirmar } from "../components/ui/Notificaciones";
 import MenuPuntos from "../components/ui/MenuPuntos";
+import { useSesionActual } from "../lib/auth";
 import PanelProducto from "./inventario/PanelProducto";
 import { reservarCodigo, asignarCodigosFaltantes } from "../lib/inventario";
 import { Eye, Pencil, ArrowUpCircle, ArrowDownCircle, History, Trash2, Hash } from "lucide-react";
@@ -16,6 +17,8 @@ export default function InventarioGeneral({
   triggerSuccessAlert,
   triggerErrorAlert
 }) {
+  // Los empleados no ven costos ni márgenes y no pueden crear, editar, borrar ni activar/desactivar productos
+  const { esAdmin } = useSesionActual();
   const [searchTerm, setSearchTerm] = useState("");
   // Renderizado progresivo de la tabla: se pintan pocas filas y se amplía bajo demanda
   const [filasVisibles, setFilasVisibles] = useState(FILAS_POR_PAGINA);
@@ -87,6 +90,7 @@ const calculatedNewPrecio = costoNum > 0 && porcentajeNum < 100
   };
 
   const handleToggleEstadoDirecto = async (item) => {
+  if (!esAdmin) return notificar.aviso("Solo el administrador puede activar o desactivar productos.");
   try {
     // Calculamos el estado actual real
     const isActivoActual = 
@@ -367,18 +371,17 @@ const handleUpdateInventario = async (e) => {
 
   const accionesProducto = (item) => [
     { texto: "Ver detalle", icono: Eye, onClick: () => setDetailModal({ isOpen: true, item }) },
-    { texto: "Editar", icono: Pencil, onClick: () => startEditing(item) },
+    ...(esAdmin ? [{ texto: "Editar", icono: Pencil, onClick: () => startEditing(item) }] : []),
     { separador: true },
     { texto: "Cargo (+)", icono: ArrowUpCircle, tono: "bg-menta-50 text-menta-600", onClick: () => setPanelProducto({ id: item.id, pestana: "carga" }) },
     { texto: "Descargo (−)", icono: ArrowDownCircle, tono: "bg-durazno-50 text-durazno-500", onClick: () => setPanelProducto({ id: item.id, pestana: "descargo" }) },
     { texto: "Historial", icono: History, onClick: () => setPanelProducto({ id: item.id, pestana: "historial" }) },
-    { separador: true },
-    { texto: "Eliminar", icono: Trash2, peligro: true, onClick: () => confirmDelete(item.id, false) },
+    ...(esAdmin ? [{ separador: true }, { texto: "Eliminar", icono: Trash2, peligro: true, onClick: () => confirmDelete(item.id, false) }] : []),
   ];
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-white">
-      {sinCodigo > 0 && (
+      {sinCodigo > 0 && esAdmin && (
         <div className="mx-3 mt-3 flex flex-col gap-2 rounded-2xl border-2 border-dashed border-lavanda-300 bg-lavanda-50 p-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2 text-sm font-bold text-lavanda-600"><Hash className="h-4 w-4 shrink-0" /> {sinCodigo} {sinCodigo === 1 ? "producto no tiene" : "productos no tienen"} código todavía.</p>
           <button onClick={asignarCodigos} disabled={asignandoCodigos} className="btn-primario py-2 text-sm">{asignandoCodigos ? "Asignando…" : "Asignar códigos"}</button>
@@ -386,12 +389,14 @@ const handleUpdateInventario = async (e) => {
       )}
       <div className="p-3 sm:p-4 border-b border-tinta-100 bg-papel-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
+          {esAdmin && (
           <button
             onClick={() => setIsAddModalOpen(true)}
             className="btn-primario py-2.5 text-sm"
           >
             <span className="text-base font-extrabold">+</span> Nuevo producto
           </button>
+          )}
           <div className="text-xs font-bold text-tinta-300">
             {(inventario || []).length} productos
           </div>
@@ -406,7 +411,7 @@ const handleUpdateInventario = async (e) => {
           />
         </div>
       </div>
-     {selectedIds.length > 0 && (
+     {selectedIds.length > 0 && esAdmin && (
   <div className="flex items-center justify-between bg-tinta-900 text-white px-4 py-2 rounded-xl my-3 text-xs shadow-lg">
     <span>{selectedIds.length} productos seleccionados</span>
     <div className="flex items-center gap-2">
@@ -423,7 +428,7 @@ const handleUpdateInventario = async (e) => {
   <div className="flex-1 overflow-y-auto overflow-x-auto p-2 md:p-4 bg-gradient-to-br from-lavanda-50/40 via-white to-chicle-50/30 relative">
   {/* Móvil: tarjetas */}
   <div className="space-y-2.5 md:hidden">
-    {filteredInventario.length > 0 && (
+    {filteredInventario.length > 0 && esAdmin && (
       <label className="flex items-center gap-2 px-1 text-xs font-bold text-tinta-500">
         <input type="checkbox" onChange={handleSelectAll} checked={filteredInventario.length > 0 && selectedIds.length === filteredInventario.length} className="h-4 w-4 rounded accent-lavanda-500" />
         Seleccionar todos ({filteredInventario.length})
@@ -438,7 +443,7 @@ const handleUpdateInventario = async (e) => {
       return (
         <div key={item.id} className={`rounded-3xl border-2 bg-white p-3 shadow-papel transition ${selectedIds.includes(item.id) ? "border-lavanda-400" : "border-tinta-50"}`}>
           <div className="flex items-start gap-3">
-            <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => handleSelectOne(item.id)} className="mt-1 h-4 w-4 shrink-0 rounded accent-lavanda-500" aria-label={`Seleccionar ${itemName}`} />
+            {esAdmin && <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => handleSelectOne(item.id)} className="mt-1 h-4 w-4 shrink-0 rounded accent-lavanda-500" aria-label={`Seleccionar ${itemName}`} />}
             <div className="min-w-0 flex-1">
               <p className="font-display text-base font-semibold leading-tight text-tinta">{itemName}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -450,8 +455,8 @@ const handleUpdateInventario = async (e) => {
               {isActivo ? "● Activo" : "○ Inactivo"}
             </button>
           </div>
-          <div className="mt-3 grid grid-cols-4 gap-1.5 text-center">
-            {[["Costo", `$${Number(item.costo || 0).toLocaleString()}`], ["Precio", `$${Number(item.precio || 0).toLocaleString()}`], ["Stock", stock], ["Vendidas", item.uvendidas ?? 0]].map(([t, v]) => (
+          <div className={`mt-3 grid gap-1.5 text-center ${esAdmin ? "grid-cols-4" : "grid-cols-3"}`}>
+            {[...(esAdmin ? [["Costo", `$${Number(item.costo || 0).toLocaleString()}`]] : []), ["Precio", `$${Number(item.precio || 0).toLocaleString()}`], ["Stock", stock], ["Vendidas", item.uvendidas ?? 0]].map(([t, v]) => (
               <div key={t} className="rounded-2xl bg-papel-100 px-1 py-2">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-tinta-300">{t}</p>
                 <p className={`text-sm font-extrabold ${t === "Precio" ? "text-lavanda-600" : t === "Stock" && Number(stock) <= 0 ? "text-rose-500" : "text-tinta"}`}>{v}</p>
@@ -483,7 +488,7 @@ const handleUpdateInventario = async (e) => {
         <th className="py-3 px-3">Código</th>
         <th className="py-3 px-3">Producto</th>
         <th className="py-3 px-3">Categoría</th>
-        <th className="py-3 px-3">Costo</th>
+        {esAdmin && <th className="py-3 px-3">Costo</th>}
         <th className="py-3 px-3">Precio</th>
         <th className="py-3 px-3">Stock (Disp)</th>
         <th className="py-3 px-3">Ingresadas</th>
@@ -556,7 +561,7 @@ const handleUpdateInventario = async (e) => {
                   </span>
                 )}
               </td>
-              <td className="py-3 px-3 font-extrabold text-tinta-700">
+              {esAdmin && <td className="py-3 px-3 font-extrabold text-tinta-700">
                 {isEditing ? (
                   <input
                     type="number"
@@ -567,7 +572,7 @@ const handleUpdateInventario = async (e) => {
                 ) : (
                   `$${Number(item.costo || 0).toLocaleString()}`
                 )}
-              </td>
+              </td>}
               <td className="py-3 px-3 font-extrabold text-lavanda-500">
                 {isEditing ? (
                   <span className="bg-lavanda-50 border border-lavanda-200 px-2.5 py-1.5 rounded-xl text-lavanda-600 text-xs font-extrabold inline-block shadow-inner" title="Calculado automáticamente: Costo / 0.50">
@@ -1309,10 +1314,10 @@ const handleUpdateInventario = async (e) => {
         </p>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div className="bg-menta-50/60 border border-menta-100 p-2 rounded-xl">
+        {esAdmin && <div className="bg-menta-50/60 border border-menta-100 p-2 rounded-xl">
           <span className="text-xs font-bold uppercase tracking-wider text-menta-600/80 block">Costo</span>
           <p className="font-extrabold text-menta-600 text-xs">${Number(detailModal.item.costo || 0).toLocaleString()}</p>
-        </div>
+        </div>}
         <div className="bg-lavanda-50/60 border border-lavanda-100 p-2 rounded-xl">
           <span className="text-xs font-bold uppercase tracking-wider text-lavanda-500/80 block">Precio Venta</span>
           <p className="font-extrabold text-lavanda-500 text-xs">${Number(detailModal.item.precio || 0).toLocaleString()}</p>
@@ -1344,10 +1349,10 @@ const handleUpdateInventario = async (e) => {
             </span>
           </div>
         </div>
-        <div className="bg-tinta-50 p-2 rounded-xl border border-tinta-100">
+        {esAdmin && <div className="bg-tinta-50 p-2 rounded-xl border border-tinta-100">
           <span className="text-[11px] font-bold uppercase tracking-wider text-tinta-300 block">% Ganancia</span>
           <strong className="text-tinta-700 text-xs">{detailModal.item.porcentajeGanancia ?? 50}%</strong>
-        </div>
+        </div>}
       </div>
       <div className="bg-tinta-50 p-2 rounded-xl border border-tinta-100 grid grid-cols-3 text-center text-xs">
         <div>

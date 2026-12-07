@@ -1,0 +1,98 @@
+rules_version = '2';
+
+// Reglas de seguridad de Cosmos Cute.
+// Publícalas en Firebase console › Firestore Database › Reglas (copiar y pegar) DESPUÉS de crear
+// las cuentas del equipo, porque desde ese momento el panel solo funciona con sesión iniciada.
+//
+// - Tienda pública (sin sesión): lee catálogo y banners, crea pedidos y registra visitas/presencia.
+// - Equipo (cualquier cuenta habilitada en "usuarios"): trabaja con inventario, pedidos, bingo y banners.
+// - Administrador: además caja, estadísticas, combos, cuentas del equipo y sesiones.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function conSesion() { return request.auth != null; }
+    function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
+    function esEquipo() {
+      return conSesion()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && perfil().activo == true;
+    }
+    function esAdmin() { return esEquipo() && perfil().rol == 'admin'; }
+
+    /* ───────── Catálogo: público para leer ───────── */
+    match /inventario/{id} {
+      allow read: if true;
+      allow update: if esEquipo();            // cargos, descargos y ventas
+      allow create, delete: if esAdmin();
+    }
+    match /categorias/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+    match /bannerspromociones/{id} {
+      allow read: if true;
+      allow write: if esEquipo();
+    }
+    match /productos/{id} {                   // bingo
+      allow read: if true;
+      allow write: if esEquipo();
+    }
+    match /productosBingo/{id} {
+      allow read: if true;
+      allow write: if esEquipo();
+    }
+    match /combos/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+
+    /* ───────── Pedidos: el cliente solo puede crear ───────── */
+    match /pedidos/{id} {
+      allow create: if true;
+      allow read, update: if esEquipo();
+      allow delete: if esAdmin();
+    }
+    match /historial_movimientos/{id} {
+      allow read, create: if esEquipo();
+      allow update, delete: if esAdmin();
+    }
+    match /contadores_codigos/{id} {
+      allow read, write: if esAdmin();
+    }
+
+    /* ───────── Visitas y presencia en vivo ───────── */
+    match /estadisticas_web/{id} {
+      allow read: if esAdmin();
+      allow create, update: if true;           // contador de visitas de la tienda
+    }
+    match /visitas/{id} {
+      allow create: if true;
+      allow read, delete: if esAdmin();
+    }
+    match /presencia/{id} {
+      allow create, update, delete: if true;   // cada pestaña de la tienda reporta dónde está
+      allow read: if esAdmin();
+    }
+
+    /* ───────── Caja y finanzas: solo administrador ───────── */
+    match /caja_config/{id} {
+      allow read: if esEquipo();               // cuentas para registrar el pago de un pedido
+      allow write: if esAdmin();
+    }
+    match /caja_compras/{id} { allow read, write: if esAdmin(); }
+    match /caja_gastos/{id}  { allow read, write: if esAdmin(); }
+    match /caja_ajustes/{id} { allow read, write: if esAdmin(); }
+
+    /* ───────── Equipo y sesiones ───────── */
+    match /usuarios/{uid} {
+      allow read: if conSesion() && (request.auth.uid == uid || esAdmin());
+      allow write: if esAdmin();
+    }
+    match /sesiones_admin/{id} {
+      // Cada quien registra y renueva su propia sesión; el administrador ve y cierra todas
+      allow create: if esEquipo() && request.resource.data.uid == request.auth.uid;
+      allow update: if esEquipo() && resource.data.uid == request.auth.uid;
+      allow read, delete: if esAdmin() || (conSesion() && resource.data.uid == request.auth.uid);
+    }
+  }
+}

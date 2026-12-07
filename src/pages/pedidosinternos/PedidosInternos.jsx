@@ -1,3 +1,4 @@
+import { useSesionActual } from '../../lib/auth';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -127,6 +128,8 @@ function FormularioCombo({ combo, inventario, onClose }) {
 
 /* ─────────────────────────── Vista principal ─────────────────────────── */
 export default function PedidosInternos({ inventario = [] }) {
+  // Los empleados pueden crear pedidos y usar combos, pero no crear, editar ni borrar combos ni ver costos
+  const { esAdmin } = useSesionActual();
   const [vista, setVista] = useState('pedido');
   const [combos, setCombos] = useState([]);
   const [cargandoCombos, setCargandoCombos] = useState(true);
@@ -260,7 +263,7 @@ export default function PedidosInternos({ inventario = [] }) {
         <div className="p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between gap-3">
             <p className="text-sm text-tinta-500">Cada combo tiene su propio valor. Al <strong>enviar</strong> el pedido, cada producto del combo se descarga con su parte del valor.</p>
-            <button onClick={() => setComboEditando({})} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> Nuevo combo</button>
+            {esAdmin && <button onClick={() => setComboEditando({})} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> Nuevo combo</button>}
           </div>
           {cargandoCombos ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="esqueleto h-40" />)}</div>
@@ -285,17 +288,19 @@ export default function PedidosInternos({ inventario = [] }) {
                       </div>
                       <MenuPuntos acciones={[
                         { texto: 'Agregar al pedido', icono: ShoppingBag, onClick: () => { agregarCombo(c); setVista('pedido'); } },
-                        { texto: 'Editar', icono: Pencil, onClick: () => setComboEditando(c) },
-                        { texto: inactivo ? 'Activar' : 'Desactivar', icono: Package, onClick: () => alternarCombo(c) },
-                        { separador: true },
-                        { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminarCombo(c) },
+                        ...(esAdmin ? [
+                          { texto: 'Editar', icono: Pencil, onClick: () => setComboEditando(c) },
+                          { texto: inactivo ? 'Activar' : 'Desactivar', icono: Package, onClick: () => alternarCombo(c) },
+                          { separador: true },
+                          { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminarCombo(c) },
+                        ] : []),
                       ]} />
                     </div>
                     <ul className="mt-3 space-y-1 text-xs text-tinta-500">
                       {(c.productos || []).map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate">{x.cantidad}× {x.nombre}</span><span className="shrink-0 font-mono text-lavanda-500">{x.codigo}</span></li>)}
                     </ul>
                     <div className="mt-3 flex items-end justify-between border-t border-tinta-50 pt-2">
-                      <span className="text-[11px] text-tinta-300">Costo {pesos(c.costo)} · {pesos(unidades ? num(c.precio) / unidades : 0)} c/u</span>
+                      <span className="text-[11px] text-tinta-300">{esAdmin && <>Costo {pesos(c.costo)} · </>}{pesos(unidades ? num(c.precio) / unidades : 0)} c/u</span>
                       <span className="font-display text-lg font-bold text-lavanda-600">{pesos(c.precio)}</span>
                     </div>
                   </li>
