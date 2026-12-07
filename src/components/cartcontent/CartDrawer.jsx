@@ -124,6 +124,8 @@ export default function CartDrawer() {
       ciudad: tipoEntrega === 'envio' ? formData.ciudad : 'RECOGE EN TIENDA',
       quienrecibe: formData.quienrecibe,
       productos: cartItems.map(item => ({
+        // id del inventario para descontar el producto exacto (los combos de la portada no lo tienen)
+        ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         quantity: item.quantity || 1,
         price: item.price || 0

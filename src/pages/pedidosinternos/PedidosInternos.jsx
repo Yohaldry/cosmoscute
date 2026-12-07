@@ -1,0 +1,457 @@
+import { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { Search, Plus, Minus, Trash2, Gift, ShoppingBag, Truck, Store, Pencil, Package, Sparkles, X } from 'lucide-react';
+import HojaModal from '../../components/ui/HojaModal';
+import MenuPuntos from '../../components/ui/MenuPuntos';
+import { notificar, confirmar } from '../../components/ui/Notificaciones';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+
+const COSTO_ENVIO = 10000;
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const pesos = (v) => `$${Math.round(num(v)).toLocaleString('es-CO')}`;
+const stockDe = (p) => num(p?.udisponibles ?? p?.stock);
+
+const FORM_CLIENTE = { nombre: '', apellido: '', telefono: '', correo: '', direccion: '', barrio: '', ciudad: '', quienrecibe: '', categoria: '' };
+
+/* ─────────────────────────── Buscador de productos del inventario ─────────────────────────── */
+function BuscadorInventario({ inventario, onElegir, placeholder = 'Buscar producto por nombre o código…' }) {
+  const [q, setQ] = useState('');
+  const resultados = useMemo(() => {
+    const t = q.toLowerCase().trim();
+    if (!t) return [];
+    return inventario
+      .filter((p) => `${p.nombre || ''} ${p.codigo || ''} ${p.categoria || ''}`.toLowerCase().includes(t))
+      .slice(0, 8);
+  }, [q, inventario]);
+
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} className="campo rounded-full py-2.5 pl-11 text-sm" />
+      {resultados.length > 0 && (
+        <ul className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-72 overflow-y-auto rounded-3xl border-2 border-tinta bg-white p-1.5 shadow-flotante">
+          {resultados.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => { onElegir(p); setQ(''); }} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left hover:bg-lavanda-50">
+                <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 80)} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-tinta">{p.nombre}</span>
+                  <span className="block text-[11px] text-tinta-300"><span className="font-mono text-lavanda-500">{p.codigo || 'Sin código'}</span> · Stock {stockDe(p)} · {pesos(p.precio)}</span>
+                </span>
+                <Plus className="h-4 w-4 shrink-0 text-lavanda-500" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// Fuera del componente principal para que el campo no pierda el foco al escribir
+function CampoCliente({ etiqueta, name, cliente, onCambiar, ...props }) {
+  return (
+    <label className="block"><span className="etiqueta">{etiqueta}</span><input name={name} value={cliente[name]} onChange={onCambiar} className="campo uppercase placeholder:normal-case" {...props} /></label>
+  );
+}
+
+function Contador({ valor, onCambiar, min = 1 }) {
+  return (
+    <div className="flex items-center rounded-xl border-2 border-tinta-100 bg-white">
+      <button type="button" onClick={() => onCambiar(Math.max(min, valor - 1))} className="grid h-8 w-8 place-items-center hover:bg-tinta-50" aria-label="Menos"><Minus className="h-3.5 w-3.5" /></button>
+      <span className="w-7 text-center text-sm font-black text-tinta">{valor}</span>
+      <button type="button" onClick={() => onCambiar(valor + 1)} className="grid h-8 w-8 place-items-center hover:bg-tinta-50" aria-label="Más"><Plus className="h-3.5 w-3.5" /></button>
+    </div>
+  );
+}
+
+/* ─────────────────────────── Formulario de combo ─────────────────────────── */
+function FormularioCombo({ combo, inventario, onClose }) {
+  const [nombre, setNombre] = useState(combo?.nombre || '');
+  const [precio, setPrecio] = useState(combo?.precio ?? '');
+  const [descripcion, setDescripcion] = useState(combo?.descripcion || '');
+  const [productos, setProductos] = useState(combo?.productos || []);
+  const [guardando, setGuardando] = useState(false);
+
+  const porId = useMemo(() => new Map(inventario.map((p) => [p.id, p])), [inventario]);
+  const costo = productos.reduce((a, c) => a + num(porId.get(c.id)?.costo) * num(c.cantidad), 0);
+  const precioNormal = productos.reduce((a, c) => a + num(porId.get(c.id)?.precio) * num(c.cantidad), 0);
+  const unidades = productos.reduce((a, c) => a + num(c.cantidad), 0);
+  const valorUnidad = unidades ? num(precio) / unidades : 0;
+
+  const agregar = (p) => setProductos((lista) => lista.some((c) => c.id === p.id)
+    ? lista.map((c) => (c.id === p.id ? { ...c, cantidad: c.cantidad + 1 } : c))
+    : [...lista, { id: p.id, nombre: p.nombre, codigo: p.codigo || '', cantidad: 1 }]);
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!nombre.trim()) return notificar.aviso('Ponle un nombre al combo.');
+    if (!productos.length) return notificar.aviso('Agrega al menos un producto del inventario.');
+    if (!(num(precio) > 0)) return notificar.aviso('Escribe el valor de venta del combo.');
+    setGuardando(true);
+    const datos = {
+      nombre: nombre.trim().toUpperCase(),
+      descripcion: descripcion.trim(),
+      precio: Math.round(num(precio)),
+      costo: Math.round(costo),
+      productos: productos.map(({ id, nombre: n, codigo, cantidad }) => ({ id, nombre: n, codigo: codigo || '', cantidad: num(cantidad) || 1 })),
+      estado: combo?.estado || 'activo',
+      actualizado: serverTimestamp(),
+    };
+    try {
+      if (combo?.id) await updateDoc(doc(db, 'combos', combo.id), datos);
+      else await addDoc(collection(db, 'combos'), { ...datos, createdAt: serverTimestamp() });
+      notificar.exito(combo?.id ? 'Combo actualizado ✨' : '¡Combo creado! 🎁');
+      onClose();
+    } catch (error) {
+      console.error(error);
+      notificar.error('No se pudo guardar el combo.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <HojaModal titulo={combo?.id ? 'Editar combo' : 'Nuevo combo'} subtitulo="Arma un combo con productos del inventario" icono={Gift} onClose={onClose} ancho="sm:max-w-2xl"
+      pie={<button form="form-combo" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : combo?.id ? 'Guardar cambios' : 'Crear combo'}</button>}>
+      <form id="form-combo" onSubmit={guardar} className="space-y-4 p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block"><span className="etiqueta">Nombre del combo *</span><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej. Combo regreso a clases" className="campo uppercase placeholder:normal-case" /></label>
+          <label className="block"><span className="etiqueta">Valor de venta *</span><input type="number" inputMode="numeric" min="0" value={precio} onChange={(e) => setPrecio(e.target.value)} placeholder="Ej. 45000" className="campo" /></label>
+        </div>
+        <label className="block"><span className="etiqueta">Descripción (opcional)</span><input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Ej. Ideal para regalo" className="campo" /></label>
+
+        <div>
+          <span className="etiqueta">Productos del combo *</span>
+          <BuscadorInventario inventario={inventario} onElegir={agregar} />
+          <ul className="mt-2 space-y-2">
+            {productos.map((c) => {
+              const p = porId.get(c.id);
+              return (
+                <li key={c.id} className="flex items-center gap-3 rounded-2xl border-2 border-tinta-50 p-2">
+                  <img src={optimizarImg(p?.img || IMAGEN_POR_DEFECTO, 80)} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-tinta">{c.nombre}</span>
+                    <span className="block text-[11px] text-tinta-300">
+                      <span className="font-mono text-lavanda-500">{c.codigo || p?.codigo || '—'}</span> · Costo {pesos(p?.costo)} · Stock {stockDe(p)}
+                      {!p && <span className="ml-1 font-bold text-rose-500">· ya no está en el inventario</span>}
+                    </span>
+                  </span>
+                  <Contador valor={c.cantidad} onCambiar={(v) => setProductos((l) => l.map((x) => (x.id === c.id ? { ...x, cantidad: v } : x)))} />
+                  <button type="button" onClick={() => setProductos((l) => l.filter((x) => x.id !== c.id))} className="grid h-8 w-8 place-items-center rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar"><Trash2 className="h-4 w-4" /></button>
+                </li>
+              );
+            })}
+            {!productos.length && <li className="rounded-2xl border-2 border-dashed border-lavanda-200 p-4 text-center text-sm text-tinta-300">Busca productos arriba para agregarlos al combo 🪐</li>}
+          </ul>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 rounded-3xl bg-lavanda-50 p-3 text-sm sm:grid-cols-4">
+          <div><p className="text-[11px] text-tinta-300">Costo del combo</p><p className="font-bold text-tinta">{pesos(costo)}</p></div>
+          <div><p className="text-[11px] text-tinta-300">Precio por separado</p><p className="font-bold text-tinta">{pesos(precioNormal)}</p></div>
+          <div><p className="text-[11px] text-tinta-300">Ganancia</p><p className={`font-bold ${num(precio) - costo >= 0 ? 'text-menta-600' : 'text-rose-500'}`}>{pesos(num(precio) - costo)}</p></div>
+          <div><p className="text-[11px] text-tinta-300">Valor por unidad</p><p className="font-bold text-lavanda-600">{pesos(valorUnidad)}</p></div>
+          <p className="col-span-full text-[11px] text-tinta-500">Al enviar un pedido con este combo, cada unidad se descarga del inventario con un valor de <strong>{pesos(valorUnidad)}</strong> (valor del combo ÷ {unidades || 0} unidades).</p>
+        </div>
+      </form>
+    </HojaModal>
+  );
+}
+
+/* ─────────────────────────── Vista principal ─────────────────────────── */
+export default function PedidosInternos({ inventario = [] }) {
+  const [vista, setVista] = useState('pedido');
+  const [combos, setCombos] = useState([]);
+  const [cargandoCombos, setCargandoCombos] = useState(true);
+  const [comboEditando, setComboEditando] = useState(null); // null | {} | combo
+
+  // Carrito interno
+  const [lineas, setLineas] = useState([]); // { clave, tipo, id, nombre, precio, cantidad, codigo?, componentes? }
+  const [tipoEntrega, setTipoEntrega] = useState('envio');
+  const [costoEnvio, setCostoEnvio] = useState(COSTO_ENVIO);
+  const [cliente, setCliente] = useState(FORM_CLIENTE);
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => onSnapshot(collection(db, 'combos'), (snap) => {
+    const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    lista.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+    setCombos(lista);
+    setCargandoCombos(false);
+  }, (error) => { console.error('Error al cargar combos:', error); setCargandoCombos(false); }), []);
+
+  const porId = useMemo(() => new Map(inventario.map((p) => [p.id, p])), [inventario]);
+  const combosActivos = combos.filter((c) => c.estado !== 'inactivo');
+
+  const agregarProducto = (p) => setLineas((l) => {
+    const clave = `p-${p.id}`;
+    if (l.some((x) => x.clave === clave)) return l.map((x) => (x.clave === clave ? { ...x, cantidad: x.cantidad + 1 } : x));
+    return [...l, { clave, tipo: 'producto', id: p.id, nombre: p.nombre, codigo: p.codigo || '', precio: num(p.precio), cantidad: 1 }];
+  });
+  const agregarCombo = (c) => setLineas((l) => {
+    const clave = `c-${c.id}`;
+    if (l.some((x) => x.clave === clave)) return l.map((x) => (x.clave === clave ? { ...x, cantidad: x.cantidad + 1 } : x));
+    return [...l, { clave, tipo: 'combo', id: c.id, nombre: c.nombre, precio: num(c.precio), cantidad: 1, componentes: c.productos || [] }];
+  });
+
+  const subtotal = lineas.reduce((a, l) => a + num(l.precio) * l.cantidad, 0);
+  const envio = tipoEntrega === 'envio' ? num(costoEnvio) : 0;
+  const total = subtotal + envio;
+
+  // Unidades que necesita el pedido por producto (sueltos + combos) para avisar si falta stock
+  const faltantes = useMemo(() => {
+    const necesita = new Map();
+    for (const l of lineas) {
+      if (l.tipo === 'producto') necesita.set(l.id, (necesita.get(l.id) || 0) + l.cantidad);
+      else for (const c of l.componentes) necesita.set(c.id, (necesita.get(c.id) || 0) + num(c.cantidad) * l.cantidad);
+    }
+    return [...necesita.entries()]
+      .map(([id, cant]) => ({ id, cant, p: porId.get(id) }))
+      .filter(({ cant, p }) => !p || cant > stockDe(p));
+  }, [lineas, porId]);
+
+  const cambiarCliente = (e) => setCliente({ ...cliente, [e.target.name]: e.target.value.toUpperCase() });
+
+  const crearPedido = async (e) => {
+    e.preventDefault();
+    if (!lineas.length) return notificar.aviso('Agrega productos o combos al pedido.');
+    if (faltantes.length) {
+      const seguir = await confirmar({
+        titulo: 'Hay productos sin stock suficiente',
+        mensaje: `${faltantes.map(({ p, cant }) => `${p?.nombre || 'Producto eliminado'} (pide ${cant}, hay ${stockDe(p)})`).join(', ')}. ¿Crear el pedido de todas formas?`,
+        textoConfirmar: 'Sí, crear',
+        peligro: true,
+      });
+      if (!seguir) return;
+    }
+    setEnviando(true);
+    const pedido = {
+      id: Date.now(),
+      origen: 'interno',
+      fechaCreacion: serverTimestamp(),
+      fecha: new Date().toLocaleDateString('es-CO'),
+      tipoEntrega,
+      costoEnvio: envio,
+      nombre: cliente.nombre,
+      apellido: cliente.apellido,
+      telefono: cliente.telefono,
+      correo: cliente.correo,
+      direccion: tipoEntrega === 'envio' ? cliente.direccion : 'RECOGE EN TIENDA',
+      barrio: tipoEntrega === 'envio' ? cliente.barrio : 'RECOGE EN TIENDA',
+      ciudad: tipoEntrega === 'envio' ? cliente.ciudad : 'RECOGE EN TIENDA',
+      quienrecibe: cliente.quienrecibe,
+      categoria: cliente.categoria || 'PEDIDO INTERNO',
+      productos: lineas.map((l) => (l.tipo === 'combo'
+        ? { tipo: 'combo', comboId: l.id, name: l.nombre.toUpperCase(), quantity: l.cantidad, price: num(l.precio), componentes: l.componentes.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad: num(cantidad) || 1 })) }
+        : { inventarioId: l.id, codigo: l.codigo || '', name: String(l.nombre).toUpperCase(), quantity: l.cantidad, price: num(l.precio) })),
+      cantidadPartidas: lineas.reduce((a, l) => a + l.cantidad, 0),
+      precio: total,
+      estado: 'recibido',
+      estadoventa: 'venta',
+    };
+    try {
+      await addDoc(collection(db, 'pedidos'), pedido);
+      notificar.exito('¡Pedido interno creado! Lo encuentras en Pedidos › Recibidos 🪐');
+      setLineas([]);
+      setCliente(FORM_CLIENTE);
+      setTipoEntrega('envio');
+      setCostoEnvio(COSTO_ENVIO);
+    } catch (error) {
+      console.error(error);
+      notificar.error('No se pudo crear el pedido interno.');
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const eliminarCombo = async (c) => {
+    const ok = await confirmar({ titulo: '¿Eliminar combo?', mensaje: `"${c.nombre}" dejará de estar disponible. Los pedidos que ya lo tienen no cambian.`, textoConfirmar: 'Sí, eliminar', peligro: true });
+    if (!ok) return;
+    try { await deleteDoc(doc(db, 'combos', c.id)); notificar.exito('Combo eliminado'); } catch { notificar.error('No se pudo eliminar el combo.'); }
+  };
+  const alternarCombo = async (c) => {
+    try { await updateDoc(doc(db, 'combos', c.id), { estado: c.estado === 'inactivo' ? 'activo' : 'inactivo' }); } catch { notificar.error('No se pudo actualizar el combo.'); }
+  };
+
+  return (
+    <div className="scroll-suave flex flex-1 flex-col overflow-y-auto bg-white">
+      {/* Encabezado */}
+      <div className="relative shrink-0 overflow-hidden bg-galaxia px-4 py-5 text-white sm:px-6">
+        <span className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-lavanda-400/30 blur-2xl" />
+        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · interno</p>
+        <h2 className="mt-1 font-display text-2xl font-bold">Pedidos internos y combos</h2>
+        <p className="text-sm text-lavanda-100/80">Crea pedidos a nombre de la tienda y arma combos con productos del inventario.</p>
+        <div className="mt-4 inline-flex rounded-2xl bg-white/10 p-1 backdrop-blur">
+          {[['pedido', 'Nuevo pedido', ShoppingBag], ['combos', `Combos (${combos.length})`, Gift]].map(([id, texto, Icono]) => (
+            <button key={id} onClick={() => setVista(id)} className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${vista === id ? 'bg-white text-lavanda-600 shadow' : 'text-white/80 hover:text-white'}`}>
+              <Icono className="h-4 w-4" /> {texto}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {vista === 'combos' ? (
+        <div className="p-4 sm:p-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-tinta-500">Cada combo tiene su propio valor. Al <strong>enviar</strong> el pedido, cada producto del combo se descarga con su parte del valor.</p>
+            <button onClick={() => setComboEditando({})} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> Nuevo combo</button>
+          </div>
+          {cargandoCombos ? (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="esqueleto h-40" />)}</div>
+          ) : combos.length === 0 ? (
+            <div className="rounded-4xl border-2 border-dashed border-lavanda-200 py-14 text-center">
+              <p className="text-4xl">🎁</p>
+              <p className="mt-2 font-display font-semibold text-tinta">Aún no hay combos</p>
+              <p className="text-sm text-tinta-300">Crea el primero con productos del inventario.</p>
+            </div>
+          ) : (
+            <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {combos.map((c) => {
+                const unidades = (c.productos || []).reduce((a, x) => a + num(x.cantidad), 0);
+                const inactivo = c.estado === 'inactivo';
+                return (
+                  <li key={c.id} className={`rounded-3xl border-2 p-4 transition ${inactivo ? 'border-tinta-50 bg-tinta-50/40 opacity-70' : 'border-lavanda-100 bg-white hover:border-lavanda-300'}`}>
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-lavanda-100 text-lavanda-600"><Gift className="h-5 w-5" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold text-tinta">{c.nombre}</p>
+                        <p className="text-[11px] text-tinta-300">{unidades} unidades · {inactivo ? 'Inactivo' : 'Activo'}</p>
+                      </div>
+                      <MenuPuntos acciones={[
+                        { texto: 'Agregar al pedido', icono: ShoppingBag, onClick: () => { agregarCombo(c); setVista('pedido'); } },
+                        { texto: 'Editar', icono: Pencil, onClick: () => setComboEditando(c) },
+                        { texto: inactivo ? 'Activar' : 'Desactivar', icono: Package, onClick: () => alternarCombo(c) },
+                        { separador: true },
+                        { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminarCombo(c) },
+                      ]} />
+                    </div>
+                    <ul className="mt-3 space-y-1 text-xs text-tinta-500">
+                      {(c.productos || []).map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate">{x.cantidad}× {x.nombre}</span><span className="shrink-0 font-mono text-lavanda-500">{x.codigo}</span></li>)}
+                    </ul>
+                    <div className="mt-3 flex items-end justify-between border-t border-tinta-50 pt-2">
+                      <span className="text-[11px] text-tinta-300">Costo {pesos(c.costo)} · {pesos(unidades ? num(c.precio) / unidades : 0)} c/u</span>
+                      <span className="font-display text-lg font-bold text-lavanda-600">{pesos(c.precio)}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <form onSubmit={crearPedido} className="grid shrink-0 grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+          {/* Productos y combos */}
+          <section className="min-w-0 space-y-4">
+            <div>
+              <p className="etiqueta">1 · Agrega productos del inventario</p>
+              <BuscadorInventario inventario={inventario} onElegir={agregarProducto} />
+            </div>
+            {combosActivos.length > 0 && (
+              <div>
+                <p className="etiqueta">o agrega un combo</p>
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                  {combosActivos.map((c) => (
+                    <button type="button" key={c.id} onClick={() => agregarCombo(c)} className="flex shrink-0 items-center gap-2 rounded-2xl border-2 border-lavanda-100 bg-lavanda-50 px-3 py-2 text-left transition hover:border-lavanda-300">
+                      <Gift className="h-4 w-4 text-lavanda-500" />
+                      <span><span className="block max-w-[160px] truncate text-xs font-bold text-tinta">{c.nombre}</span><span className="block text-[11px] font-bold text-lavanda-600">{pesos(c.precio)}</span></span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <ul className="space-y-2">
+              {lineas.map((l) => {
+                const p = l.tipo === 'producto' ? porId.get(l.id) : null;
+                return (
+                  <li key={l.clave} className="flex items-center gap-3 rounded-2xl border-2 border-tinta-50 p-2.5">
+                    {l.tipo === 'combo'
+                      ? <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-lavanda-100 text-lavanda-600"><Gift className="h-5 w-5" /></span>
+                      : <img src={optimizarImg(p?.img || IMAGEN_POR_DEFECTO, 96)} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-tinta">{l.nombre}</span>
+                      <span className="block truncate text-[11px] text-tinta-300">
+                        {l.tipo === 'combo'
+                          ? `🎁 Combo · ${l.componentes.map((c) => `${c.cantidad}× ${c.nombre}`).join(' · ')}`
+                          : <><span className="font-mono text-lavanda-500">{l.codigo || '—'}</span> · Stock {stockDe(p)}</>}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1 text-xs text-tinta-500">
+                        $<input type="number" min="0" value={l.precio} onChange={(e) => setLineas((ls) => ls.map((x) => (x.clave === l.clave ? { ...x, precio: num(e.target.value) } : x)))} className="w-24 rounded-lg border border-tinta-100 px-1.5 py-0.5 font-bold text-tinta focus:border-lavanda-400 focus:outline-none" aria-label="Precio unitario" /> c/u
+                      </span>
+                    </span>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <Contador valor={l.cantidad} onCambiar={(v) => setLineas((ls) => ls.map((x) => (x.clave === l.clave ? { ...x, cantidad: v } : x)))} />
+                      <span className="text-sm font-bold text-tinta">{pesos(l.precio * l.cantidad)}</span>
+                    </div>
+                    <button type="button" onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} className="grid h-8 w-8 shrink-0 place-items-center self-start rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar"><X className="h-4 w-4" /></button>
+                  </li>
+                );
+              })}
+              {!lineas.length && (
+                <li className="rounded-3xl border-2 border-dashed border-lavanda-200 py-10 text-center">
+                  <p className="text-3xl">🛍️</p>
+                  <p className="mt-1 text-sm text-tinta-300">El pedido está vacío. Busca productos o elige un combo.</p>
+                </li>
+              )}
+            </ul>
+            {faltantes.length > 0 && (
+              <p className="rounded-2xl bg-durazno-50 p-3 text-xs font-semibold text-durazno-500">⚠️ Sin stock suficiente: {faltantes.map(({ p, cant }) => `${p?.nombre || 'producto eliminado'} (pide ${cant}, hay ${stockDe(p)})`).join(' · ')}</p>
+            )}
+          </section>
+
+          {/* Datos y resumen (igual al pedido de la tienda) */}
+          <section className="min-w-0 space-y-4 lg:sticky lg:top-0 lg:self-start">
+            <div>
+              <p className="etiqueta">2 · Entrega</p>
+              <div className="grid grid-cols-2 gap-2">
+                {[['envio', 'Domicilio', Truck], ['tienda', 'Recoger', Store]].map(([id, texto, Icono]) => (
+                  <button key={id} type="button" onClick={() => setTipoEntrega(id)} className={`flex items-center gap-2 rounded-2xl border-2 p-2.5 text-sm font-bold transition ${tipoEntrega === id ? 'border-tinta bg-lavanda-50 text-tinta shadow-sticker-sm' : 'border-tinta-100 text-tinta-500 hover:border-tinta-300'}`}>
+                    <Icono className="h-4 w-4 text-lavanda-500" /> {texto}
+                  </button>
+                ))}
+              </div>
+              {tipoEntrega === 'envio' && (
+                <label className="mt-2 block"><span className="etiqueta">Costo del domicilio</span><input type="number" min="0" value={costoEnvio} onChange={(e) => setCostoEnvio(e.target.value)} className="campo" /></label>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <p className="etiqueta">3 · Datos de quien recibe</p>
+              <div className="grid grid-cols-2 gap-3">
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" />
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Apellido" name="apellido" placeholder="Ej. Pérez" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Teléfono" name="telefono" type="tel" inputMode="tel" placeholder="3001234567" />
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Correo" name="correo" type="email" placeholder="opcional" />
+              </div>
+              {tipoEntrega === 'envio' && (
+                <>
+                  <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Dirección *" name="direccion" required placeholder="Ej. Calle 23 #23-09" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Barrio" name="barrio" placeholder="Ej. Rosales" />
+                    <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Ciudad" name="ciudad" placeholder="Ej. Cúcuta" />
+                  </div>
+                </>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="¿Quién recibe?" name="quienrecibe" placeholder="Titular / familiar" />
+                <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Motivo / nota" name="categoria" placeholder="Ej. Evento, regalo…" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-3xl border-2 border-tinta bg-papel p-4 text-sm shadow-sticker-sm">
+              <div className="flex justify-between text-tinta-500"><span>Subtotal</span><span className="font-bold">{pesos(subtotal)}</span></div>
+              <div className="flex justify-between text-tinta-500"><span>Domicilio <span className="text-[11px] text-tinta-300">(no suma a estadísticas)</span></span><span className="font-bold">{envio ? pesos(envio) : 'Gratis'}</span></div>
+              <div className="flex items-end justify-between border-t border-tinta-100 pt-2"><span className="font-display font-semibold text-tinta">Total</span><span className="font-display text-2xl font-bold text-tinta">{pesos(total)}</span></div>
+              <button type="submit" disabled={enviando || !lineas.length} className="btn-primario mt-2 w-full py-3.5 text-base">{enviando ? 'Creando pedido…' : 'Crear pedido interno'}</button>
+              <p className="text-center text-[11px] text-tinta-300">Aparecerá en Pedidos › Recibidos con la etiqueta “Interno”.</p>
+            </div>
+          </section>
+        </form>
+      )}
+
+      {comboEditando && <FormularioCombo combo={comboEditando.id ? comboEditando : null} inventario={inventario} onClose={() => setComboEditando(null)} />}
+    </div>
+  );
+}

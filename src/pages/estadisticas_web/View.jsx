@@ -291,7 +291,11 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
       const vendidos = parseNumero(rawVendidas);
       const precioUnitario = parseNumero(item.precio ?? item.price);
       const costoUnitario = parseNumero(item.costo);
-      const totalProducto = vendidos * precioUnitario;
+      // Valor real cobrado por las ventas registradas (combos repartidos, sin domicilio);
+      // las ventas antiguas sin valor guardado se estiman con el precio actual.
+      const ventasValor = parseNumero(item.ventasValor);
+      const unidadesConValor = parseNumero(item.uvendidasValor);
+      const totalProducto = Math.round(ventasValor + Math.max(0, vendidos - unidadesConValor) * precioUnitario);
       const costoProducto = vendidos * costoUnitario;
       const nombreProd = item.nombre || item.name || "Producto sin nombre";
       const fechaPedido = buscarFechaPedidoProducto(nombreProd);

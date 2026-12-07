@@ -7,7 +7,7 @@ import Logo from "../components/ui/Logo";
 import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle,
+  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle, Gift,
 } from "lucide-react";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
@@ -16,7 +16,8 @@ const InventarioGeneral = lazy(() => import("../pages/InventarioGeneral"));
 const Visitas = lazy(() => import("./estadisticas_web/View"));
 const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromociones'));
 const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
-const CargoyDescargo = lazy(() => import('./cargoydescargo/CargoyDescargo'));
+const Movimientos = lazy(() => import('./movimientos/Movimientos'));
+const PedidosInternos = lazy(() => import('./pedidosinternos/PedidosInternos'));
 const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
 
 const CargandoPestana = () => (
@@ -32,8 +33,9 @@ const CargandoPestana = () => (
 const PESTANAS = [
   { id: "bingo-productos", titulo: "Bingo productos", corto: "Bingo", icono: Package, tono: "bg-chicle-100 text-chicle-700" },
   { id: "inventario-general", titulo: "Inventario general", corto: "Inventario", icono: ClipboardList, tono: "bg-lavanda-100 text-lavanda-600" },
-  { id: "cargo-y-descargo", titulo: "Cargo y descargo", corto: "Movimientos", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
+  { id: "movimientos", titulo: "Historial de movimientos", corto: "Historial", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
+  { id: "pedidos-internos", titulo: "Pedidos internos y combos", corto: "Internos", icono: Gift, tono: "bg-lavanda-200 text-lavanda-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
 ];
@@ -67,7 +69,8 @@ export default function AdminPanel() {
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(() => {
     try {
-      return localStorage.getItem(TAB_STORAGE_KEY) || "bingo-productos";
+      const guardada = localStorage.getItem(TAB_STORAGE_KEY);
+      return PESTANAS.some((p) => p.id === guardada) ? guardada : "bingo-productos";
     } catch {
       return "bingo-productos";
     }
@@ -552,8 +555,9 @@ export default function AdminPanel() {
                   triggerErrorAlert={triggerErrorAlert}
                 />
               )}
-              {activeTab === "cargo-y-descargo" && (
-                <CargoyDescargo triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
+              {activeTab === "movimientos" && <Movimientos />}
+              {activeTab === "pedidos-internos" && (
+                <PedidosInternos inventario={inventario} categorias={categorias} />
               )}
               {activeTab === "banners-promociones" && (
                 <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
@@ -573,13 +577,13 @@ export default function AdminPanel() {
 
       {/* Navegación inferior (móvil) */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-tinta/10 bg-white/95 backdrop-blur md:hidden" aria-label="Secciones del panel">
-        <div className="grid grid-cols-6 px-1 pt-1.5">
+        <div className="grid grid-cols-7 px-0.5 pt-1.5">
           {PESTANAS.map((p) => {
             const activa = p.id === activeTab;
             const Icono = p.icono;
             return (
               <button key={p.id} onClick={() => setActiveTab(p.id)} className="flex flex-col items-center gap-0.5 pb-1.5" aria-current={activa ? "page" : undefined}>
-                <span className={`grid h-9 w-11 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
+                <span className={`grid h-9 w-10 place-items-center rounded-2xl transition-all duration-300 ${activa ? `${p.tono} -translate-y-0.5 border-2 border-tinta shadow-sticker-sm` : "text-tinta-300"}`}>
                   <Icono className="h-[18px] w-[18px]" />
                 </span>
                 <span className={`text-[10px] font-bold leading-none ${activa ? "text-tinta" : "text-tinta-300"}`}>{p.corto}</span>
