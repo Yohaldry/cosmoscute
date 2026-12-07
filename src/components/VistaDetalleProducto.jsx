@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { anunciarProducto } from '../lib/presencia';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Plus, Minus, Check, ShieldCheck, Truck, Gift, MessageCircle } from 'lucide-react';
 import { useCart } from './cartcontent/CartContext';
@@ -39,6 +40,8 @@ export default function VistaDetalleProducto() {
 
   // Productos de la misma categoría (comparte caché con la vista de categoría)
   const categoria = (producto?.categoria || '').toUpperCase();
+  // Avisa al panel qué producto se está mirando en vivo
+  useEffect(() => { if (producto?.id) anunciarProducto(producto.id, producto.nombre); }, [producto?.id, producto?.nombre]);
   useEffect(() => {
     if (!categoria) return;
     let activo = true;

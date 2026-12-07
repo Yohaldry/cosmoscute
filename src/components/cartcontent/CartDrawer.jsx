@@ -133,6 +133,7 @@ export default function CartDrawer() {
       cantidadPartidas: totalItems,
       precio: totalPrice,
       estado: 'recibido',
+      origen: 'web',
       estadoventa: 'venta'
     };
 

@@ -2,13 +2,15 @@ import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
-import { notificar } from "../components/ui/Notificaciones";
+import { notificar, confirmar } from "../components/ui/Notificaciones";
 import Logo from "../components/ui/Logo";
 import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle, Gift, Wallet,
+  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, Wallet, ShieldCheck, Crown,
 } from "lucide-react";
+import { useSesionPanel, SesionContext, seccionPermitida, puedeRol } from "../lib/auth";
+import PantallaAcceso from "./acceso/PantallaAcceso";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
 const ProductosBingo = lazy(() => import("./bingoinfo/ProductosBingo"));
@@ -20,6 +22,7 @@ const Movimientos = lazy(() => import('./movimientos/Movimientos'));
 const PedidosInternos = lazy(() => import('./pedidosinternos/PedidosInternos'));
 const Caja = lazy(() => import('./caja/Caja'));
 const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
+const Equipo = lazy(() => import('./equipo/Equipo'));
 
 const CargandoPestana = () => (
   <div className="flex flex-1 flex-col gap-3 p-4">
@@ -40,12 +43,11 @@ const PESTANAS = [
   { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
+  { id: "equipo", titulo: "Equipo y seguridad", corto: "Equipo", icono: ShieldCheck, tono: "bg-durazno-100 text-durazno-500" },
 ];
 
-const AUTH_STORAGE_KEY = "cosmos_admin_auth_v1";
 const TAB_STORAGE_KEY = "cosmos_admin_active_tab_v1";
 const DRAFT_STORAGE_KEY = "cosmos_admin_draft_v1";
-const ADMIN_ACCESS_CODE = import.meta.env.VITE_ADMIN_ACCESS_CODE;
 
 const getSavedDraft = () => {
   try {
@@ -56,23 +58,50 @@ const getSavedDraft = () => {
   }
 };
 
+/** Puerta de entrada: inicio de sesión y, una vez dentro, el panel según el rol. */
 export default function AdminPanel() {
-  const savedDraft = useMemo(() => getSavedDraft(), []);
+  const sesion = useSesionPanel();
+  const valor = useMemo(() => {
+    const rol = sesion.perfil?.rol || null;
+    return {
+      usuario: sesion.usuario, perfil: sesion.perfil, rol, esAdmin: rol === "admin",
+      puede: (permiso) => puedeRol(rol, permiso), sesionId: sesion.sesionId, cerrarSesion: sesion.cerrarSesion,
+    };
+  }, [sesion.usuario, sesion.perfil, sesion.sesionId, sesion.cerrarSesion]);
 
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    try {
-      return localStorage.getItem(AUTH_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
-  const [authInput, setAuthInput] = useState("");
-  const [authError, setAuthError] = useState(false);
+  if (sesion.estado === "cargando") return <PantallaCarga texto="Verificando tu sesión…" />;
+  if (sesion.estado !== "dentro") return <PantallaAcceso aviso={sesion.aviso} />;
+  return (
+    <SesionContext.Provider value={valor}>
+      <PanelAdmin sesion={valor} />
+    </SesionContext.Provider>
+  );
+}
+
+function PantallaCarga({ texto }) {
+  return (
+    <div className="bg-galaxia relative flex min-h-dvh flex-col items-center justify-center gap-5 overflow-hidden px-4">
+      <CieloEstrellado />
+      <div className="animate-float"><Logo tamano="lg" conTexto={false} /></div>
+      <div className="relative w-56 text-center">
+        <p className="font-display text-lg font-semibold text-white">{texto}</p>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PanelAdmin({ sesion }) {
+  const savedDraft = useMemo(() => getSavedDraft(), []);
+  const pestanas = useMemo(() => PESTANAS.filter((p) => seccionPermitida(sesion.rol, p.id)), [sesion.rol]);
+
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const guardada = localStorage.getItem(TAB_STORAGE_KEY);
-      return PESTANAS.some((p) => p.id === guardada) ? guardada : "bingo-productos";
+      return PESTANAS.some((p) => p.id === guardada && seccionPermitida(sesion.rol, p.id)) ? guardada : "bingo-productos";
     } catch {
       return "bingo-productos";
     }
@@ -148,20 +177,6 @@ export default function AdminPanel() {
   const triggerSuccessAlert = (message) => notificar.exito(message);
   const triggerErrorAlert = (message) => notificar.error(message);
 
-  const handleLogin = (e) => {
-    e.preventDefault();
-    if (ADMIN_ACCESS_CODE && authInput === ADMIN_ACCESS_CODE) {
-      try {
-        localStorage.setItem(AUTH_STORAGE_KEY, "true");
-      } catch {}
-      setIsAuthenticated(true);
-      setAuthError(false);
-    } else {
-      setAuthError(true);
-      setAuthInput("");
-    }
-  };
-
   const fetchCategorias = async () => {
     try {
       const querySnapshot = await getDocs(collection(db, 'categorias'));
@@ -175,21 +190,12 @@ export default function AdminPanel() {
     }
   };
 
-  const handleLock = () => {
-    setIsAuthenticated(false);
-    setAuthInput("");
-  };
-
-  const handleLogout = () => {
-    try {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-    } catch {}
-    setIsAuthenticated(false);
-    setAuthInput("");
+  const handleLogout = async () => {
+    const ok = await confirmar({ titulo: "¿Cerrar sesión?", mensaje: "Tendrás que volver a iniciar sesión en este dispositivo.", textoConfirmar: "Cerrar sesión" });
+    if (ok) sesion.cerrarSesion();
   };
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     // La pantalla de carga se oculta en cuanto llegan los primeros datos (sin espera fija).
     const finCarga = () => setIsLoading(false);
     const unsubProd = onSnapshot(collection(db, "productos"), (snapshot) => {
@@ -208,7 +214,7 @@ export default function AdminPanel() {
       unsubInv();
       unsubCat();
     };
-  }, [isAuthenticated]);
+  }, []);
 
   const availableMissingCodes = useMemo(() => {
     const existingCodes = new Set(productos.map(p => String(p.codigo).padStart(2, '0')));
@@ -378,71 +384,11 @@ export default function AdminPanel() {
 
   const cerrarEliminar = () => setDeleteModal({ isOpen: false, type: null, id: null, name: "", isMultiple: false });
   const abrirCategorias = () => { setEditingCategory(null); setCatNombre(""); setCatSearch(""); setIsCategoryModalOpen(true); };
-  const pestanaActual = PESTANAS.find((p) => p.id === activeTab) || PESTANAS[0];
-
-  /* ───────────── Pantalla de acceso ───────────── */
-  if (!isAuthenticated) {
-    return (
-      <div className="bg-galaxia relative flex min-h-dvh items-center justify-center overflow-hidden px-4">
-        <CieloEstrellado />
-        <Planeta className="pointer-events-none absolute left-[6%] top-[10%] hidden h-28 w-28 animate-flotar sm:block" />
-        <Luna className="pointer-events-none absolute bottom-[12%] right-[10%] hidden h-16 w-16 animate-float sm:block" />
-
-        <div className="relative w-full max-w-sm animate-zoom-in">
-          <span className="washi washi-lavanda -top-3 left-10 -rotate-6" />
-          <span className="washi washi-chicle -top-3 right-10 rotate-6" />
-          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-aura sm:p-8">
-            <div className="flex justify-center"><Logo tamano="lg" subtitulo="panel de administración" /></div>
-
-            <div className="mt-7 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-lavanda-100 text-lavanda-600"><KeyRound className="h-5 w-5" /></span>
-              <h1 className="mt-3 text-2xl font-bold text-tinta">¡Hola de nuevo! 👋</h1>
-              <p className="text-sm text-tinta-500">Ingresa tu clave secreta para continuar.</p>
-            </div>
-
-            <form onSubmit={handleLogin} className="mt-6 space-y-4">
-              <div>
-                <input
-                  type="password"
-                  value={authInput}
-                  onChange={(e) => { setAuthInput(e.target.value); setAuthError(false); }}
-                  placeholder="Tu clave secreta"
-                  aria-label="Clave de acceso"
-                  className={`campo text-center text-lg tracking-widest ${authError ? "animate-shake border-red-300 bg-red-50" : ""}`}
-                  autoFocus
-                  required
-                />
-                <div className="mt-3 flex justify-center gap-1.5" aria-hidden="true">
-                  {[...Array(6)].map((_, i) => (
-                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-lavanda-400" : "w-2 bg-tinta-100"}`} />
-                  ))}
-                </div>
-              </div>
-              {authError && <p className="text-center text-sm font-bold text-red-500 animate-fade-in">Clave incorrecta, ¡inténtalo de nuevo! 🙈</p>}
-              <button type="submit" className="btn-primario w-full py-3.5 text-base"><Lock className="h-4 w-4" /> Entrar al panel</button>
-            </form>
-          </div>
-          <p className="mt-5 text-center text-xs font-semibold text-lavanda-200">Carolina Torres · Cosmos Cute 🪐</p>
-        </div>
-      </div>
-    );
-  }
+  const pestanaActual = pestanas.find((p) => p.id === activeTab) || pestanas[0];
+  const esAdmin = sesion.esAdmin;
 
   /* ───────────── Carga inicial ───────────── */
-  if (isLoading) {
-    return (
-      <div className="bg-galaxia relative flex min-h-dvh flex-col items-center justify-center gap-5 overflow-hidden px-4">
-        <CieloEstrellado />
-        <div className="animate-float"><Logo tamano="lg" conTexto={false} /></div>
-        <div className="relative w-56 text-center">
-          <p className="font-display text-lg font-semibold text-white">Preparando tu panel…</p>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <PantallaCarga texto="Preparando tu panel…" />;
 
   /* ───────────── Panel ───────────── */
   return (
@@ -455,7 +401,7 @@ export default function AdminPanel() {
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Secciones del panel">
           {!isSidebarCollapsed && <p className="px-3 pb-2 pt-1 text-[11px] font-bold uppercase tracking-widest text-tinta-300">Gestión</p>}
-          {PESTANAS.map((p) => {
+          {pestanas.map((p) => {
             const activa = p.id === activeTab;
             const Icono = p.icono;
             return (
@@ -476,9 +422,7 @@ export default function AdminPanel() {
           <a href="/" target="_blank" rel="noopener noreferrer" className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-menta-50 hover:text-menta-600 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Ver tienda">
             <Store className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Ver tienda"}
           </a>
-          <button onClick={handleLock} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-lavanda-50 hover:text-lavanda-600 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Bloquear">
-            <Lock className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Bloquear"}
-          </button>
+          <TarjetaUsuario sesion={sesion} compacta={isSidebarCollapsed} />
           <button onClick={handleLogout} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-500 transition hover:bg-red-50 hover:text-red-500 ${isSidebarCollapsed ? "justify-center" : ""}`} title="Cerrar sesión">
             <LogOut className="h-5 w-5 shrink-0" />{!isSidebarCollapsed && "Cerrar sesión"}
           </button>
@@ -499,7 +443,7 @@ export default function AdminPanel() {
             <p className="hidden text-xs font-bold uppercase tracking-widest text-tinta-300 sm:block">Panel Cosmos Cute</p>
             <h1 className="truncate text-lg font-bold leading-tight text-tinta sm:text-2xl">{pestanaActual.titulo}</h1>
           </div>
-          {activeTab === "inventario-general" && (
+          {activeTab === "inventario-general" && esAdmin && (
             <button onClick={abrirCategorias} className="btn-secundario px-3 py-2 text-sm sm:px-4">
               <Tags className="h-4 w-4 text-lavanda-500" /><span className="hidden sm:inline">Categorías</span>
             </button>
@@ -512,9 +456,9 @@ export default function AdminPanel() {
             {isMobileMenuOpen && (
               <>
                 <button className="fixed inset-0 z-10 cursor-default" onClick={() => setIsMobileMenuOpen(false)} aria-label="Cerrar menú" />
-                <div className="absolute right-0 top-12 z-20 w-52 overflow-hidden rounded-3xl border-2 border-tinta bg-white p-1.5 shadow-sticker animate-zoom-in">
+                <div className="absolute right-0 top-12 z-20 w-60 overflow-hidden rounded-3xl border-2 border-tinta bg-white p-1.5 shadow-sticker animate-zoom-in">
                   <a href="/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-700 hover:bg-menta-50"><Store className="h-4 w-4 text-menta-600" /> Ver tienda</a>
-                  <button onClick={() => { setIsMobileMenuOpen(false); handleLock(); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-tinta-700 hover:bg-lavanda-50"><Lock className="h-4 w-4 text-lavanda-500" /> Bloquear</button>
+                  <div className="border-b border-tinta-50 px-1.5 pb-1.5"><TarjetaUsuario sesion={sesion} /></div>
                   <button onClick={() => { setIsMobileMenuOpen(false); handleLogout(); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-red-500 hover:bg-red-50"><LogOut className="h-4 w-4" /> Cerrar sesión</button>
                 </div>
               </>
@@ -558,7 +502,7 @@ export default function AdminPanel() {
                 />
               )}
               {activeTab === "movimientos" && <Movimientos />}
-              {activeTab === "caja" && <Caja inventario={inventario} />}
+              {activeTab === "caja" && esAdmin && <Caja inventario={inventario} />}
               {activeTab === "pedidos-internos" && (
                 <PedidosInternos inventario={inventario} categorias={categorias} />
               )}
@@ -568,7 +512,8 @@ export default function AdminPanel() {
               {activeTab === "pedidos" && (
                 <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
               )}
-              {activeTab === "estadisticas" && (
+              {activeTab === "equipo" && esAdmin && <Equipo />}
+              {activeTab === "estadisticas" && esAdmin && (
                 <div className="flex flex-1 flex-col overflow-hidden p-2">
                   <Visitas />
                 </div>
@@ -581,7 +526,7 @@ export default function AdminPanel() {
       {/* Navegación inferior (móvil) */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-tinta/10 bg-white/95 backdrop-blur md:hidden" aria-label="Secciones del panel">
         <div className="no-scrollbar flex overflow-x-auto px-0.5 pt-1.5">
-          {PESTANAS.map((p) => {
+          {pestanas.map((p) => {
             const activa = p.id === activeTab;
             const Icono = p.icono;
             return (
@@ -718,6 +663,23 @@ export default function AdminPanel() {
             </div>
           </div>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Nombre y rol de la persona con la sesión abierta. */
+function TarjetaUsuario({ sesion, compacta = false }) {
+  const nombre = sesion.perfil?.nombre || sesion.usuario?.email || "";
+  const Icono = sesion.esAdmin ? Crown : ShieldCheck;
+  return (
+    <div className={`flex items-center gap-2.5 rounded-2xl px-2 py-2 ${compacta ? "justify-center" : ""}`} title={`${nombre} · ${sesion.esAdmin ? "Administrador" : "Empleado"}`}>
+      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${sesion.esAdmin ? "bg-lavanda-100 text-lavanda-600" : "bg-durazno-100 text-durazno-500"}`}><Icono className="h-4 w-4" /></span>
+      {!compacta && (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-tinta">{nombre}</p>
+          <p className="truncate text-[11px] font-semibold text-tinta-300">{sesion.esAdmin ? "Administrador · acceso total" : "Empleado"}</p>
+        </div>
       )}
     </div>
   );

@@ -5,12 +5,36 @@ import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } fr
 import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
+import { useSesionActual } from '../../lib/auth';
+
+// De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
+export const origenPedido = (p) => (p?.origen === 'interno' ? 'interno' : p?.estadoventa === 'bingo' ? 'bingo' : 'web');
+const ORIGENES = {
+  web: { texto: 'Web', icono: '🌐', clase: 'bg-cielo-100 text-cielo-400 border-cielo-200' },
+  interno: { texto: 'Interno', icono: '🪐', clase: 'bg-lavanda-100 text-lavanda-600 border-lavanda-200' },
+  bingo: { texto: 'Bingo', icono: '🎮', clase: 'bg-chicle-100 text-chicle-600 border-chicle-200' },
+};
+function EtiquetaOrigen({ pedido }) {
+  const o = ORIGENES[origenPedido(pedido)];
+  return (
+    <span className={`ml-1 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase ${o.clase}`} title={o.texto === 'Interno' ? 'Pedido creado por Cosmos desde el admin' : o.texto === 'Web' ? 'Pedido hecho por un cliente en la página web' : 'Pedido del bingo'}>
+      <span aria-hidden="true">{o.icono}</span>{o.texto}
+    </span>
+  );
+}
+
+// Datos de contacto que un empleado no puede ver
+const OCULTO = '🔒 Oculto';
+const ocultarContacto = (p) => ({ ...p, telefono: p.telefono ? OCULTO : '', correo: p.correo ? OCULTO : '', direccion: p.direccion ? OCULTO : '' });
 
 export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
+  // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
+  const { esAdmin } = useSesionActual();
   const [pedidos, setPedidos] = useState([]);
   const [inventario, setInventario] = useState([]);
   const [filtroEstado, setFiltroEstado] = useState("recibido");
   const [busqueda, setBusqueda] = useState("");
+  const [filtroOrigen, setFiltroOrigen] = useState("todos");
 
   const navigate = useNavigate();
   
@@ -74,7 +98,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
         // Ordenar los pedidos en orden de fecha y hora (más reciente primero)
         listaPedidos.sort((a, b) => obtenerTiempo(b) - obtenerTiempo(a));
 
-        setPedidos(listaPedidos);
+        setPedidos(esAdmin ? listaPedidos : listaPedidos.map(ocultarContacto));
       },
       (error) => {
         console.error("Error al escuchar pedidos en tiempo real:", error);
@@ -100,6 +124,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
   // Eliminar permanentemente un pedido cancelado en Firestore
   const eliminarPedidoCancelado = async (pedido) => {
+    if (!esAdmin) return triggerErrorAlert("Solo el administrador puede eliminar pedidos");
     if (!pedido?.firebaseId) return;
     try {
       await deleteDoc(doc(db, "pedidos", pedido.firebaseId));
@@ -190,6 +215,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
   };
 
   const abrirModalCancelar = (pedido) => {
+    if (!esAdmin) return;
     setPedidoACancelar(pedido);
     setMotivoCancelacion("");
     setIsModalCancelarOpen(true);
@@ -216,6 +242,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
   // FUNCIONALIDAD DE EDICIÓN DE PEDIDO
   const abrirModalEditar = (pedido) => {
+    if (!esAdmin) return;
     setPedidoAEditar(pedido);
     const productosNormalizados = Array.isArray(pedido.productos)
       ? pedido.productos.map(p => typeof p === 'object' ? { ...p } : { name: String(p), cantidad: 1, precio: 0 })
@@ -334,7 +361,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     const textoBusqueda = `${p.firebaseId || ""} ${p.id || ""} ${p.nombre || ""} ${p.apellido || ""} ${p.correo || ""} ${p.telefono || ""} ${p.barrio || ""} ${p.categoria || ""}`.toLowerCase();
     const coincideBusqueda = textoBusqueda.includes(busqueda.toLowerCase().trim());
 
-    return coincideEstado && coincideBusqueda;
+    const coincideOrigen = filtroOrigen === "todos" || origenPedido(p) === filtroOrigen;
+
+    return coincideEstado && coincideBusqueda && coincideOrigen;
   });
 
   const pestañas = [
@@ -345,7 +374,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     { id: "cancelado", label: "Cancelados", icon: "❌", siguienteEstado: null, textoBoton: null },
   ];
 
-  const permiteEditar = filtroEstado !== "enviado" && filtroEstado !== "cancelado";
+  const permiteEditar = esAdmin && filtroEstado !== "enviado" && filtroEstado !== "cancelado";
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-lavanda-50 to-chicle-50 text-tinta">
@@ -369,6 +398,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             className="w-full md:w-72 bg-white border border-rose-200 rounded-xl pl-9 pr-4 py-2 text-[11px] sm:text-xs font-bold text-tinta shadow-inner focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-500/20 transition-all"
           />
         </div>
+      </div>
+
+      {/* Filtro por origen del pedido */}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+        <span className="text-[11px] font-bold text-tinta-300">Origen:</span>
+        {[["todos", "Todos", "✨"], ["web", "Web", "🌐"], ["interno", "Internos", "🪐"], ["bingo", "Bingo", "🎮"]].map(([id, texto, icono]) => (
+          <button key={id} onClick={() => setFiltroOrigen(id)}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition ${filtroOrigen === id ? "border-lavanda-500 bg-lavanda-500 text-white" : "border-tinta-100 bg-white text-tinta-500 hover:border-lavanda-300"}`}>
+            {icono} {texto} <span className="opacity-70">{pedidos.filter(p => id === "todos" || origenPedido(p) === id).length}</span>
+          </button>
+        ))}
       </div>
 
       {/* Pestañas de Estados */}
@@ -461,7 +501,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         <h3 className={`text-xs font-extrabold truncate ${
                           esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-lavanda-600' : esTarjetaVerde ? 'text-menta-600' : 'text-tinta'
                         }`}>
-                          {pedido.nombre} {pedido.apellido} {pedido.origen === "interno" && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}
+                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} />
                         </h3>
                       </div>
                       <div className="flex items-center gap-2 text-xs text-tinta-500 min-w-0">
@@ -528,7 +568,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         </button>
                       )}
 
-                      {filtroEstado !== "enviado" && filtroEstado !== "cancelado" && (
+                      {esAdmin && filtroEstado !== "enviado" && filtroEstado !== "cancelado" && (
                         <button
                           onClick={() => abrirModalCancelar(pedido)}
                           className="w-8 h-8 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center justify-center text-xs shadow-2xs transition-all"
@@ -539,7 +579,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         </button>
                       )}
 
-                      {filtroEstado === "cancelado" && (
+                      {esAdmin && filtroEstado === "cancelado" && (
                         <button
                           onClick={() => eliminarPedidoCancelado(pedido)}
                           className="w-8 h-8 rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-2xs transition-all"
@@ -588,7 +628,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                         <h3 className={`text-xs font-extrabold transition-colors truncate ${
                           esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-lavanda-600 group-hover:text-lavanda-500' : esTarjetaVerde ? 'text-menta-600 group-hover:text-menta-600' : 'text-tinta group-hover:text-lavanda-500'
                         }`} title={`${pedido.nombre} ${pedido.apellido}`}>
-                          {pedido.nombre} {pedido.apellido} {pedido.origen === "interno" && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}
+                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} />
                         </h3>
                         <span className={`text-xs font-extrabold text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
@@ -652,7 +692,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                           <button
                             onClick={() => abrirModalCancelar(pedido)}
-                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
+                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate`}
                           >
                             Cancelar ❌
                           </button>
@@ -668,7 +708,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                           </button>
                           <button
                             onClick={() => eliminarPedidoCancelado(pedido)}
-                            className="w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate"
+                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate`}
                             title="Eliminar pedido cancelado"
                           >
                             <span>🗑️</span> <span className="truncate">Eliminar</span>
@@ -705,7 +745,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
 
                           <button
                             onClick={() => abrirModalCancelar(pedido)}
-                            className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
+                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate`}
                           >
                             Cancelar ❌
                           </button>
@@ -1145,9 +1185,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                 </div>
                 
                 <div className="border border-rose-100 rounded-2xl overflow-hidden divide-y divide-rose-50 bg-white shadow-xs">
-                  {pedidoSeleccionado.origen === 'interno' && (
-                    <p className="bg-lavanda-50 px-3 py-1.5 text-[11px] font-bold text-lavanda-600">🪐 Pedido interno de Cosmos Cute</p>
-                  )}
+                  <p className={`px-3 py-1.5 text-[11px] font-bold ${origenPedido(pedidoSeleccionado) === 'interno' ? 'bg-lavanda-50 text-lavanda-600' : origenPedido(pedidoSeleccionado) === 'bingo' ? 'bg-chicle-50 text-chicle-600' : 'bg-cielo-100 text-cielo-400'}`}>
+                    {origenPedido(pedidoSeleccionado) === 'interno' ? '🪐 Pedido interno creado por Cosmos Cute' : origenPedido(pedidoSeleccionado) === 'bingo' ? '🎮 Pedido del bingo' : '🌐 Pedido hecho por el cliente en la página web'}
+                  </p>
                   {pedidoSeleccionado.productos && pedidoSeleccionado.productos.length > 0 ? (
                     pedidoSeleccionado.productos.map((prod, idx) => {
                       const nombreProd = typeof prod === 'object' ? (prod.name || prod.nombre || 'Producto sin nombre') : prod;

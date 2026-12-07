@@ -4,7 +4,8 @@ import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
 import Notificaciones from './components/ui/Notificaciones';
 import { CartProvider } from './components/cartcontent/CartContext';
-import useContadorVisitas from './pages/estadisticas_web/useContadorVisitas';
+import useContadorVisitas, { detectarFuente } from './pages/estadisticas_web/useContadorVisitas';
+import { usePresenciaTienda } from './lib/presencia';
 
 // Las vistas secundarias y el panel de administración se descargan solo cuando se visitan.
 const CategoriasTotales = lazy(() => import('./components/CategoriasTotales'));
@@ -21,10 +22,14 @@ function CargandoAdmin() {
   );
 }
 
-// Registra una visita por sesión en la tienda pública (no en el panel de administración).
+const FUENTE_VISITA = detectarFuente();
+
+// Registra una visita por sesión y la presencia en vivo en la tienda pública (no en el panel).
 function ContadorVisitas() {
   const { pathname } = useLocation();
-  useContadorVisitas(!pathname.startsWith('/admin'));
+  const enTienda = !pathname.startsWith('/admin');
+  useContadorVisitas(enTienda);
+  usePresenciaTienda(enTienda, FUENTE_VISITA);
   return null;
 }
 

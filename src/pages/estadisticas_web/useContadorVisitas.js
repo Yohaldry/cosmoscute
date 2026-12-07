@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { doc, setDoc, increment } from "firebase/firestore/lite";
+import { doc, setDoc, addDoc, collection, increment, serverTimestamp } from "firebase/firestore/lite";
 import { db } from "../../firebaseTienda";
 
 // Fecha local YYYY-MM-DD (la misma clave que lee la vista de Estadísticas).
@@ -11,7 +11,7 @@ export const fechaLocalKey = (date = new Date()) => {
 };
 
 // Detecta de dónde viene la visita (?utm_source=... o el sitio de referencia).
-const detectarFuente = () => {
+export const detectarFuente = () => {
   try {
     const params = new URLSearchParams(window.location.search);
     // Un referer del propio sitio (recargas, navegación interna) cuenta como directo
@@ -54,6 +54,14 @@ export default function useContadorVisitas(activo = true) {
         { visitas: increment(1), fecha: hoy },
         { merge: true }
       ),
+      // Registro individual con fecha y hora para el historial diario de visitas
+      addDoc(collection(db, "visitas"), {
+        fecha: serverTimestamp(),
+        dia: hoy,
+        fuente,
+        dispositivo: /iPad|Tablet/.test(navigator.userAgent) ? "tablet" : /Mobi|iPhone|Android/.test(navigator.userAgent) ? "movil" : "computador",
+        entrada: window.location.pathname,
+      }),
     ]).catch((error) => {
       console.error("Error al registrar visita:", error);
       sessionStorage.removeItem("cosmos_visita_registrada");

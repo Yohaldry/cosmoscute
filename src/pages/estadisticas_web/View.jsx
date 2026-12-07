@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { collection, doc, getDocs, onSnapshot, query, where, documentId } from "firebase/firestore";
 import { db } from "../../firebase";
 import { ventasPorProducto } from "../../lib/finanzas";
+import EnVivo from "./EnVivo";
+import HistorialVisitas from "./HistorialVisitas";
 
 export default function View({ categorias, inventario, setIsAddModalOpen, setIsEditModalOpen, setEditingItemData }) {
   const [totalVisitas, setTotalVisitas] = useState(0);
@@ -377,6 +379,19 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
           >
             <span>🌐</span> Rendimiento Web
           </button>
+          {[["vivo", "🔴", "En vivo"], ["historial", "🗓️", "Historial de visitas"]].map(([id, icono, texto]) => (
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-[11px] font-extrabold whitespace-nowrap transition-all duration-300 ease-in-out ${
+                activeTab === id
+                  ? "bg-lavanda-500 text-white shadow-xs scale-[1.02]"
+                  : "text-tinta-500 hover:text-lavanda-600 hover:bg-white/60"
+              }`}
+            >
+              <span>{icono}</span> {texto}
+            </button>
+          ))}
           <button
             onClick={() => setActiveTab("inventario")}
             className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-[11px] font-extrabold whitespace-nowrap transition-all duration-300 ease-in-out ${
@@ -802,6 +817,9 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
 
           </div>
         )}
+
+        {activeTab === "vivo" && <EnVivo inventario={inventarioLocal} />}
+        {activeTab === "historial" && <HistorialVisitas />}
 
         {activeTab === "inventario" && (
           <div className="space-y-3 animate-fadeIn">

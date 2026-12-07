@@ -46,11 +46,11 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
       if (cantidad > stock) return notificar.aviso(`Solo hay ${stock} unidades disponibles.`);
       if (!motivo) return notificar.aviso('Selecciona el motivo del descargo.');
       if (motivo === 'USO INTERNO' && !autorizado.trim()) return notificar.aviso('Indica quién autoriza el uso interno.');
-      if (motivo === 'OTRO' && !detalle.trim()) return notificar.aviso('Escribe el detalle del motivo.');
+      if (['OBSEQUIO', 'USO INTERNO', 'OTRO'].includes(motivo) && !detalle.trim()) return notificar.aviso('Escribe el justificante del descargo.');
       if (motivo === 'ERROR DE INGRESO' && clave !== CLAVE_ERROR_INGRESO) return notificar.error('La clave del administrador no es correcta.');
       justificacion = motivo;
       if (motivo === 'USO INTERNO') justificacion += ` (Autorizado por: ${autorizado.trim()})`;
-      if (motivo === 'OTRO') justificacion += ` (${detalle.trim()})`;
+      if (['OBSEQUIO', 'USO INTERNO', 'OTRO'].includes(motivo)) justificacion += ` · ${detalle.trim()}`;
     }
 
     const ok = await confirmar({
@@ -139,7 +139,15 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
               </div>
               {motivo === 'USO INTERNO' && <div><label className="etiqueta">¿Quién lo autoriza?</label><input value={autorizado} onChange={(e) => setAutorizado(e.target.value)} className="campo" /></div>}
               {motivo === 'ERROR DE INGRESO' && <div><label className="etiqueta">Clave del administrador</label><input type="password" value={clave} onChange={(e) => setClave(e.target.value)} className="campo" /></div>}
-              {motivo === 'OTRO' && <div><label className="etiqueta">Detalle</label><input value={detalle} onChange={(e) => setDetalle(e.target.value)} className="campo" /></div>}
+              {['OBSEQUIO', 'USO INTERNO', 'OTRO'].includes(motivo) && (
+                <div>
+                  <label className="etiqueta">Justificante del descargo *</label>
+                  <textarea value={detalle} onChange={(e) => setDetalle(e.target.value)} rows={3}
+                    placeholder={motivo === 'OBSEQUIO' ? 'Ej. Regalo a la clienta Paula por su compra de cumpleaños' : motivo === 'USO INTERNO' ? 'Ej. Se usó para empacar los pedidos de la semana' : 'Explica el motivo del descargo'}
+                    className="campo resize-none" />
+                  <p className="mt-1 text-[11px] text-tinta-300">Queda guardado en el historial de movimientos del producto.</p>
+                </div>
+              )}
             </>
           )}
 
