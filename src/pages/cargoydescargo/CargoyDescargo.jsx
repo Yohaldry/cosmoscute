@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, doc, updateDoc, increment, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { optimizarImg } from '../../lib/cloudinary';
 import { PackagePlus, PackageMinus, Search, CheckCircle2, AlertCircle, Layers, Sparkles, ShieldAlert, X, History, Truck, Eye } from 'lucide-react';
 import Movimientos from '../movimientos/Movimientos';
 
@@ -241,7 +242,7 @@ export default function CargoyDescargo({ productoSeleccionadoProp }) {
                 return (
                   <div key={prod.id} ref={el => productRefs.current[prod.id] = el} onClick={() => { setSelectedProductId(prod.id); if (window.innerWidth < 1024) setIsMobileModalOpen(true); }} className={`bg-white border rounded-xl p-2.5 flex items-center gap-2.5 cursor-pointer transition-all ${isSelected ? 'border-pink-500 ring-1 ring-pink-400/30 bg-pink-50/40' : 'border-pink-100 hover:border-pink-300'}`}>
                     <div className="w-11 h-11 bg-pink-50 rounded-lg overflow-hidden flex-shrink-0 border border-pink-100 flex items-center justify-center">
-                      {prod.img ? <img src={prod.img} alt={prod.nombre} className="w-full h-full object-cover" /> : <span className="text-[7px] text-pink-300 font-bold">Sin foto</span>}
+                      {prod.img ? <img src={optimizarImg(prod.img, 120)} alt={prod.nombre} loading="lazy" className="w-full h-full object-cover" /> : <span className="text-[7px] text-pink-300 font-bold">Sin foto</span>}
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className="text-[7px] font-black px-1.5 py-0.2 rounded bg-pink-100 text-pink-700 uppercase">{prod.categoria || "General"}</span>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { asegurarUrlImagen, optimizarImg } from "../lib/cloudinary";
 import CargoyDescargo from '../pages/cargoydescargo/CargoyDescargo';
 import Movimientos from '../pages/movimientos/Movimientos';
 export default function InventarioGeneral({
@@ -118,6 +119,12 @@ const handleAddInventario = async (e) => {
         ? (Number(precioManual) || 0) 
         : (calculatedNewPrecio || 0);
 
+      // Las fotos se suben a Cloudinary y en Firestore solo se guarda la URL
+      const [urlImg, urlImg1] = await Promise.all([
+        asegurarUrlImagen(fileImg),
+        asegurarUrlImagen(fileImg1),
+      ]);
+
       await addDoc(collection(db, "inventario"), {
         nombre: String(nombre).trim(),
         proveedor: String(proveedor).trim(),
@@ -135,8 +142,8 @@ const handleAddInventario = async (e) => {
         porcentajeDescuento: Number(porcentajeDescuento) || 0,
         estado: Boolean(estado),
         fechaIngreso: new Date().toLocaleDateString(),
-        img: fileImg || "",
-        img1: fileImg1 || "",
+        img: urlImg || "",
+        img1: urlImg1 || "",
         createdAt: new Date()
       });
 
@@ -202,6 +209,12 @@ const handleUpdateInventario = async (e) => {
     const descPorcentaje = Number(editingItemData.porcentajeDescuento || 0);
     const precioConDescuentoCalculado = Math.round(precioFinalParaGuardar * (1 - descPorcentaje / 100));
 
+    // Fotos nuevas (o antiguas aún en base64) se suben a Cloudinary; en Firestore solo va la URL
+    const [urlImg, urlImg1] = await Promise.all([
+      asegurarUrlImagen(editFileImg || editingItemData.img || ""),
+      asegurarUrlImagen(editFileImg1 || editingItemData.img1 || ""),
+    ]);
+
     // Objeto limpio con los datos que se enviarán a Firebase Firestore
     const datosActualizados = {
       nombre: editingItemData.nombre,
@@ -222,8 +235,8 @@ const handleUpdateInventario = async (e) => {
       promocion: editingItemData.promocion === "true" || editingItemData.promocion === true ? "true" : "false",
 
       // Si seleccionaste una foto nueva la usa, de lo contrario mantiene la existente
-      img: editFileImg ? editFileImg : (editingItemData.img || ""),
-      img1: editFileImg1 ? editFileImg1 : (editingItemData.img1 || "")
+      img: urlImg,
+      img1: urlImg1
     };
 
     // Usamos setDoc con { merge: true } para que si el campo 'promocion' no existía, lo cree automáticamente
@@ -1210,7 +1223,7 @@ const handleUpdateInventario = async (e) => {
             <div className="bg-slate-50 p-2 rounded-2xl border border-slate-100 flex items-center gap-3">
               <div className="w-16 h-16 rounded-xl overflow-hidden border-2 border-white shadow-xs bg-white flex items-center justify-center shrink-0">
                 <img
-                  src={images[detailImgIndex] || images[0]}
+                  src={optimizarImg(images[detailImgIndex] || images[0], 300)}
                   alt="Vista previa"
                   className="w-full h-full object-contain"
                   loading="lazy"
@@ -1227,7 +1240,7 @@ const handleUpdateInventario = async (e) => {
                         onClick={() => setDetailImgIndex(idx)}
                         className={`w-8 h-8 rounded-lg overflow-hidden border transition-all cursor-pointer bg-white ${detailImgIndex === idx ? 'border-[#7C69EF] ring-2 ring-[#7C69EF]/20 scale-105' : 'border-slate-200 opacity-60'}`}
                       >
-                        <img src={imgSrc} alt={`Min ${idx}`} className="w-full h-full object-contain" />
+                        <img src={optimizarImg(imgSrc, 120)} alt={`Min ${idx}`} loading="lazy" className="w-full h-full object-contain" />
                       </button>
                     ))}
                   </div>

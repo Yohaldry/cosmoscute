@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { db } from '../../firebase';
+import { asegurarUrlImagen, optimizarImg } from '../../lib/cloudinary';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { Sparkles, Plus, Trash2, Edit3, Image as ImageIcon, Tag, Layers, X, Check, Upload, AlertCircle, Percent } from 'lucide-react';
 
@@ -30,6 +31,8 @@ export default function BannersPromociones({ triggerSuccessAlert, triggerErrorAl
     producto9: '',
     producto10: ''
   });
+
+  const [guardando, setGuardando] = useState(false);
 
   // Cargar datos de Firestore
   const fetchBanners = async () => {
@@ -142,13 +145,17 @@ export default function BannersPromociones({ triggerSuccessAlert, triggerErrorAl
   // Guardar (Crear o Actualizar) en Firebase
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
+    setGuardando(true);
     try {
+      // La imagen se sube a Cloudinary y en Firestore solo se guarda la URL
+      const datos = { ...formData, imagen: await asegurarUrlImagen(formData.imagen) };
       if (currentBanner) {
         const docRef = doc(db, 'bannerspromociones', currentBanner);
-        await updateDoc(docRef, formData);
+        await updateDoc(docRef, datos);
         if (triggerSuccessAlert) triggerSuccessAlert("Banner actualizado exitosamente");
       } else {
-        await addDoc(collection(db, 'bannerspromociones'), formData);
+        await addDoc(collection(db, 'bannerspromociones'), datos);
         if (triggerSuccessAlert) triggerSuccessAlert("Banner creado exitosamente");
       }
       setIsModalOpen(false);
@@ -156,6 +163,8 @@ export default function BannersPromociones({ triggerSuccessAlert, triggerErrorAl
     } catch (error) {
       console.error("Error al guardar el banner:", error);
       if (triggerErrorAlert) triggerErrorAlert("Hubo un error al guardar el banner.");
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -265,7 +274,7 @@ export default function BannersPromociones({ triggerSuccessAlert, triggerErrorAl
                       <td className="py-4 px-6">
                         <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shadow-inner">
                           {item.imagen ? (
-                            <img src={item.imagen} alt={item.titulo} className="w-full h-full object-cover" />
+                            <img src={optimizarImg(item.imagen, 120)} alt={item.titulo} loading="lazy" className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-slate-400">
                               <ImageIcon className="w-5 h-5" />
@@ -508,10 +517,11 @@ export default function BannersPromociones({ triggerSuccessAlert, triggerErrorAl
                 </button>
                 <button
                   type="submit"
-                  className="bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white font-extrabold text-xs px-6 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2"
+                  disabled={guardando}
+                  className="bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white font-extrabold text-xs px-6 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Guardar Banner</span>
+                  <span>{guardando ? 'Guardando...' : 'Guardar Banner'}</span>
                 </button>
               </div>
 

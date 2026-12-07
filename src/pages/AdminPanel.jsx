@@ -10,6 +10,7 @@ const Visitas = lazy(() => import("./estadisticas_web/View"));
 const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromociones'));
 const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
 const CargoyDescargo = lazy(() => import('./cargoydescargo/CargoyDescargo'));
+const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
 
 const CargandoPestana = () => (
   <div className="flex flex-1 h-64 items-center justify-center">
@@ -726,6 +727,11 @@ export default function AdminPanel() {
             </button>
           )}
         </header>
+
+        {/* Aviso para migrar a Cloudinary las fotos antiguas guardadas en base64 */}
+        <Suspense fallback={null}>
+          <MigrarImagenes inventario={inventario} />
+        </Suspense>
 
         {/* CONTENEDOR */}
         <main className="flex-1 p-1.5 md:p-3 overflow-hidden flex flex-col">
