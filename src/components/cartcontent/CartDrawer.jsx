@@ -1,10 +1,14 @@
-import { useState } from 'react';
-import { X, Trash2, ShoppingBag, Truck, Store, Sparkles, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
 import { useCart } from './CartContext';
 import { db } from '../../firebaseTienda';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore/lite';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import { formatearPrecio } from '../../lib/tienda';
+import { notificar } from '../ui/Notificaciones';
 import emailjs from '@emailjs/browser';
+
+const COSTO_ENVIO = 10000;
 
 const initialFormData = {
   nombre: '',
@@ -17,30 +21,60 @@ const initialFormData = {
   quienrecibe: ''
 };
 
+function Campo({ etiqueta, className = '', ...props }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="etiqueta">{etiqueta}</span>
+      <input {...props} className="campo uppercase placeholder:normal-case" />
+    </label>
+  );
+}
+
+function Pasos({ paso }) {
+  const pasos = ['Carrito', 'Tus datos', '¡Listo!'];
+  return (
+    <ol className="flex items-center gap-2 px-5 pb-3">
+      {pasos.map((p, i) => (
+        <li key={p} className="flex flex-1 items-center gap-2">
+          <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 text-[11px] font-black transition-colors ${i <= paso ? 'border-tinta bg-chicle-300 text-tinta' : 'border-tinta-100 bg-white text-tinta-300'}`}>{i + 1}</span>
+          <span className={`hidden font-display text-xs font-semibold min-[380px]:inline ${i <= paso ? 'text-tinta' : 'text-tinta-300'}`}>{p}</span>
+          {i < pasos.length - 1 && <span className={`h-0.5 flex-1 rounded-full transition-colors ${i < paso ? 'bg-chicle-300' : 'bg-tinta-100'}`} />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function CartDrawer() {
-  const { cartItems, addToCart, removeFromCart, deleteItem, totalItems, productsPrice, isCartOpen, setIsCartOpen } = useCart();
-  
-  // Estados para vistas, alertas y tipo de entrega ('envio' o 'tienda')
-  const [tipoEntrega, setTipoEntrega] = useState('envio'); // Por defecto envío
+  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, totalItems, productsPrice, isCartOpen, setIsCartOpen } = useCart();
+
+  // Tipo de entrega ('envio' o 'tienda')
+  const [tipoEntrega, setTipoEntrega] = useState('envio');
   const [showCheckoutForm, setShowCheckoutForm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [successAlert, setSuccessAlert] = useState(false);
-
-  // Costo de envío dinámico (10.000 COP si es envío, 0 si pasa a recoger)
-  const shippingCost = tipoEntrega === 'envio' ? 10000 : 0;
-  const totalPrice = productsPrice + shippingCost;
-
-  // Estados para los campos de datos personales del cliente
   const [formData, setFormData] = useState(initialFormData);
 
+  // Costo de envío dinámico (10.000 COP si es envío, 0 si pasa a recoger)
+  const shippingCost = tipoEntrega === 'envio' ? COSTO_ENVIO : 0;
+  const totalPrice = productsPrice + shippingCost;
+  const paso = successAlert ? 2 : showCheckoutForm ? 1 : 0;
+
+  // Bloquea el scroll de la página y permite cerrar con Escape
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const tecla = (e) => { if (e.key === 'Escape') handleClose(); };
+    window.addEventListener('keydown', tecla);
+    return () => { document.body.style.overflow = anterior; window.removeEventListener('keydown', tecla); };
+  });
+
   const handleInputChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value.toUpperCase()
-    });
+    setFormData({ ...formData, [e.target.name]: e.target.value.toUpperCase() });
   };
 
-  // Función para enviar el correo mediante EmailJS
+  // Envía el correo de confirmación mediante EmailJS
   const enviarCorreoCliente = async (datosOrden) => {
     try {
       const detalleProductosHTML = datosOrden.productos
@@ -64,21 +98,9 @@ export default function CartDrawer() {
         web_url: 'https://www.cosmoscute.com'
       };
 
-      const response = await emailjs.send(
-        'service_qkvvba6',   // ID del servicio Gmail
-        'template_zw4j7lg',   // ID de la plantilla
-        templateParams,
-        {
-          publicKey: 'kPMeA1fNIYKxqISZB',
-        }
-      );
-
-      console.log("✅ Correo enviado exitosamente con EmailJS:", response.status, response.text);
+      await emailjs.send('service_qkvvba6', 'template_zw4j7lg', templateParams, { publicKey: 'kPMeA1fNIYKxqISZB' });
     } catch (error) {
-      console.error("❌ Error en EmailJS:", error);
-      if (error && error.text) {
-        console.error("Detalle del error de EmailJS:", error.text);
-      }
+      console.error('❌ Error en EmailJS:', error?.text || error);
     }
   };
 
@@ -108,26 +130,22 @@ export default function CartDrawer() {
       })),
       cantidadPartidas: totalItems,
       precio: totalPrice,
-      estado: "recibido",
-      estadoventa: "venta"
+      estado: 'recibido',
+      estadoventa: 'venta'
     };
 
     try {
-      await addDoc(collection(db, "pedidos"), nuevaOrden);
+      await addDoc(collection(db, 'pedidos'), nuevaOrden);
       await enviarCorreoCliente(nuevaOrden);
-
-      // Limpia productos del carrito y datos del formulario
-      [...cartItems].forEach(item => deleteItem(item.id));
+      vaciarCarrito();
       setFormData(initialFormData);
       setTipoEntrega('envio');
-
-      setIsLoading(false);
       setSuccessAlert(true);
-
     } catch (error) {
-      console.error("Error al procesar el pedido:", error);
+      console.error('Error al procesar el pedido:', error);
+      notificar.error('No pudimos procesar tu pedido. Revisa tu conexión e inténtalo de nuevo.');
+    } finally {
       setIsLoading(false);
-      alert("Hubo un error al procesar tu pedido. Inténtalo de nuevo.");
     }
   };
 
@@ -138,238 +156,162 @@ export default function CartDrawer() {
     setIsCartOpen(false);
   };
 
-  const handleClose = () => {
-    if (!successAlert) {
-      setShowCheckoutForm(false);
-      setIsCartOpen(false);
-    }
-  };
+  function handleClose() {
+    if (successAlert) return handleCloseSuccess();
+    setShowCheckoutForm(false);
+    setIsCartOpen(false);
+  }
 
   return (
-    <div className={`fixed inset-0 z-50 overflow-hidden transition-opacity duration-300 ${isCartOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={handleClose} />
+    <div className={`fixed inset-0 z-50 ${isCartOpen ? 'pointer-events-auto' : 'pointer-events-none'}`} aria-hidden={!isCartOpen}>
+      {/* Fondo */}
+      <div className={`absolute inset-0 bg-tinta-900/40 backdrop-blur-sm transition-opacity duration-300 ${isCartOpen ? 'opacity-100' : 'opacity-0'}`} onClick={handleClose} />
 
-      <div className={`absolute inset-x-0 bottom-0 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:bottom-auto w-full sm:w-screen sm:max-w-md h-[60vh] sm:h-[calc(100vh-1rem)] sm:my-2 sm:mr-2 flex transform transition-transform duration-300 ease-out ${
-        isCartOpen ? 'translate-y-0 sm:translate-x-0' : 'translate-y-full sm:translate-y-0 sm:translate-x-full'
-      }`}>
-        <div className="w-full h-full bg-[#181022]/95 backdrop-blur-2xl border-t sm:border-t-0 sm:border-l border-purple-500/20 text-white shadow-2xl flex flex-col rounded-t-3xl sm:rounded-l-3xl sm:rounded-tr-none overflow-hidden relative">
-          
-          {successAlert && (
-            <div className="absolute inset-0 z-50 bg-[#181022]/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-pink-500 to-purple-500 flex items-center justify-center text-white shadow-lg shadow-pink-500/40 mb-4 animate-bounce">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-              <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-wide flex items-center gap-1.5">
-                ¡Pedido Exitoso! <Sparkles className="w-4 h-4 text-pink-400 animate-pulse" />
-              </h3>
-              <p className="text-xs sm:text-sm text-purple-200/90 mt-2 max-w-xs leading-relaxed">
-                Tu pedido ha sido procesado con éxito. Hemos enviado un correo electrónico con los detalles y un enlace para que sigas explorando <a href="https://www.cosmoscute.com" target="_blank" rel="noopener noreferrer" className="text-pink-400 font-bold underline">www.cosmoscute.com</a>.
-              </p>
-              <button
-                type="button"
-                onClick={handleCloseSuccess}
-                className="mt-6 w-full max-w-xs bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white py-3 rounded-2xl text-xs font-black tracking-wide shadow-lg shadow-pink-500/25 transition-all uppercase"
-              >
-                Aceptar
-              </button>
-            </div>
-          )}
+      {/* Panel: hoja inferior en teléfono, panel lateral en computadora */}
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Carrito de compras"
+        className={`absolute inset-x-0 bottom-0 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-5xl border-2 border-b-0 border-tinta bg-papel shadow-flotante transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)] sm:inset-y-3 sm:left-auto sm:right-3 sm:max-h-none sm:w-[440px] sm:rounded-4xl sm:border-b-2 ${
+          isCartOpen ? 'translate-y-0 sm:translate-x-0' : 'translate-y-full sm:translate-x-[110%] sm:translate-y-0'
+        }`}
+      >
+        <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-tinta-100 sm:hidden" aria-hidden="true" />
 
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-2.5 sm:px-6 sm:py-4 border-b border-purple-500/20 bg-purple-950/40 backdrop-blur-md flex-shrink-0">
-            <div className="flex items-center gap-2">
-              {showCheckoutForm && !successAlert && (
-                <button type="button" onClick={() => setShowCheckoutForm(false)} className="p-1 rounded-lg bg-purple-500/20 text-purple-200 hover:text-white transition-colors mr-1 cursor-pointer">
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              )}
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-purple-500/20 border border-purple-400/30 flex items-center justify-center text-pink-300 shadow-inner">
-                <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-400" />
-              </div>
-              <div>
-                <h2 className="text-xs sm:text-sm font-extrabold tracking-tight text-white flex items-center gap-1.5 uppercase">
-                  {showCheckoutForm ? 'Tus Datos' : 'Tu Carrito'} <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-pink-400 animate-pulse" />
-                </h2>
-                <span className="text-[10px] text-purple-300/80 font-medium uppercase">
-                  {showCheckoutForm ? 'Información para el pedido' : `${totalItems} ${totalItems === 1 ? 'producto' : 'productos'}`}
-                </span>
-              </div>
-            </div>
-            <button type="button" onClick={handleClose} className="p-1.5 sm:p-2 rounded-full bg-purple-500/10 hover:bg-purple-500/20 text-purple-200 hover:text-white transition-colors border border-purple-500/20 cursor-pointer">
-              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        {/* Encabezado */}
+        <header className="flex items-center gap-3 px-5 pb-3 pt-3 sm:pt-5">
+          {showCheckoutForm && !successAlert ? (
+            <button type="button" onClick={() => setShowCheckoutForm(false)} className="grid h-10 w-10 place-items-center rounded-xl border border-tinta-100 bg-white text-tinta transition hover:-translate-x-0.5" aria-label="Volver al carrito">
+              <ArrowLeft className="h-4 w-4" />
             </button>
-          </div>
-
-          {!showCheckoutForm ? (
-            <>
-              <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-2 sm:space-y-3 custom-scrollbar">
-                {cartItems.length === 0 ? (
-                  <div className="text-center py-12 sm:py-24 text-purple-300/60 space-y-2">
-                    <div className="w-12 h-12 sm:w-16 sm:h-16 mx-auto rounded-xl sm:rounded-2xl bg-purple-900/30 border border-purple-500/20 flex items-center justify-center">
-                      <ShoppingBag className="w-6 h-6 sm:w-8 sm:h-8 text-pink-400/60" />
-                    </div>
-                    <p className="text-[11px] sm:text-xs font-semibold tracking-wide uppercase">Tu carrito está vacío</p>
-                  </div>
-                ) : (
-                  <>
-                    {/* Selector de Método de Entrega */}
-                    <div className="bg-purple-900/20 border border-purple-500/30 p-2.5 rounded-2xl mb-3">
-                      <label className="block text-[10px] text-purple-300 font-extrabold mb-2 uppercase tracking-wider text-center">
-                        Selecciona el método de entrega:
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTipoEntrega('envio')}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all border cursor-pointer ${
-                            tipoEntrega === 'envio'
-                              ? 'bg-gradient-to-r from-pink-500 to-purple-600 border-pink-400 text-white shadow-lg shadow-pink-500/20'
-                              : 'bg-purple-950/40 border-purple-500/20 text-purple-300 hover:bg-purple-900/40'
-                          }`}
-                        >
-                          <Truck className="w-3.5 h-3.5" /> Envio (+$10k)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTipoEntrega('tienda')}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all border cursor-pointer ${
-                            tipoEntrega === 'tienda'
-                              ? 'bg-gradient-to-r from-pink-500 to-purple-600 border-pink-400 text-white shadow-lg shadow-pink-500/20'
-                              : 'bg-purple-950/40 border-purple-500/20 text-purple-300 hover:bg-purple-900/40'
-                          }`}
-                        >
-                          <Store className="w-3.5 h-3.5" /> Recoger ($0)
-                        </button>
-                      </div>
-                    </div>
-
-                    {cartItems.map((item) => (
-                      <div key={item.id} className="flex items-center gap-2.5 sm:gap-3.5 bg-purple-900/25 backdrop-blur-md p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-purple-500/20 shadow-md">
-                        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg sm:rounded-xl overflow-hidden bg-purple-950/50 border border-purple-500/20 flex-shrink-0">
-                          <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="w-full h-full object-cover" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <h4 className="text-[11px] sm:text-xs font-bold text-white truncate uppercase">{item.nombre || item.name}</h4>
-                          <p className="text-pink-300 text-[11px] sm:text-xs font-black mt-0.5">${(item.price * item.quantity).toLocaleString()}</p>
-                          <div className="flex items-center gap-2 mt-1.5">
-                            <button type="button" onClick={() => removeFromCart(item.id)} className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-purple-500/20 border border-purple-400/20 flex items-center justify-center text-purple-200 hover:bg-purple-500/40 cursor-pointer">-</button>
-                            <span className="text-[11px] sm:text-xs font-extrabold text-white px-1">{item.quantity}</span>
-                            <button type="button" onClick={() => addToCart(item)} className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-purple-500/20 border border-purple-400/20 flex items-center justify-center text-purple-200 hover:bg-purple-500/40 cursor-pointer">+</button>
-                          </div>
-                        </div>
-                        <button type="button" onClick={() => deleteItem(item.id)} className="text-purple-400/60 hover:text-red-400 p-1.5 cursor-pointer">
-                          <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
-
-              {cartItems.length > 0 && (
-                <div className="p-3.5 sm:p-6 border-t border-purple-500/20 bg-purple-950/40 backdrop-blur-md space-y-2 sm:space-y-3 flex-shrink-0">
-                  <div className="flex justify-between items-center text-[11px] sm:text-xs text-purple-200/80 uppercase">
-                    <span>Subtotal productos:</span>
-                    <span className="font-semibold">${productsPrice.toLocaleString()} COP</span>
-                  </div>
-                  <div className="flex justify-between items-center text-[11px] sm:text-xs text-purple-200/80 uppercase">
-                    <span className="flex items-center gap-1">
-                      {tipoEntrega === 'envio' ? <Truck className="w-3 h-3 text-pink-400"/> : <Store className="w-3 h-3 text-pink-400"/>} 
-                      {tipoEntrega === 'envio' ? 'Costo de envío:' : 'Recoger en tienda:'}
-                    </span>
-                    <span className="font-semibold">${shippingCost.toLocaleString()} COP</span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs sm:text-sm pt-2 border-t border-purple-500/20 uppercase">
-                    <span className="text-white font-extrabold">Total a pagar:</span>
-                    <span className="text-sm sm:text-base font-black text-pink-300">${totalPrice.toLocaleString()} COP</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowCheckoutForm(true)}
-                    className="w-full bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl text-[11px] sm:text-xs font-black tracking-wide shadow-lg shadow-pink-500/25 transition-all flex items-center justify-center gap-2 mt-1 uppercase cursor-pointer"
-                  >
-                    <span>Siguiente</span> <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  </button>
-                </div>
-              )}
-            </>
           ) : (
-            <form onSubmit={handleFinalizeOrder} className="flex-1 flex flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 text-xs">
-                
-                <div className="bg-purple-900/30 border border-purple-500/30 p-2.5 rounded-xl flex items-center justify-between">
-                  <span className="text-[10px] text-purple-300 font-bold uppercase">Método elegido:</span>
-                  <span className="text-[11px] font-black text-pink-300 uppercase">
-                    {tipoEntrega === 'envio' ? '🚚 Envío a domicilio (+$10.000)' : '🛍️ Recoger en tienda ($0)'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Nombre *</label>
-                    <input type="text" name="nombre" required placeholder="Ej. JUAN" value={formData.nombre} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Apellido *</label>
-                    <input type="text" name="apellido" required placeholder="Ej. PÉREZ" value={formData.apellido} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Teléfono *</label>
-                    <input type="tel" name="telefono" required placeholder="Ej. 3332548430" value={formData.telefono} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-400" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Correo electrónico *</label>
-                    <input type="email" name="correo" required placeholder="TUCORREO@GMAIL.COM" value={formData.correo} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                  </div>
-                </div>
-
-                {tipoEntrega === 'envio' ? (
-                  <>
-                    <div>
-                      <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Dirección exacta *</label>
-                      <input type="text" name="direccion" required placeholder="Ej. CALLE 23 #23-09" value={formData.direccion} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Barrio *</label>
-                        <input type="text" name="barrio" required placeholder="Ej. ROSALES" value={formData.barrio} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">Ciudad *</label>
-                        <input type="text" name="ciudad" required placeholder="Ej. CÚCUTA" value={formData.ciudad} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="bg-purple-950/60 border border-purple-500/20 p-3 rounded-xl text-purple-200 text-center text-[11px]">
-                    📍 <strong className="text-pink-300">Recogida en tienda seleccionada:</strong> No se solicitarán datos de dirección de entrega. Te notificaremos cuando tu pedido esté listo para retirar.
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-[10px] text-purple-300 font-semibold mb-1 uppercase">¿Quién recibe / retira? *</label>
-                  <input type="text" name="quienrecibe" required placeholder="Ej. TITULAR / FAMILIAR" value={formData.quienrecibe} onChange={handleInputChange} className="w-full bg-purple-900/30 border border-purple-500/30 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-pink-400" />
-                </div>
-              </div>
-
-              <div className="p-3.5 sm:p-6 border-t border-purple-500/20 bg-purple-950/40 backdrop-blur-md flex-shrink-0">
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl text-[11px] sm:text-xs font-black tracking-wide shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 uppercase disabled:opacity-50 cursor-pointer"
-                >
-                  <span>{isLoading ? 'PROCESANDO...' : 'FINALIZAR PEDIDO'}</span> <Sparkles className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </form>
+            <span className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-chicle-200 text-tinta"><ShoppingBag className="h-5 w-5" /></span>
           )}
+          <div className="flex-1 leading-tight">
+            <h2 className="font-display text-xl font-semibold text-tinta">{successAlert ? '¡Pedido enviado!' : showCheckoutForm ? 'Tus datos' : 'Tu carrito'}</h2>
+            <p className="text-xs text-tinta-300">{successAlert ? 'Gracias por tu compra' : showCheckoutForm ? 'Casi listo, solo un paso más' : `${totalItems} ${totalItems === 1 ? 'producto' : 'productos'}`}</p>
+          </div>
+          <button type="button" onClick={handleClose} className="grid h-10 w-10 place-items-center rounded-xl text-tinta-300 transition hover:bg-tinta-50 hover:text-tinta" aria-label="Cerrar carrito">
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        {cartItems.length > 0 || successAlert ? <Pasos paso={paso} /> : null}
+        <div className="h-px bg-[repeating-linear-gradient(90deg,#E9E3F1_0_8px,transparent_8px_14px)]" />
 
-        </div>
-      </div>
+        {/* Éxito */}
+        {successAlert ? (
+          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center animate-zoom-in">
+            <span className="grid h-20 w-20 place-items-center rounded-3xl border-2 border-tinta bg-menta-200 shadow-sticker animate-float"><PartyPopper className="h-9 w-9 text-tinta" /></span>
+            <h3 className="mt-5 font-display text-2xl font-bold text-tinta">¡Pedido recibido! 🎉</h3>
+            <p className="mt-2 max-w-xs text-sm leading-relaxed text-tinta-500">
+              Te enviamos un correo con el detalle de tu pedido. Muy pronto te contactaremos por WhatsApp para coordinar el pago y la entrega. 💌
+            </p>
+            <button type="button" onClick={handleCloseSuccess} className="btn-primario mt-6 w-full max-w-xs py-3.5">Seguir comprando</button>
+          </div>
+        ) : !showCheckoutForm ? (
+          <>
+            <div className="scroll-suave flex-1 overflow-y-auto px-5 py-4">
+              {cartItems.length === 0 ? (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center text-center">
+                  <span className="grid h-20 w-20 rotate-[-6deg] place-items-center rounded-3xl border-2 border-dashed border-tinta-300 bg-white text-4xl">🛍️</span>
+                  <p className="mt-4 font-display text-lg font-semibold text-tinta">Tu carrito está vacío</p>
+                  <p className="text-sm text-tinta-300">¡Llénalo de cositas lindas!</p>
+                  <button onClick={handleClose} className="btn-primario mt-5">Explorar productos</button>
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {cartItems.map((item) => (
+                    <li key={item.id} className="flex gap-3 rounded-3xl border border-tinta-100 bg-white p-2.5 animate-fade-up">
+                      <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 shrink-0 rounded-2xl bg-chicle-50 object-cover" />
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{item.nombre || item.name}</h4>
+                          <button type="button" onClick={() => deleteItem(item.id)} className="-mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-tinta-300 transition hover:bg-chicle-50 hover:text-chicle-600" aria-label="Quitar del carrito">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <p className="text-xs text-tinta-300">{formatearPrecio(item.price)} c/u</p>
+                        <div className="mt-auto flex items-center justify-between pt-1.5">
+                          <div className="flex items-center rounded-xl border border-tinta-100 bg-papel">
+                            <button type="button" onClick={() => removeFromCart(item.id)} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90" aria-label="Menos"><Minus className="h-3.5 w-3.5" /></button>
+                            <span className="w-6 text-center text-sm font-black text-tinta">{item.quantity}</span>
+                            <button type="button" onClick={() => addToCart(item, { silencioso: true })} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90" aria-label="Más"><Plus className="h-3.5 w-3.5" /></button>
+                          </div>
+                          <span className="font-display text-base font-bold text-tinta">{formatearPrecio(item.price * item.quantity)}</span>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {cartItems.length > 0 && (
+              <footer className="space-y-3 border-t border-tinta-100 bg-white px-5 pb-6 pt-4 sm:rounded-b-4xl sm:pb-5">
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Método de entrega">
+                  {[
+                    { id: 'envio', icono: Truck, titulo: 'Envío', sub: `+${formatearPrecio(COSTO_ENVIO)}` },
+                    { id: 'tienda', icono: Store, titulo: 'Recoger', sub: 'Gratis' },
+                  ].map((op) => (
+                    <button key={op.id} type="button" role="radio" aria-checked={tipoEntrega === op.id} onClick={() => setTipoEntrega(op.id)}
+                      className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-left transition ${tipoEntrega === op.id ? 'border-tinta bg-chicle-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
+                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${tipoEntrega === op.id ? 'bg-chicle-300 text-tinta' : 'bg-tinta-50 text-tinta-300'}`}><op.icono className="h-4 w-4" /></span>
+                      <span className="leading-tight">
+                        <span className="block font-display text-sm font-semibold text-tinta">{op.titulo}</span>
+                        <span className="text-xs text-tinta-300">{op.sub}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <dl className="space-y-1 text-sm">
+                  <div className="flex justify-between text-tinta-500"><dt>Subtotal</dt><dd className="font-bold">{formatearPrecio(productsPrice)}</dd></div>
+                  <div className="flex justify-between text-tinta-500"><dt>{tipoEntrega === 'envio' ? 'Envío' : 'Recoger en tienda'}</dt><dd className="font-bold">{shippingCost ? formatearPrecio(shippingCost) : 'Gratis'}</dd></div>
+                  <div className="flex items-end justify-between border-t border-dashed border-tinta-100 pt-2"><dt className="font-display font-semibold text-tinta">Total</dt><dd className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</dd></div>
+                </dl>
+                <button type="button" onClick={() => setShowCheckoutForm(true)} className="btn-primario w-full py-3.5 text-base">
+                  Continuar <ArrowRight className="h-4 w-4" />
+                </button>
+              </footer>
+            )}
+          </>
+        ) : (
+          <form onSubmit={handleFinalizeOrder} className="flex min-h-0 flex-1 flex-col">
+            <div className="scroll-suave flex-1 space-y-4 overflow-y-auto px-5 py-4 animate-fade-in">
+              <div className="flex items-center gap-3 rounded-2xl bg-lavanda-50 p-3 text-sm">
+                {tipoEntrega === 'envio' ? <Truck className="h-5 w-5 text-lavanda-500" /> : <Store className="h-5 w-5 text-lavanda-500" />}
+                <span className="flex-1 font-semibold text-tinta">{tipoEntrega === 'envio' ? `Envío a domicilio (+${formatearPrecio(COSTO_ENVIO)})` : 'Recoger en tienda (gratis)'}</span>
+                <button type="button" onClick={() => setShowCheckoutForm(false)} className="text-xs font-bold text-lavanda-600 underline">Cambiar</button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Campo etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" value={formData.nombre} onChange={handleInputChange} autoComplete="given-name" />
+                <Campo etiqueta="Apellido *" name="apellido" required placeholder="Ej. Pérez" value={formData.apellido} onChange={handleInputChange} autoComplete="family-name" />
+              </div>
+              <Campo etiqueta="Teléfono / WhatsApp *" type="tel" name="telefono" required placeholder="Ej. 3001234567" value={formData.telefono} onChange={handleInputChange} autoComplete="tel" inputMode="tel" />
+              <Campo etiqueta="Correo electrónico *" type="email" name="correo" required placeholder="tucorreo@gmail.com" value={formData.correo} onChange={handleInputChange} autoComplete="email" />
+              {tipoEntrega === 'envio' ? (
+                <>
+                  <Campo etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange} autoComplete="street-address" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <Campo etiqueta="Barrio *" name="barrio" required placeholder="Ej. Rosales" value={formData.barrio} onChange={handleInputChange} />
+                    <Campo etiqueta="Ciudad *" name="ciudad" required placeholder="Ej. Cúcuta" value={formData.ciudad} onChange={handleInputChange} autoComplete="address-level2" />
+                  </div>
+                </>
+              ) : (
+                <p className="rounded-2xl border border-dashed border-menta-300 bg-menta-50 p-3 text-sm text-tinta-700">
+                  📍 <strong>Recogida en tienda:</strong> te avisaremos cuando tu pedido esté listo para retirar.
+                </p>
+              )}
+              <Campo etiqueta="¿Quién recibe / retira? *" name="quienrecibe" required placeholder="Ej. Titular / familiar" value={formData.quienrecibe} onChange={handleInputChange} />
+            </div>
+            <footer className="space-y-2 border-t border-tinta-100 bg-white px-5 pb-6 pt-4 sm:rounded-b-4xl sm:pb-5">
+              <div className="flex items-end justify-between"><span className="font-display font-semibold text-tinta">Total a pagar</span><span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</span></div>
+              <button type="submit" disabled={isLoading} className="btn-primario w-full py-3.5 text-base">
+                {isLoading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Enviando pedido…</> : <><Lock className="h-4 w-4" /> Finalizar pedido</>}
+              </button>
+            </footer>
+          </form>
+        )}
+      </aside>
     </div>
   );
 }

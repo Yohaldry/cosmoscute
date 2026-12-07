@@ -1,5 +1,142 @@
+@import '@fontsource-variable/fredoka';
+@import '@fontsource-variable/nunito';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    overflow-x: hidden;
+  }
+  body {
+    @apply bg-papel font-sans text-tinta antialiased;
+  }
+  h1, h2, h3, h4 {
+    @apply font-display;
+  }
+  ::selection {
+    @apply bg-chicle-200 text-tinta;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-chicle-400 ring-offset-2 ring-offset-papel;
+  }
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+  /* Evita el zoom automático de iOS en los campos */
+  @media (max-width: 640px) {
+    input, select, textarea { font-size: max(16px, 1em); }
+  }
+}
 
+@layer components {
+  /* Hoja de cuaderno cuadriculada */
+  .bg-cuadricula {
+    background-color: #FFFAF3;
+    background-image:
+      linear-gradient(rgba(165,131,247,0.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(165,131,247,0.09) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  /* Hoja de cuaderno con renglones */
+  .bg-renglones {
+    background-color: #FFFDF9;
+    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgba(143,207,255,0.35) 27px 28px);
+  }
+  /* Puntitos tipo bullet journal */
+  .bg-puntos {
+    background-image: radial-gradient(rgba(58,42,77,0.12) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+
+  /* Cinta washi decorativa */
+  .washi {
+    @apply pointer-events-none absolute z-10 h-6 w-20 opacity-90;
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.45) 0 6px, transparent 6px 12px);
+    clip-path: polygon(3% 0, 97% 4%, 100% 50%, 96% 100%, 2% 96%, 0 50%);
+  }
+  .washi-chicle { @apply bg-chicle-300; }
+  .washi-lavanda { @apply bg-lavanda-300; }
+  .washi-menta { @apply bg-menta-300; }
+  .washi-limon { @apply bg-limon-300; }
+  .washi-durazno { @apply bg-durazno-300; }
+
+  /* Tarjeta de papel */
+  .tarjeta {
+    @apply rounded-3xl border border-tinta-100 bg-white shadow-papel;
+  }
+
+  /* Botones */
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-2xl px-4 py-2.5 font-display text-sm font-semibold transition-all duration-200 active:scale-[.97] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primario {
+    @apply btn bg-chicle-500 text-white shadow-brillo hover:bg-chicle-600 hover:-translate-y-0.5;
+  }
+  .btn-secundario {
+    @apply btn border-2 border-tinta bg-white text-tinta shadow-sticker-sm hover:-translate-y-0.5 hover:shadow-sticker;
+  }
+  .btn-suave {
+    @apply btn bg-lavanda-100 text-lavanda-600 hover:bg-lavanda-200;
+  }
+  .btn-fantasma {
+    @apply btn text-tinta-500 hover:bg-tinta-50 hover:text-tinta;
+  }
+
+  /* Campos de formulario */
+  .campo {
+    @apply w-full rounded-2xl border-2 border-tinta-100 bg-white px-4 py-2.5 text-sm text-tinta placeholder:text-tinta-300 transition-colors focus:border-chicle-300 focus:outline-none focus:ring-4 focus:ring-chicle-100;
+  }
+  .etiqueta {
+    @apply mb-1.5 block font-display text-xs font-semibold uppercase tracking-wide text-tinta-500;
+  }
+
+  /* Chip / etiqueta pequeña */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold;
+  }
+
+  /* Esqueleto de carga */
+  .esqueleto {
+    @apply rounded-2xl;
+    background: linear-gradient(90deg, #F3EEF8 0%, #FBF8FD 50%, #F3EEF8 100%);
+    background-size: 800px 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+
+  /* Animaciones de entrada usadas en el panel (compatibles con las clases anteriores) */
+  .animate-in { animation: fade-in .3s ease-out both; }
+  .zoom-in { animation: zoom-in .25s cubic-bezier(.2,.8,.2,1) both; }
+  .fade-in { animation: fade-in .3s ease-out both; }
+  .slide-in-from-bottom-4, .slide-in-from-bottom-2 { animation: fade-up .35s cubic-bezier(.2,.8,.2,1) both; }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  .scroll-suave::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-suave::-webkit-scrollbar-thumb { background: #E9E3F1; border-radius: 999px; }
+  .scroll-suave::-webkit-scrollbar-track { background: transparent; }
+  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+  .texto-degradado {
+    @apply bg-gradient-to-r from-chicle-500 via-lavanda-500 to-chicle-500 bg-clip-text text-transparent;
+    background-size: 200% auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

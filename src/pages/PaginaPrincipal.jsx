@@ -1,347 +1,407 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { 
-  Sparkles, Flame, Gift, Rocket, ShoppingBag, ChevronRight, 
-  ShieldCheck, Truck, RefreshCw, Target, Eye, Compass, 
-  Globe, MessageCircle, Scissors, Palette, Layers, Grid 
+import { useState, useEffect, lazy, Suspense } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Sparkles, ArrowRight, Truck, ShieldCheck, Gift, Radio, Scissors, Palette, Layers,
+  Plus, Star, Rocket, MessageCircle, Target, Eye, Compass, PenLine,
 } from 'lucide-react';
-// El modal (y EmailJS) se descarga solo cuando el cliente lo abre
-const ModalPedido = lazy(() => import('../components/ModalPedido'));
-import { useNavigate, Link } from 'react-router-dom';
 import { obtenerCategorias, leerCache } from '../firebaseTienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
+import { obtenerDestacados, obtenerCombos, formatearPrecio, aNumero, enlaceWhatsApp, REDES, TONOS, emojiCategoria } from '../lib/tienda';
+import TarjetaProducto, { EsqueletoProductos } from '../components/tienda/TarjetaProducto';
+import { useCart } from '../components/cartcontent/CartContext';
 
-const PALETTES = [
-  { b: 'border-pink-300 hover:border-pink-500', bg: 'bg-pink-50 text-pink-700 border-pink-200', text: 'text-pink-600' },
-  { b: 'border-purple-300 hover:border-purple-500', bg: 'bg-purple-50 text-purple-700 border-purple-200', text: 'text-purple-600' },
-  { b: 'border-amber-300 hover:border-amber-500', bg: 'bg-amber-50 text-amber-700 border-amber-200', text: 'text-amber-600' },
-  { b: 'border-fuchsia-300 hover:border-fuchsia-500', bg: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200', text: 'text-fuchsia-600' },
-  { b: 'border-cyan-300 hover:border-cyan-500', bg: 'bg-cyan-50 text-cyan-700 border-cyan-200', text: 'text-cyan-600' }
+// El modal (y EmailJS) se descarga solo cuando el cliente lo abre
+const ModalPedido = lazy(() => import('../components/ModalPedido'));
+
+const BENEFICIOS = [
+  { icono: Truck, titulo: 'Envíos a todo el país', texto: 'Empacado con amor', tono: 'bg-cielo-100 text-cielo-400' },
+  { icono: ShieldCheck, titulo: 'Compra segura', texto: 'Pagos confiables', tono: 'bg-menta-100 text-menta-600' },
+  { icono: Gift, titulo: 'Regalos sorpresa', texto: 'En cada pedido', tono: 'bg-chicle-100 text-chicle-600' },
+  { icono: Radio, titulo: 'Juegos en vivo', texto: 'Transparentes', tono: 'bg-lavanda-100 text-lavanda-600' },
 ];
 
-const CREATIVE_SERVICES = [
-  { t: 'Party & Cake Toppers', d: 'Decoraciones 3D para tortas y fiestas.', icon: Scissors, c: 'bg-pink-50 text-pink-600 border-pink-100' },
-  { t: 'Empaques a Medida', d: 'Cajitas y etiquetas personalizadas.', icon: Layers, c: 'bg-purple-50 text-purple-600 border-purple-100' },
-  { t: 'Diseños Exclusivos', d: 'Creamos el arte según tu temática.', icon: Palette, c: 'bg-amber-50 text-amber-600 border-amber-100' }
+const SERVICIOS = [
+  { icono: Scissors, titulo: 'Party & Cake Toppers', texto: 'Decoraciones 3D para tortas y fiestas.', tono: 'bg-chicle-100 text-chicle-600', rot: '-rotate-1' },
+  { icono: Layers, titulo: 'Empaques a medida', texto: 'Cajitas y etiquetas personalizadas.', tono: 'bg-lavanda-100 text-lavanda-600', rot: 'rotate-1' },
+  { icono: Palette, titulo: 'Diseños exclusivos', texto: 'Creamos el arte según tu temática.', tono: 'bg-limon-100 text-durazno-500', rot: '-rotate-1' },
 ];
 
-const BENEFITS = [
-  { icon: Truck, t: 'Envíos rápidos' },
-  { icon: ShieldCheck, t: 'Compra segura' },
-  { icon: Gift, t: 'Regalos sorpresa' },
-  { icon: RefreshCw, t: 'En vivo y transparente' }
+const ESENCIA = [
+  { icono: Target, titulo: 'Misión', texto: 'Crear experiencias únicas con sorpresas y juegos en vivo.', fondo: 'bg-limon-200', rot: '-rotate-2' },
+  { icono: Eye, titulo: 'Visión', texto: 'Ser líderes en papelería y comercio kawaii.', fondo: 'bg-chicle-200', rot: 'rotate-1' },
+  { icono: Compass, titulo: 'Objetivo', texto: 'Conectar con nuestra comunidad con calidad y cercanía.', fondo: 'bg-menta-200', rot: '-rotate-1' },
 ];
 
-const SocialIcon = ({ name, ...props }) => {
-  if (name === 'Instagram') return <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg>;
-  if (name === 'TikTok') return <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5"/></svg>;
-  return name === 'WhatsApp' ? <MessageCircle {...props} /> : <Globe {...props} />;
-};
+function TituloSeccion({ etiqueta, titulo, resaltado, accion }) {
+  return (
+    <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
+      <div>
+        <span className="chip border border-chicle-200 bg-chicle-50 text-chicle-600"><Sparkles className="h-3 w-3" />{etiqueta}</span>
+        <h2 className="mt-2 text-2xl font-bold leading-tight text-tinta sm:text-3xl">
+          {titulo} <span className="relative whitespace-nowrap text-chicle-500">
+            {resaltado}
+            <svg className="absolute -bottom-1.5 left-0 h-2.5 w-full text-limon-300" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M1 7 Q 25 1 50 6 T 99 4" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /></svg>
+          </span>
+        </h2>
+      </div>
+      {accion}
+    </div>
+  );
+}
 
-const SOCIALS = [
-  { name: 'Instagram', c: 'hover:bg-pink-50 hover:text-pink-600 hover:border-pink-200', href: '#' },
-  { name: 'TikTok', c: 'hover:bg-gray-50 hover:text-black hover:border-gray-300', href: '#' },
-  { name: 'WhatsApp', c: 'hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200', href: '#' },
-  { name: 'Sitio Web', c: 'hover:bg-purple-50 hover:text-purple-600 hover:border-purple-200', href: '#' }
-];
+function Portada({ categorias, onBingo }) {
+  const fotos = categorias.filter((c) => c.image).slice(0, 3);
+  return (
+    <section className="relative overflow-hidden">
+      <div className="bg-cuadricula absolute inset-0" aria-hidden="true" />
+      <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 sm:pt-12 lg:grid-cols-[1.1fr_1fr] lg:pb-20 lg:pt-16">
+        {/* Texto */}
+        <div className="animate-fade-up">
+          <span className="chip -rotate-2 border-2 border-tinta bg-limon-300 px-3 py-1 text-xs text-tinta shadow-sticker-sm">
+            <PenLine className="h-3.5 w-3.5" /> Nueva colección 2026
+          </span>
+          <h1 className="mt-5 text-[2.6rem] font-bold leading-[1.02] tracking-tight text-tinta sm:text-6xl lg:text-7xl">
+            Papelería que te hace{' '}
+            <span className="relative inline-block">
+              <span className="relative z-10 text-chicle-500">sonreír</span>
+              <span className="absolute inset-x-0 bottom-1 z-0 h-4 -rotate-1 rounded-full bg-chicle-100 sm:h-6" aria-hidden="true" />
+            </span>{' '}
+            <span className="inline-block animate-wiggle">✨</span>
+          </h1>
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-tinta-500 sm:text-lg">
+            Libretas, stickers, accesorios y detallitos cute para tu día a día. Además, juegos en vivo y regalos sorpresa en cada pedido. 💖
+          </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link to="/categorias" className="btn-primario px-6 py-3.5 text-base">
+              Ver catálogo <ArrowRight className="h-4 w-4" />
+            </Link>
+            <button onClick={onBingo} className="btn-secundario px-6 py-3.5 text-base">
+              <Rocket className="h-4 w-4 text-lavanda-500" /> Bingo galáctico
+            </button>
+          </div>
+          <div className="mt-8 flex items-center gap-4">
+            <div className="flex -space-x-2">
+              {['bg-chicle-300', 'bg-lavanda-300', 'bg-menta-300', 'bg-limon-300'].map((c, i) => (
+                <span key={c} className={`grid h-9 w-9 place-items-center rounded-full border-2 border-white ${c} text-sm`}>{['🌸', '⭐', '🍓', '🎀'][i]}</span>
+              ))}
+            </div>
+            <div className="text-sm leading-tight">
+              <div className="flex text-limon-400">{Array.from({ length: 5 }, (_, i) => <Star key={i} className="h-4 w-4 fill-current" />)}</div>
+              <span className="font-semibold text-tinta-500">Clientas felices en todo el país</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Collage tipo polaroid */}
+        <div className="relative mx-auto h-[340px] w-full max-w-md sm:h-[420px] lg:max-w-none">
+          <div className="absolute right-4 top-2 h-56 w-56 rounded-full bg-chicle-200/70 blur-3xl sm:h-72 sm:w-72" aria-hidden="true" />
+          <div className="absolute bottom-0 left-4 h-48 w-48 rounded-full bg-lavanda-200/70 blur-3xl" aria-hidden="true" />
+          {[0, 1, 2].map((i) => {
+            const foto = fotos[i];
+            const pos = [
+              'left-[4%] top-[8%] w-[52%] -rotate-6 z-10',
+              'right-[2%] top-0 w-[48%] rotate-6 z-20',
+              'left-[26%] bottom-0 w-[52%] -rotate-2 z-30',
+            ][i];
+            const washi = ['washi-chicle', 'washi-menta', 'washi-lavanda'][i];
+            return (
+              <div key={i} className={`absolute ${pos} animate-fade-up`} style={{ animationDelay: `${150 + i * 120}ms` }}>
+                <div className={`relative rounded-2xl border-2 border-tinta bg-white p-2.5 pb-9 shadow-sticker transition-transform duration-300 hover:rotate-0 hover:scale-105`}>
+                  <span className={`washi ${washi} -top-3 left-1/2 -translate-x-1/2 rotate-[-4deg]`} />
+                  <div className="aspect-square overflow-hidden rounded-xl bg-papel-200">
+                    <img src={optimizarImg(foto?.image || IMAGEN_POR_DEFECTO, 360)} alt={foto?.nombre || 'Cosmos Cute'} className="h-full w-full object-cover" decoding="async" fetchpriority={i === 2 ? 'high' : 'auto'} />
+                  </div>
+                  <span className="absolute inset-x-0 bottom-2 text-center font-display text-sm font-semibold text-tinta-500">
+                    {foto ? `${emojiCategoria(foto.nombre)} ${foto.nombre.toLowerCase()}` : 'cosmos cute ✨'}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+          <span className="absolute -left-1 bottom-16 z-40 grid h-16 w-16 rotate-12 place-items-center rounded-full border-2 border-tinta bg-limon-300 text-center font-display text-[11px] font-bold leading-tight text-tinta shadow-sticker-sm animate-float sm:h-20 sm:w-20 sm:text-xs">
+            ¡Envíos<br />rápidos!
+          </span>
+          <span className="absolute -right-1 bottom-24 z-40 text-4xl animate-float" style={{ animationDelay: '1s' }} aria-hidden="true">🌷</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Beneficios() {
+  return (
+    <section className="mx-auto -mt-4 max-w-7xl px-4 sm:px-6">
+      <div className="grid grid-cols-2 gap-3 rounded-3xl border-2 border-tinta bg-white p-3 shadow-sticker sm:p-4 lg:grid-cols-4">
+        {BENEFICIOS.map((b) => (
+          <div key={b.titulo} className="flex items-center gap-3 rounded-2xl p-2">
+            <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${b.tono}`}><b.icono className="h-5 w-5" /></span>
+            <div className="min-w-0 leading-tight">
+              <p className="font-display text-sm font-semibold text-tinta">{b.titulo}</p>
+              <p className="text-xs text-tinta-300">{b.texto}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Categorias({ categorias, cargando }) {
+  const navigate = useNavigate();
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <TituloSeccion
+        etiqueta="Catálogo"
+        titulo="Explora por"
+        resaltado="categorías"
+        accion={<Link to="/categorias" className="btn-fantasma hidden shrink-0 sm:inline-flex">Ver todas <ArrowRight className="h-4 w-4" /></Link>}
+      />
+      <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-4 sm:gap-4 sm:overflow-visible sm:px-0 lg:grid-cols-6">
+        {cargando
+          ? Array.from({ length: 6 }, (_, i) => <div key={i} className="esqueleto aspect-[3/4] w-32 shrink-0 sm:w-auto" />)
+          : categorias.slice(0, 11).map((cat, i) => {
+              const tono = TONOS[i % TONOS.length];
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => navigate(`/categoria/${encodeURIComponent(cat.nombre)}`)}
+                  className={`group relative w-32 shrink-0 snap-start rounded-3xl border-2 border-tinta ${tono.fondo} p-2 text-left shadow-sticker-sm transition-all duration-300 hover:-translate-y-1 hover:-rotate-1 hover:shadow-sticker sm:w-auto animate-fade-up`}
+                  style={{ animationDelay: `${i * 50}ms` }}
+                >
+                  <div className="aspect-square overflow-hidden rounded-2xl border-2 border-white bg-white">
+                    <img src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 300)} alt={cat.nombre} loading={i < 4 ? 'eager' : 'lazy'} decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                  </div>
+                  <div className="px-1 pb-0.5 pt-2">
+                    <p className="truncate font-display text-[13px] font-semibold capitalize text-tinta">{emojiCategoria(cat.nombre)} {cat.nombre.toLowerCase()}</p>
+                    <p className={`text-[11px] font-bold ${tono.texto}`}>Ver productos →</p>
+                  </div>
+                </button>
+              );
+            })}
+        {!cargando && (
+          <Link to="/categorias" className="grid w-32 shrink-0 snap-start place-items-center rounded-3xl border-2 border-dashed border-tinta-300 bg-white p-3 text-center transition hover:-translate-y-1 hover:border-chicle-400 sm:w-auto">
+            <div>
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-papel-200 text-2xl">🗂️</span>
+              <p className="mt-2 font-display text-sm font-semibold text-tinta">Ver todas</p>
+              <p className="text-[11px] text-tinta-300">{categorias.length} categorías</p>
+            </div>
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Combos({ combos }) {
+  const { addToCart } = useCart();
+  if (!combos.length) return null;
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <TituloSeccion etiqueta="Ahorra más" titulo="Combos" resaltado="irresistibles" />
+      <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
+        {combos.map((c, i) => (
+          <article key={c.id} className="relative flex w-[82%] shrink-0 snap-start flex-col overflow-hidden rounded-4xl border-2 border-tinta bg-white shadow-sticker sm:w-auto animate-fade-up" style={{ animationDelay: `${i * 70}ms` }}>
+            <div className="relative aspect-[16/10] overflow-hidden bg-lavanda-100">
+              <img src={optimizarImg(c.imagen || IMAGEN_POR_DEFECTO, 640)} alt={c.titulo} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              {aNumero(c.ahorro) > 0 && (
+                <span className="absolute right-3 top-3 rotate-6 rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 text-center font-display text-xs font-bold leading-tight text-tinta shadow-sticker-sm">
+                  Ahorras<br /><span className="text-base">{aNumero(c.ahorro)}%</span>
+                </span>
+              )}
+            </div>
+            <div className="flex flex-1 flex-col p-4">
+              <h3 className="font-display text-lg font-semibold text-tinta">{c.titulo}</h3>
+              {c.incluidos.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {c.incluidos.slice(0, 6).map((p, j) => <li key={j} className="chip bg-papel-100 text-tinta-500">✓ {p}</li>)}
+                  {c.incluidos.length > 6 && <li className="chip bg-papel-100 text-tinta-300">+{c.incluidos.length - 6} más</li>}
+                </ul>
+              )}
+              <div className="mt-auto flex items-center justify-between pt-4">
+                <span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(c.precio)}</span>
+                <button onClick={() => addToCart({ id: `combo-${c.id}`, nombre: c.titulo, precio: aNumero(c.precio), img: c.imagen, descripcion: c.incluidos.join(', ') })} className="btn-primario">
+                  <Plus className="h-4 w-4" /> Agregar
+                </button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Destacados({ productos, cargando }) {
+  if (!cargando && !productos.length) return null;
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <TituloSeccion
+        etiqueta="Lo más lindo"
+        titulo="Favoritos de la"
+        resaltado="semana"
+        accion={<Link to="/buscar" className="btn-fantasma hidden shrink-0 sm:inline-flex">Ver todo <ArrowRight className="h-4 w-4" /></Link>}
+      />
+      {cargando ? <EsqueletoProductos cantidad={8} /> : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+          {productos.slice(0, 8).map((p, i) => <TarjetaProducto key={p.id} producto={p} indice={i} />)}
+        </div>
+      )}
+      <div className="mt-6 text-center sm:hidden">
+        <Link to="/buscar" className="btn-secundario">Ver todos los productos <ArrowRight className="h-4 w-4" /></Link>
+      </div>
+    </section>
+  );
+}
+
+function BannerBingo({ onBingo }) {
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <div className="relative overflow-hidden rounded-5xl border-2 border-tinta bg-tinta p-6 text-white shadow-sticker-chicle sm:p-10 lg:p-12">
+        <div className="bg-puntos absolute inset-0 opacity-30 [filter:invert(1)]" aria-hidden="true" />
+        <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-lavanda-500/40 blur-3xl" aria-hidden="true" />
+        <div className="absolute -bottom-20 left-10 h-64 w-64 rounded-full bg-chicle-500/30 blur-3xl" aria-hidden="true" />
+        {['left-[8%] top-6', 'right-[30%] top-10', 'right-[8%] bottom-8', 'left-[45%] bottom-6'].map((p, i) => (
+          <Star key={i} className={`absolute ${p} h-4 w-4 fill-limon-300 text-limon-300 animate-pulse`} style={{ animationDelay: `${i * 400}ms` }} aria-hidden="true" />
+        ))}
+        <div className="relative grid items-center gap-8 lg:grid-cols-[1.3fr_1fr]">
+          <div>
+            <span className="chip bg-white/10 text-limon-200 ring-1 ring-white/20"><Radio className="h-3 w-3" /> En vivo</span>
+            <h2 className="mt-3 text-3xl font-bold leading-tight sm:text-5xl">Bingo <span className="text-chicle-300">galáctico</span> 🪐</h2>
+            <p className="mt-3 max-w-lg text-white/75">Compra tu partida, juega en vivo con nosotras y gana premios al instante. ¡Cada cartón trae una sorpresa!</p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button onClick={onBingo} className="btn bg-chicle-400 px-6 py-3.5 text-base text-white shadow-brillo hover:bg-chicle-500">
+                <Rocket className="h-4 w-4" /> Comprar partida
+              </button>
+              <a href={enlaceWhatsApp('¡Hola! Quiero saber cuándo es el próximo Bingo Galáctico 🪐')} target="_blank" rel="noopener noreferrer" className="btn bg-white/10 px-5 py-3.5 text-white ring-1 ring-white/25 hover:bg-white/20">
+                ¿Cuándo jugamos?
+              </a>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rotate-[-3deg] rounded-3xl bg-white p-5 text-center text-tinta shadow-flotante">
+              <p className="font-display text-xs font-semibold uppercase tracking-wider text-tinta-300">1 partida</p>
+              <p className="mt-1 font-display text-3xl font-bold">$68.000</p>
+            </div>
+            <div className="rotate-[3deg] rounded-3xl border-2 border-limon-300 bg-limon-300 p-5 text-center text-tinta shadow-flotante">
+              <p className="font-display text-xs font-semibold uppercase tracking-wider text-tinta-500">2 o más</p>
+              <p className="mt-1 font-display text-3xl font-bold">$65.000</p>
+              <p className="text-[11px] font-bold">c/u 🎉</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PapeleriaCreativa() {
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <div className="bg-renglones relative overflow-hidden rounded-5xl border-2 border-tinta p-6 shadow-sticker sm:p-10">
+        <span className="absolute bottom-0 left-8 top-0 hidden w-0.5 bg-chicle-200 sm:block" aria-hidden="true" />
+        <div className="relative sm:pl-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <TituloSeccion etiqueta="Servicio exclusivo" titulo="Papelería creativa" resaltado="a tu medida" />
+            <a href={enlaceWhatsApp('¡Hola! Me interesa cotizar un diseño de papelería creativa ✨')} target="_blank" rel="noopener noreferrer" className="btn-primario mb-6 shrink-0 self-start sm:self-auto">
+              <MessageCircle className="h-4 w-4" /> Cotizar por WhatsApp
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {SERVICIOS.map((s) => (
+              <div key={s.titulo} className={`rounded-3xl border border-tinta-100 bg-white p-5 shadow-papel transition hover:rotate-0 hover:-translate-y-1 ${s.rot}`}>
+                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${s.tono}`}><s.icono className="h-6 w-6" /></span>
+                <h3 className="mt-3 font-display text-lg font-semibold text-tinta">{s.titulo}</h3>
+                <p className="mt-1 text-sm text-tinta-500">{s.texto}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-8 rounded-3xl bg-white/80 p-4 sm:p-5">
+            <p className="text-center font-display text-sm font-semibold text-tinta-500">🌸 ¿Cómo pedir tu diseño personalizado? 🌸</p>
+            <ol className="mt-4 grid grid-cols-3 gap-2 text-center">
+              {['Elige tu idea', 'Te cotizamos', '¡Lo recibes!'].map((paso, i) => (
+                <li key={paso} className="flex flex-col items-center gap-2">
+                  <span className={`grid h-10 w-10 place-items-center rounded-full border-2 border-tinta font-display text-base font-bold text-tinta shadow-sticker-sm ${['bg-chicle-200', 'bg-lavanda-200', 'bg-menta-200'][i]}`}>{i + 1}</span>
+                  <span className="text-xs font-bold text-tinta sm:text-sm">{paso}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Esencia() {
+  return (
+    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+      <TituloSeccion etiqueta="Sobre nosotras" titulo="Nuestra esencia y" resaltado="comunidad" />
+      <div className="grid gap-5 sm:grid-cols-3">
+        {ESENCIA.map((e) => (
+          <div key={e.titulo} className={`relative ${e.fondo} ${e.rot} rounded-md p-6 pt-8 shadow-papel transition hover:rotate-0`}>
+            <span className="absolute -top-3 left-1/2 h-6 w-6 -translate-x-1/2 rounded-full border-2 border-tinta bg-chicle-400 shadow-sticker-sm" aria-hidden="true" />
+            <e.icono className="h-6 w-6 text-tinta" />
+            <h3 className="mt-2 font-display text-xl font-semibold text-tinta">{e.titulo}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-tinta-700">{e.texto}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-10 rounded-4xl border-2 border-dashed border-chicle-200 bg-white p-6 text-center">
+        <p className="font-display text-lg font-semibold text-tinta">¡Síguenos y entérate de todo primero! 💌</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+          {REDES.map((r, i) => (
+            <a key={r.nombre} href={r.href} target={r.href.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer"
+              className={`btn border-2 border-tinta ${TONOS[i].fondo} text-tinta shadow-sticker-sm hover:-translate-y-0.5 hover:shadow-sticker`}>
+              <span>{r.emoji}</span> {r.nombre}
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function PaginaPrincipal() {
-  const [isOpen, setIsOpen] = useState(false);
-  // Si las categorías ya se cargaron en esta sesión se pintan al instante
+  const [modalBingo, setModalBingo] = useState(false);
+  // Si los datos ya se cargaron en esta sesión se pintan al instante
   const [cats, setCats] = useState(() => leerCache('categorias') || []);
-  const [loading, setLoading] = useState(() => !leerCache('categorias'));
-  const navigate = useNavigate();
+  const [cargandoCats, setCargandoCats] = useState(() => !leerCache('categorias'));
+  const [destacados, setDestacados] = useState(() => leerCache('destacados') || []);
+  const [cargandoDestacados, setCargandoDestacados] = useState(() => !leerCache('destacados'));
+  const [combos, setCombos] = useState(() => leerCache('combos') || []);
 
   useEffect(() => {
     let activo = true;
     obtenerCategorias()
       .then((lista) => { if (activo) setCats(lista); })
-      .catch((error) => console.error("Error cargando categorías de Firebase:", error))
-      .finally(() => { if (activo) setLoading(false); });
+      .catch((error) => console.error('Error cargando categorías:', error))
+      .finally(() => { if (activo) setCargandoCats(false); });
+    obtenerDestacados()
+      .then((lista) => { if (activo) setDestacados(lista); })
+      .catch((error) => console.error('Error cargando destacados:', error))
+      .finally(() => { if (activo) setCargandoDestacados(false); });
+    obtenerCombos()
+      .then((lista) => { if (activo) setCombos(lista); })
+      .catch((error) => console.error('Error cargando combos:', error));
     return () => { activo = false; };
   }, []);
 
-  // Limitamos a un máximo de 7 categorías en la vista principal
-  const displayedCats = cats.slice(0, 7);
+  const abrirBingo = () => setModalBingo(true);
 
   return (
-    <div className="min-h-screen bg-[#f8f7fc] text-gray-800 font-sans selection:bg-pink-500 selection:text-white overflow-x-hidden">
-      
-      {/* 1. TICKER */}
-      <div className="bg-gradient-to-r from-purple-900 via-indigo-950 to-purple-900 text-white py-1.5 overflow-hidden">
-        <div className="flex justify-around items-center max-w-6xl mx-auto px-3 text-[10px] md:text-xs font-medium gap-4 overflow-x-auto no-scrollbar">
-          {BENEFITS.map((b, i) => (
-            <div key={i} className="flex items-center gap-1.5 shrink-0">
-              <b.icon className="w-3.5 h-3.5 text-pink-400" />
-              <span>{b.t}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+    <div className="pb-6">
+      <Portada categorias={cats} onBingo={abrirBingo} />
+      <Beneficios />
+      <Categorias categorias={cats} cargando={cargandoCats} />
+      <Combos combos={combos} />
+      <Destacados productos={destacados} cargando={cargandoDestacados} />
+      <BannerBingo onBingo={abrirBingo} />
+      <PapeleriaCreativa />
+      <Esencia />
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-4 space-y-4 py-4">
-
-        {/* 2. INTRODUCCIÓN */}
-        <section className="bg-white rounded-2xl border border-purple-100 p-4 shadow-xs">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 border border-purple-200 text-[10px] font-bold text-purple-700 uppercase tracking-wider">
-                <Sparkles className="w-3 h-3 text-amber-500" /> CosmosCute 🪐
-              </div>
-              <h1 className="text-lg sm:text-xl font-black tracking-tight text-gray-900">
-                Tienda Galáctica & <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-600 to-purple-600">Juegos en Vivo</span>
-              </h1>
-              <p className="text-gray-500 text-xs max-w-md leading-relaxed">
-                Colecciones exclusivas y dinámicas en vivo para ganar premios al instante.
-              </p>
-            </div>
-            <button onClick={() => setIsOpen(true)} className="shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 text-white font-black text-xs shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300" /> COMPRAR PARTIDA 🚀
-            </button>
-          </div>
-        </section>
-
-        {/* 3. CATEGORÍAS (MÁXIMO 7 + TARJETA VER MÁS) */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between border-b border-gray-200 pb-1.5">
-            <div>
-              <div className="inline-flex items-center gap-1 text-pink-600 text-[10px] font-bold tracking-widest uppercase">
-                <Rocket className="w-3 h-3" /> Catálogo
-              </div>
-              <h2 className="text-sm sm:text-base font-black text-gray-900">
-                EXPLORA POR <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-600 to-purple-600">CATEGORÍAS</span>
-              </h2>
-            </div>
-         
-          </div>
-
-          {loading ? (
-            <div className="text-center py-6 text-xs text-gray-400">Cargando categorías de la base de datos...</div>
-          ) : cats.length === 0 ? (
-            <div className="text-center py-6 text-xs text-gray-400">No se encontraron categorías registradas.</div>
-          ) : (
-            <div className="grid grid-cols-3 lg:grid-cols-5 gap-2.5">
-              {displayedCats.map((cat, i) => {
-                const s = PALETTES[i % PALETTES.length];
-                return (
-                  <div 
-                    key={cat.id || i} 
-                    onClick={() => navigate(`/categoria/${encodeURIComponent(cat.nombre)}`)} 
-                    className={`group relative rounded-xl p-[1px] bg-white border-2 ${s.b} shadow-xs transition-all duration-300 cursor-pointer flex flex-col justify-between hover:-translate-y-1 hover:shadow-md`}
-                  >
-                    <div className="p-2 flex flex-col justify-between h-full space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className={`text-[8px] font-black uppercase px-1.5 py-0.2 rounded border truncate ${s.bg}`}>POPULAR</span>
-                        <span className="text-[8px] font-bold text-gray-600 bg-gray-100 px-1 py-0.2 rounded">VER</span>
-                      </div>
-                      
-                      {/* Foto de la Categoría traída desde Firebase */}
-                      <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-gray-100">
-                        <img 
-                          src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 300)} 
-                          alt={cat.nombre} 
-                          loading={i < 5 ? 'eager' : 'lazy'}
-                          decoding="async" 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                        />
-                        <div className="absolute bottom-1 right-1 p-1 rounded bg-gray-900 text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-xs">
-                          <ShoppingBag className="w-2.5 h-2.5" />
-                        </div>
-                      </div>
-
-                      <div className="space-y-0.2">
-                        <h3 className="text-[11px] font-black text-gray-900 group-hover:text-purple-600 transition-colors leading-tight line-clamp-1 uppercase">
-                          {cat.nombre}
-                        </h3>
-                        <p className="text-[9px] text-gray-500 leading-tight line-clamp-1">
-                          {cat.subtitle || 'Exclusivo'}
-                        </p>
-                      </div>
-
-                      <div className={`pt-1 flex items-center justify-between text-[9px] font-bold ${s.text} border-t border-gray-100`}>
-                        <span>Ver productos</span>
-                        <ChevronRight className="w-2.5 h-2.5" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* TARJETA ESPECIAL: VER MÁS (Redirige a /categorias con Link) */}
-              <Link 
-                to="/categorias" 
-                className="group relative rounded-xl p-[1px] bg-gradient-to-br from-pink-500 to-purple-600 border-2 border-transparent shadow-xs transition-all duration-300 cursor-pointer flex flex-col justify-between hover:-translate-y-1 hover:shadow-md"
-              >
-                <div className="p-3 bg-white rounded-[10px] flex flex-col items-center justify-center text-center h-full space-y-2">
-                  <div className="w-8 h-8 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <Grid className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-[11px] font-black text-gray-900 group-hover:text-purple-600 transition-colors uppercase">Ver Más</h3>
-                    <p className="text-[9px] text-gray-400">Explora todo el catálogo</p>
-                  </div>
-                  <span className="text-[9px] font-bold text-pink-600 flex items-center gap-1 pt-1">
-                    Ver todas <ChevronRight className="w-2.5 h-2.5" />
-                  </span>
-                </div>
-              </Link>
-
-            </div>
-          )}
-        </section>
-
-        {/* 4. PAPELERÍA CREATIVA */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-pink-100/80 via-purple-100/60 to-pink-50 rounded-3xl border-2 border-pink-300/80 p-5 sm:p-6 space-y-4 shadow-xl shadow-pink-500/10 backdrop-blur-md">
-        {/* Elemento decorativo flotante de fondo */}
-        <div className="absolute -right-10 -bottom-10 w-36 h-36 bg-pink-300/30 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute -left-10 -top-10 w-36 h-36 bg-purple-300/30 rounded-full blur-2xl pointer-events-none" />
-
-        {/* Cabecera */}
-        <div className="relative z-10 flex items-center justify-between border-b-2 border-pink-200/60 pb-3">
-          <div className="space-y-0.5">
-            <span className="inline-block text-[10px] font-black uppercase tracking-wider text-white bg-gradient-to-r from-pink-500 to-purple-500 px-3 py-1 rounded-full shadow-md shadow-pink-500/20">
-              ✨ Servicio Exclusivo
-            </span>
-            <h2 className="text-sm sm:text-base font-black text-purple-950 tracking-tight mt-1">
-              PAPELERÍA CREATIVA <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600">A TU MEDIDA</span>
-            </h2>
-          </div>
-          <a 
-            href="https://wa.me/573026158662?text=¡Hola!%20Me%20interesa%20cotizar%20un%20diseño%20de%20papelería%20creativa.%20✨" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="group px-4 py-2 text-xs font-black text-white bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 rounded-2xl shadow-lg shadow-pink-500/25 transition-all transform hover:scale-105 active:scale-95 flex items-center gap-1.5 cursor-pointer no-underline"
-          >
-            Cotizar <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-          </a>
-        </div>
-
-        {/* Tarjetas de servicios con tonos pasteles vibrantes y efectos */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {CREATIVE_SERVICES.map((srv, idx) => (
-            <div key={idx} className="group bg-white/90 hover:bg-white rounded-2xl p-3.5 border-2 border-pink-100 hover:border-pink-300 shadow-sm hover:shadow-md transition-all duration-300 space-y-1.5 flex flex-col justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-xl shadow-inner border ${srv.c} group-hover:scale-110 transition-transform`}>
-                  <srv.icon className="w-4 h-4" />
-                </div>
-                <h3 className="text-xs font-extrabold text-purple-950 leading-tight uppercase">{srv.t}</h3>
-              </div>
-              <p className="text-[11px] text-gray-600 leading-relaxed font-medium pl-0.5">{srv.d}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Sección de pasos minimalista y ultra colorida */}
-        <div className="relative z-10 bg-white/90 rounded-2xl p-3.5 border-2 border-purple-200/60 shadow-sm space-y-2.5">
-          <p className="text-[10px] font-black text-purple-800 uppercase tracking-widest text-center flex items-center justify-center gap-1">
-            <span>🌸</span> ¿Cómo ordenar tu pedido personalizado? <span>🌸</span>
-          </p>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="space-y-1 bg-pink-50/60 p-2 rounded-xl border border-pink-200/50">
-              <span className="w-6 h-6 mx-auto rounded-xl bg-gradient-to-tr from-pink-500 to-pink-400 text-white text-[11px] font-black flex items-center justify-center shadow-md shadow-pink-500/20">1</span>
-              <p className="text-[11px] font-black text-purple-950">Elige la idea</p>
-            </div>
-            <div className="space-y-1 bg-purple-50/60 p-2 rounded-xl border border-purple-200/50">
-              <span className="w-6 h-6 mx-auto rounded-xl bg-gradient-to-tr from-purple-500 to-indigo-500 text-white text-[11px] font-black flex items-center justify-center shadow-md shadow-purple-500/20">2</span>
-              <p className="text-[11px] font-black text-purple-950">Cotizamos</p>
-            </div>
-            <div className="space-y-1 bg-emerald-50/60 p-2 rounded-xl border border-emerald-200/50">
-              <span className="w-6 h-6 mx-auto rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 text-white text-[11px] font-black flex items-center justify-center shadow-md shadow-emerald-500/20">3</span>
-              <p className="text-[11px] font-black text-purple-950">¡Recibes!</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-        {/* 5. NOSOTROS & REDES */}
-      <section className="bg-gradient-to-br from-white via-purple-50/40 to-pink-50/30 rounded-3xl border-2 border-pink-200/80 p-5 sm:p-6 space-y-4 shadow-xl shadow-pink-500/5 backdrop-blur-md">
-        <div className="text-center space-y-1.5">
-          <span className="inline-block text-[10px] font-black uppercase tracking-widest text-white bg-gradient-to-r from-pink-500 to-purple-500 px-3 py-1 rounded-full shadow-md shadow-pink-500/20">
-            🌌 Sobre Nosotros & Conexión
-          </span>
-          <h2 className="text-base sm:text-lg font-black text-purple-950 tracking-tight">
-            Nuestra Esencia y <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-600 to-purple-600">Comunidad</span>
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-pink-100 shadow-sm space-y-1 hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-2 text-purple-900 font-extrabold text-xs">
-              <div className="p-1.5 rounded-xl bg-pink-100/60 text-pink-600 border border-pink-200">
-                <Target className="w-4 h-4" />
-              </div>
-              <span>Misión</span>
-            </div>
-            <p className="text-[11px] text-gray-600 leading-relaxed font-medium">Experiencias únicas en sorpresas y juegos en vivo.</p>
-          </div>
-
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-purple-100 shadow-sm space-y-1 hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-2 text-purple-900 font-extrabold text-xs">
-              <div className="p-1.5 rounded-xl bg-purple-100/60 text-purple-600 border border-purple-200">
-                <Eye className="w-4 h-4" />
-              </div>
-              <span>Visión</span>
-            </div>
-            <p className="text-[11px] text-gray-600 leading-relaxed font-medium">Líderes en entretenimiento y comercio kawaii.</p>
-          </div>
-
-          <div className="bg-white/90 rounded-2xl p-3.5 border border-indigo-100 shadow-sm space-y-1 hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-2 text-purple-900 font-extrabold text-xs">
-              <div className="p-1.5 rounded-xl bg-indigo-100/60 text-indigo-600 border border-indigo-200">
-                <Compass className="w-4 h-4" />
-              </div>
-              <span>Objetivo</span>
-            </div>
-            <p className="text-[11px] text-gray-600 leading-relaxed font-medium">Conectar con la comunidad mediante calidad y cercanía.</p>
-          </div>
-        </div>
-
-        <div className="pt-3 border-t-2 border-pink-100/60 space-y-2.5">
-          <p className="text-center text-[10px] font-black text-purple-800 uppercase tracking-widest">
-            🌸 ¡Conéctate con Nosotros y Síguenos! 🌸
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <a 
-              href="https://tiktok.com/@tiendascomoscute" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-white/90 hover:bg-pink-50 border-2 border-pink-200/70 text-xs font-black text-purple-950 shadow-sm transition-all transform hover:scale-105 cursor-pointer no-underline"
-            >
-              <span className="text-sm">🎵</span> <span>TikTok</span>
-            </a>
-
-            <a 
-              href="https://instagram.com/tiendacosmoscute" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-white/90 hover:bg-pink-50 border-2 border-pink-200/70 text-xs font-black text-purple-950 shadow-sm transition-all transform hover:scale-105 cursor-pointer no-underline"
-            >
-              <span className="text-sm">📸</span> <span>Instagram</span>
-            </a>
-
-            <a 
-              href="mailto:cosmoscute.info@gmail.com" 
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-white/90 hover:bg-purple-50 border-2 border-purple-200/70 text-xs font-black text-purple-950 shadow-sm transition-all transform hover:scale-105 cursor-pointer no-underline"
-            >
-              <span className="text-sm">💌</span> <span>Correo</span>
-            </a>
-
-            <a 
-              href="https://wa.me/573026158662?text=¡Hola!%20Me%20gustaría%20más%20información%20sobre%20Cosmos%20Cute%20✨" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-white/90 hover:bg-emerald-50 border-2 border-emerald-200/70 text-xs font-black text-purple-950 shadow-sm transition-all transform hover:scale-105 cursor-pointer no-underline"
-            >
-              <span className="text-sm">💬</span> <span>WhatsApp</span>
-            </a>
-          </div>
-        </div>
-      </section>
-
-      </main>
-
-      {isOpen && (
+      {modalBingo && (
         <Suspense fallback={null}>
-          <ModalPedido isOpen={isOpen} onClose={() => setIsOpen(false)} />
+          <ModalPedido isOpen={modalBingo} onClose={() => setModalBingo(false)} />
         </Suspense>
       )}
     </div>
