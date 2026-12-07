@@ -94,8 +94,8 @@ export default function VistaDetalleProducto() {
         <button onClick={() => navigate(-1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-tinta-100 bg-white text-tinta transition hover:-translate-x-0.5" aria-label="Volver">
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <Link to="/" className="hover:text-chicle-600">Inicio</Link> /
-        {categoria && <><Link to={`/categoria/${encodeURIComponent(categoria)}`} className="capitalize hover:text-chicle-600">{categoria.toLowerCase()}</Link> /</>}
+        <Link to="/" className="hover:text-lavanda-600">Inicio</Link> /
+        {categoria && <><Link to={`/categoria/${encodeURIComponent(categoria)}`} className="capitalize hover:text-lavanda-600">{categoria.toLowerCase()}</Link> /</>}
         <span className="truncate font-semibold text-tinta-500">{producto.nombre}</span>
       </nav>
 
@@ -157,7 +157,7 @@ export default function VistaDetalleProducto() {
                 <Plus className="h-4 w-4" />
               </button>
             </div>
-            <button onClick={agregar} className={`btn flex-1 py-4 text-base text-white ${isAdded ? 'bg-menta-500' : 'bg-chicle-500 shadow-brillo hover:bg-chicle-600'}`}>
+            <button onClick={agregar} className={`btn flex-1 py-4 text-base text-white ${isAdded ? 'bg-menta-500' : 'bg-lavanda-500 shadow-brillo hover:bg-lavanda-600'}`}>
               {isAdded ? <><Check className="h-5 w-5 animate-pop" /> ¡Agregado al carrito!</> : <><ShoppingBag className="h-5 w-5" /> Agregar · {formatearPrecio(precio * cantidad)}</>}
             </button>
           </div>
@@ -182,7 +182,7 @@ export default function VistaDetalleProducto() {
 
       {relacionados.length > 0 && (
         <section className="mt-16">
-          <h2 className="mb-5 text-2xl font-bold text-tinta">También te puede <span className="text-chicle-500">encantar</span> 💕</h2>
+          <h2 className="mb-5 text-2xl font-bold text-tinta">También te puede <span className="text-lavanda-500">encantar</span> 💕</h2>
           <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {relacionados.map((p, i) => <TarjetaProducto key={p.id} producto={p} indice={i} />)}
           </div>

@@ -76,8 +76,8 @@ export default function VistaCategoria() {
         <button onClick={() => navigate(-1)} className="grid h-9 w-9 place-items-center rounded-xl border border-tinta-100 bg-white text-tinta transition hover:-translate-x-0.5" aria-label="Volver">
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <Link to="/" className="hover:text-chicle-600">Inicio</Link> /
-        <Link to="/categorias" className="hover:text-chicle-600">Categorías</Link> /
+        <Link to="/" className="hover:text-lavanda-600">Inicio</Link> /
+        <Link to="/categorias" className="hover:text-lavanda-600">Categorías</Link> /
         <span className="truncate font-semibold capitalize text-tinta-500">{categoriaNombre.toLowerCase()}</span>
       </nav>
 

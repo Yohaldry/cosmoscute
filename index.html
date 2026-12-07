@@ -6,15 +6,89 @@
     <link rel="apple-touch-icon" sizes="180x180" href="https://res.cloudinary.com/dtkirmtfq/image/upload/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CosmosCute" />
-    <meta name="theme-color" content="#181022" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="apple-mobile-web-app-title" content="Cosmos Cute" />
+    <meta name="theme-color" content="#2E1D55" />
+    <meta name="description" content="Cosmos Cute: papelería cute, regalos y sorpresas traídas de otra galaxia." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!-- Conexiones anticipadas: base de datos e imágenes empiezan a llegar antes -->
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
     <link rel="preconnect" href="https://res.cloudinary.com" />
-    <title>Cosmoscute 💖 | Tienda Aesthetic</title>
+    <link rel="preload" as="image" href="https://res.cloudinary.com/dtkirmtfq/image/upload/f_auto,q_auto,c_limit,w_320/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png" fetchpriority="high" />
+    <title>Cosmos Cute 💜 | Papelería cute de otra galaxia</title>
+    <style>
+      /* Pantalla de bienvenida: se ve en cada carga o recarga de la página, nunca al navegar dentro de ella */
+      #bienvenida {
+        position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; overflow: hidden;
+        background:
+          radial-gradient(ellipse at 20% 15%, rgba(165,131,247,.55), transparent 55%),
+          radial-gradient(ellipse at 85% 85%, rgba(255,116,166,.32), transparent 55%),
+          linear-gradient(160deg, #2E1D55 0%, #1D1233 55%, #140B24 100%);
+        font-family: 'Fredoka Variable', 'Fredoka', ui-rounded, 'Segoe UI', system-ui, sans-serif;
+        transition: opacity .55s ease, transform .55s cubic-bezier(.6,0,.4,1);
+      }
+      #bienvenida.saliendo { opacity: 0; transform: scale(1.08); pointer-events: none; }
+      #bienvenida .bv-centro { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+      #bienvenida .bv-sistema { position: relative; width: 190px; height: 190px; }
+      #bienvenida .bv-orbita {
+        position: absolute; inset: 0; border-radius: 50%; border: 2px dashed rgba(220,205,255,.55);
+        opacity: 0; animation: bv-aparecer .5s .35s ease-out forwards, bv-girar 6s linear infinite;
+      }
+      #bienvenida .bv-orbita2 { inset: -26px; border-style: solid; border-color: rgba(255,196,218,.25); animation-duration: .5s, 10s; animation-direction: normal, reverse; }
+      #bienvenida .bv-satelite {
+        position: absolute; top: -9px; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #FFF6C9, #FFE066 60%, #F9CF3A); box-shadow: 0 0 14px 4px rgba(255,224,102,.65);
+      }
+      #bienvenida .bv-satelite2 { width: 14px; height: 14px; margin-left: -7px; top: auto; bottom: -7px; background: radial-gradient(circle at 35% 35%, #FFE1EC, #FF9EC1); box-shadow: 0 0 12px 3px rgba(255,158,193,.6); }
+      #bienvenida .bv-logo {
+        position: absolute; inset: 22px; border-radius: 50%; background: #fff; display: grid; place-items: center;
+        box-shadow: 0 0 0 6px rgba(194,169,255,.28), 0 0 60px 12px rgba(165,131,247,.55);
+        transform: scale(0) rotate(-200deg); animation: bv-logo 1s cubic-bezier(.34,1.56,.64,1) .1s forwards, bv-latir 2.4s ease-in-out 1.1s infinite;
+      }
+      #bienvenida .bv-logo img { width: 86%; height: 86%; object-fit: contain; border-radius: 50%; }
+      #bienvenida .bv-nombre { margin: 0; display: flex; gap: .02em; font-size: 46px; font-weight: 700; color: #fff; letter-spacing: -.01em; line-height: 1; }
+      #bienvenida .bv-nombre span { display: inline-block; opacity: 0; transform: translateY(18px) scale(.6); animation: bv-letra .55s cubic-bezier(.34,1.56,.64,1) forwards; }
+      #bienvenida .bv-nombre .bv-cute { color: #C2A9FF; }
+      #bienvenida .bv-espacio { width: .28em; }
+      #bienvenida .bv-sub { margin: -8px 0 0; color: rgba(237,229,255,.8); font-size: 12px; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; opacity: 0; animation: bv-aparecer .6s 1.35s ease-out forwards; }
+      #bienvenida .bv-estrella { position: absolute; width: 10px; height: 10px; background: #fff; clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); animation: bv-titilar 2.4s ease-in-out infinite; }
+      @keyframes bv-logo { to { transform: scale(1) rotate(0deg); } }
+      @keyframes bv-latir { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+      @keyframes bv-girar { to { transform: rotate(360deg); } }
+      @keyframes bv-aparecer { to { opacity: 1; } }
+      @keyframes bv-letra { to { opacity: 1; transform: translateY(0) scale(1); } }
+      @keyframes bv-titilar { 0%,100% { opacity: .2; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.15); } }
+      @media (min-width: 640px) {
+        #bienvenida .bv-sistema { width: 230px; height: 230px; }
+        #bienvenida .bv-nombre { font-size: 64px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #bienvenida *, #bienvenida { animation-duration: .01ms !important; animation-delay: 0s !important; }
+      }
+    </style>
   </head>
   <body>
+    <div id="bienvenida" role="status" aria-label="Cargando Cosmos Cute">
+      <span class="bv-estrella" style="left:12%;top:18%"></span>
+      <span class="bv-estrella" style="left:80%;top:12%;animation-delay:.6s;width:14px;height:14px;background:#FFE066"></span>
+      <span class="bv-estrella" style="left:70%;top:72%;animation-delay:1.2s"></span>
+      <span class="bv-estrella" style="left:22%;top:78%;animation-delay:.3s;width:7px;height:7px"></span>
+      <span class="bv-estrella" style="left:90%;top:48%;animation-delay:1.7s;width:8px;height:8px"></span>
+      <span class="bv-estrella" style="left:6%;top:52%;animation-delay:.9s;width:12px;height:12px;background:#DCCDFF"></span>
+      <span class="bv-estrella" style="left:45%;top:8%;animation-delay:2s;width:6px;height:6px"></span>
+      <div class="bv-centro">
+        <div class="bv-sistema">
+          <div class="bv-orbita bv-orbita2"><span class="bv-satelite bv-satelite2"></span></div>
+          <div class="bv-orbita"><span class="bv-satelite"></span></div>
+          <div class="bv-logo">
+            <img src="https://res.cloudinary.com/dtkirmtfq/image/upload/f_auto,q_auto,c_limit,w_320/v1784603746/CosmosCute/uyjhbf3bqmox7ovppbmn.png" alt="" />
+          </div>
+        </div>
+        <h1 class="bv-nombre" aria-hidden="true">
+          <span style="animation-delay:.55s">C</span><span style="animation-delay:.6s">o</span><span style="animation-delay:.65s">s</span><span style="animation-delay:.7s">m</span><span style="animation-delay:.75s">o</span><span style="animation-delay:.8s">s</span><span class="bv-espacio"></span><span class="bv-cute" style="animation-delay:.95s">C</span><span class="bv-cute" style="animation-delay:1s">u</span><span class="bv-cute" style="animation-delay:1.05s">t</span><span class="bv-cute" style="animation-delay:1.1s">e</span>
+        </h1>
+        <p class="bv-sub">papelería cute · universo</p>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

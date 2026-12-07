@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
 import { notificar } from "../components/ui/Notificaciones";
 import Logo from "../components/ui/Logo";
+import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
   Lock, LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, KeyRound, Store, Plus, AlertTriangle,
@@ -377,16 +378,15 @@ export default function AdminPanel() {
   /* ───────────── Pantalla de acceso ───────────── */
   if (!isAuthenticated) {
     return (
-      <div className="bg-cuadricula relative flex min-h-dvh items-center justify-center overflow-hidden bg-papel px-4">
-        <span className="pointer-events-none absolute -left-16 top-10 h-64 w-64 rounded-full bg-chicle-200/60 blur-3xl" aria-hidden="true" />
-        <span className="pointer-events-none absolute -right-10 bottom-10 h-72 w-72 rounded-full bg-lavanda-200/60 blur-3xl" aria-hidden="true" />
-        <span className="pointer-events-none absolute left-[12%] top-[18%] hidden text-5xl animate-float sm:block" aria-hidden="true">✏️</span>
-        <span className="pointer-events-none absolute bottom-[16%] right-[12%] hidden text-5xl animate-float sm:block" style={{ animationDelay: "1s" }} aria-hidden="true">📒</span>
+      <div className="bg-galaxia relative flex min-h-dvh items-center justify-center overflow-hidden px-4">
+        <CieloEstrellado />
+        <Planeta className="pointer-events-none absolute left-[6%] top-[10%] hidden h-28 w-28 animate-flotar sm:block" />
+        <Luna className="pointer-events-none absolute bottom-[12%] right-[10%] hidden h-16 w-16 animate-float sm:block" />
 
         <div className="relative w-full max-w-sm animate-zoom-in">
-          <span className="washi washi-chicle -top-3 left-10 -rotate-6" />
-          <span className="washi washi-menta -top-3 right-10 rotate-6" />
-          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-sticker sm:p-8">
+          <span className="washi washi-lavanda -top-3 left-10 -rotate-6" />
+          <span className="washi washi-chicle -top-3 right-10 rotate-6" />
+          <div className="rounded-4xl border-2 border-tinta bg-white p-7 shadow-aura sm:p-8">
             <div className="flex justify-center"><Logo tamano="lg" subtitulo="panel de administración" /></div>
 
             <div className="mt-7 text-center">
@@ -409,7 +409,7 @@ export default function AdminPanel() {
                 />
                 <div className="mt-3 flex justify-center gap-1.5" aria-hidden="true">
                   {[...Array(6)].map((_, i) => (
-                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-chicle-400" : "w-2 bg-tinta-100"}`} />
+                    <span key={i} className={`h-2 rounded-full transition-all duration-300 ${i < authInput.length ? "w-5 bg-lavanda-400" : "w-2 bg-tinta-100"}`} />
                   ))}
                 </div>
               </div>
@@ -417,7 +417,7 @@ export default function AdminPanel() {
               <button type="submit" className="btn-primario w-full py-3.5 text-base"><Lock className="h-4 w-4" /> Entrar al panel</button>
             </form>
           </div>
-          <p className="mt-5 text-center text-xs font-semibold text-tinta-300">Carolina Torres · Cosmos Cute 🌸</p>
+          <p className="mt-5 text-center text-xs font-semibold text-lavanda-200">Carolina Torres · Cosmos Cute 🪐</p>
         </div>
       </div>
     );
@@ -426,12 +426,13 @@ export default function AdminPanel() {
   /* ───────────── Carga inicial ───────────── */
   if (isLoading) {
     return (
-      <div className="bg-cuadricula flex min-h-dvh flex-col items-center justify-center gap-5 bg-papel px-4">
+      <div className="bg-galaxia relative flex min-h-dvh flex-col items-center justify-center gap-5 overflow-hidden px-4">
+        <CieloEstrellado />
         <div className="animate-float"><Logo tamano="lg" conTexto={false} /></div>
-        <div className="w-56 text-center">
-          <p className="font-display text-lg font-semibold text-tinta">Preparando tu panel…</p>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-tinta-50">
-            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-chicle-300 via-lavanda-300 to-menta-300 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
+        <div className="relative w-56 text-center">
+          <p className="font-display text-lg font-semibold text-white">Preparando tu panel…</p>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400 animate-[shimmer_1.4s_ease-in-out_infinite]" style={{ backgroundSize: "200% 100%" }} />
           </div>
         </div>
       </div>
@@ -442,7 +443,7 @@ export default function AdminPanel() {
   return (
     <div className="flex h-dvh overflow-hidden bg-papel text-tinta">
       {/* Barra lateral (escritorio) */}
-      <aside className={`hidden shrink-0 flex-col border-r-2 border-tinta/5 bg-white transition-[width] duration-300 md:flex ${isSidebarCollapsed ? "w-[84px]" : "w-64"}`}>
+      <aside className={`bg-estrellas-lila hidden shrink-0 flex-col border-r-2 border-lavanda-100 bg-gradient-to-b from-lavanda-100 via-lavanda-50 to-papel transition-[width] duration-300 md:flex ${isSidebarCollapsed ? "w-[84px]" : "w-64"}`}>
         <div className={`flex h-20 items-center border-b border-tinta-50 ${isSidebarCollapsed ? "justify-center px-2" : "px-5"}`}>
           <Logo tamano="sm" conTexto={!isSidebarCollapsed} subtitulo="admin" />
         </div>
@@ -495,7 +496,7 @@ export default function AdminPanel() {
           </div>
           {activeTab === "inventario-general" && (
             <button onClick={abrirCategorias} className="btn-secundario px-3 py-2 text-sm sm:px-4">
-              <Tags className="h-4 w-4 text-chicle-500" /><span className="hidden sm:inline">Categorías</span>
+              <Tags className="h-4 w-4 text-lavanda-500" /><span className="hidden sm:inline">Categorías</span>
             </button>
           )}
           {/* Acciones de sesión en móvil */}
