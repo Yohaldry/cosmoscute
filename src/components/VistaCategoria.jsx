@@ -1,13 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Flame, Search, Plus, Check } from 'lucide-react';
-import ModalPedido from '../components/ModalPedido';
+// El modal (y EmailJS) se descarga solo cuando se abre
+const ModalPedido = lazy(() => import('../components/ModalPedido'));
 
 // Importamos el Contexto del Carrito
 import { useCart } from './cartcontent/CartContext'; 
 
-import { db } from '../firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { db, consultaCacheada, leerCache } from '../firebaseTienda';
+import { collection, query, where, getDocs } from 'firebase/firestore/lite';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
+
+// Valores con los que puede estar guardado el campo "promocion"
+const VALORES_PROMOCION = [true, 'true', 'TRUE', 1];
 
 export default function VistaCategoria() {
   const { nombreCategoria } = useParams();
@@ -19,8 +24,10 @@ export default function VistaCategoria() {
   // Decodificamos el nombre de la categoría enviado por la URL
   const categoriaNombre = decodeURIComponent(nombreCategoria || '').toUpperCase();
 
-  const [productos, setProductos] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const claveCache = `categoria:${categoriaNombre}`;
+  // Si la categoría ya se visitó en esta sesión se pinta al instante
+  const [productos, setProductos] = useState(() => leerCache(claveCache) || []);
+  const [loading, setLoading] = useState(() => !leerCache(claveCache));
   const [searchTerm, setSearchTerm] = useState('');
   
   // Estado para controlar el Modal de Bingo / Partidas
@@ -30,50 +37,28 @@ export default function VistaCategoria() {
   const [animatingItems, setAnimatingItems] = useState({});
 
 useEffect(() => {
-    async function fetchProductosPorCategoria() {
-      try {
-        setLoading(true);
-        let q;
+    if (!categoriaNombre) return;
+    let activo = true;
+    const esPromociones = categoriaNombre === 'PROMOCIONES' || categoriaNombre === 'PROMOCION';
 
-        // Si es PROMOCIONES, traemos todo el inventario para filtrarlo de manera flexible en JS
-        if (categoriaNombre === 'PROMOCIONES' || categoriaNombre === 'PROMOCION') {
-          q = query(collection(db, 'inventario'));
-        } else {
-          // Consulta normal por categoría
-          q = query(
-            collection(db, 'inventario'),
-            where('categoria', '==', categoriaNombre)
-          );
-        }
+    const cacheados = leerCache(claveCache);
+    setProductos(cacheados || []);
+    setLoading(!cacheados);
 
-        const querySnapshot = await getDocs(q);
-        let lista = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
+    consultaCacheada(claveCache, async () => {
+      // Promociones: se filtra en Firestore (antes se descargaba todo el inventario)
+      const q = esPromociones
+        ? query(collection(db, 'inventario'), where('promocion', 'in', VALORES_PROMOCION))
+        : query(collection(db, 'inventario'), where('categoria', '==', categoriaNombre));
+      const querySnapshot = await getDocs(q);
+      return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    })
+      .then((lista) => { if (activo) setProductos(lista); })
+      .catch((error) => console.error("Error al cargar los productos:", error))
+      .finally(() => { if (activo) setLoading(false); });
 
-        // Si es la vista de promociones, filtramos localmente para capturar cualquier variante (true booleano, "true" string, etc.)
-        if (categoriaNombre === 'PROMOCIONES' || categoriaNombre === 'PROMOCION') {
-          lista = lista.filter(item => 
-            item.promocion === true || 
-            item.promocion === 'true' || 
-            item.promocion === 'TRUE' ||
-            item.promocion === 1
-          );
-        }
-
-        setProductos(lista);
-      } catch (error) {
-        console.error("Error al cargar los productos:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (categoriaNombre) {
-      fetchProductosPorCategoria();
-    }
-  }, [categoriaNombre]);
+    return () => { activo = false; };
+  }, [categoriaNombre, claveCache]);
 
   // Función exclusiva para agregar al carrito desde el botón (+) SIN ABRIR NINGÚN MODAL
   const handleAddToCartDirect = (e, item) => {
@@ -164,7 +149,7 @@ useEffect(() => {
               return (
                 <div 
                   key={item.id}
-                  onClick={() => navigate(`/producto/${item.id}`)}
+                  onClick={() => navigate(`/producto/${item.id}`, { state: { producto: item } })}
                   className={`group relative rounded-xl shadow-2xs overflow-hidden flex flex-col justify-between transition-all duration-300 p-2 space-y-2 bg-white cursor-pointer hover:shadow-md hover:-translate-y-1 ${
                     isAdded 
                       ? 'border-2 border-emerald-500 ring-4 ring-emerald-400/30 animate-pulse bg-emerald-50/30 scale-[1.02]' 
@@ -182,8 +167,10 @@ useEffect(() => {
                   {/* Imagen del Producto */}
                   <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-gray-50">
                     <img 
-                      src={item.img || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg'} 
+                      src={optimizarImg(item.img || IMAGEN_POR_DEFECTO, 400)} 
                       alt={item.nombre || item.categoria} 
+                      loading="lazy"
+                      decoding="async" 
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                     {item.descuento > 0 && (
@@ -229,10 +216,14 @@ useEffect(() => {
       </main>
 
       {/* Modal exclusivo para la compra de partida de Bingo */}
-      <ModalPedido 
-        isOpen={isOpenModal} 
-        onClose={() => setIsOpenModal(false)} 
-      />
+      {isOpenModal && (
+        <Suspense fallback={null}>
+          <ModalPedido 
+            isOpen={isOpenModal} 
+            onClose={() => setIsOpenModal(false)} 
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

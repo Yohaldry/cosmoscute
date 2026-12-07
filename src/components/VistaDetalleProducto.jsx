@@ -1,24 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Plus, Minus, Check, Sparkles, Heart, ShieldCheck, Truck, Star } from 'lucide-react';
 import { useCart } from './cartcontent/CartContext';
-import { db } from '../firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebaseTienda';
+import { doc, getDoc } from 'firebase/firestore/lite';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
 
 export default function VistaDetalleProducto() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
 
-  const [producto, setProducto] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
+  // Si venimos de la lista de la categoría, el producto ya viene en la navegación y se pinta al instante
+  const productoPrevio = location.state?.producto?.id === id ? location.state.producto : null;
+  const [producto, setProducto] = useState(productoPrevio);
+  const [loading, setLoading] = useState(!productoPrevio);
   const [cantidad, setCantidad] = useState(1);
   const [isAdded, setIsAdded] = useState(false);
 
   useEffect(() => {
     async function fetchProducto() {
       try {
-        setLoading(true);
+        if (!productoPrevio) setLoading(true);
         const docRef = doc(db, 'inventario', id);
         const docSnap = await getDoc(docRef);
 
@@ -83,7 +87,7 @@ export default function VistaDetalleProducto() {
   }
 
   const precioVal = Number(producto.precio ?? producto.costo ?? producto.price ?? 0);
-  const imagenSrc = producto.img || producto.image || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg';
+  const imagenSrc = optimizarImg(producto.img || producto.image || IMAGEN_POR_DEFECTO, 800);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-pink-50/50 to-purple-50/70 text-gray-800 font-sans pb-12">

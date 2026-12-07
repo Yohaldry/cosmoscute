@@ -1,13 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { 
   Sparkles, Flame, Gift, Rocket, ShoppingBag, ChevronRight, 
   ShieldCheck, Truck, RefreshCw, Target, Eye, Compass, 
   Globe, MessageCircle, Scissors, Palette, Layers, Grid 
 } from 'lucide-react';
-import ModalPedido from '../components/ModalPedido';
+// El modal (y EmailJS) se descarga solo cuando el cliente lo abre
+const ModalPedido = lazy(() => import('../components/ModalPedido'));
 import { useNavigate, Link } from 'react-router-dom';
-import { db } from '../firebase'; 
-import { collection, getDocs } from 'firebase/firestore';
+import { obtenerCategorias, leerCache } from '../firebaseTienda';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
 
 const PALETTES = [
   { b: 'border-pink-300 hover:border-pink-500', bg: 'bg-pink-50 text-pink-700 border-pink-200', text: 'text-pink-600' },
@@ -45,26 +46,18 @@ const SOCIALS = [
 
 export default function PaginaPrincipal() {
   const [isOpen, setIsOpen] = useState(false);
-  const [cats, setCats] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Si las categorías ya se cargaron en esta sesión se pintan al instante
+  const [cats, setCats] = useState(() => leerCache('categorias') || []);
+  const [loading, setLoading] = useState(() => !leerCache('categorias'));
   const navigate = useNavigate();
 
   useEffect(() => {
-    async function fetchCategorias() {
-      try {
-        const querySnapshot = await getDocs(collection(db, 'categorias'));
-        const lista = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-        setCats(lista);
-      } catch (error) {
-        console.error("Error cargando categorías de Firebase:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchCategorias();
+    let activo = true;
+    obtenerCategorias()
+      .then((lista) => { if (activo) setCats(lista); })
+      .catch((error) => console.error("Error cargando categorías de Firebase:", error))
+      .finally(() => { if (activo) setLoading(false); });
+    return () => { activo = false; };
   }, []);
 
   // Limitamos a un máximo de 7 categorías en la vista principal
@@ -144,8 +137,10 @@ export default function PaginaPrincipal() {
                       {/* Foto de la Categoría traída desde Firebase */}
                       <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-gray-100">
                         <img 
-                          src={cat.image || 'https://res.cloudinary.com/dtkirmtfq/image/upload/v1788650769/CosmosCute/bek3cv3wam7jcdo6itnj.jpg'} 
+                          src={optimizarImg(cat.image || IMAGEN_POR_DEFECTO, 300)} 
                           alt={cat.nombre} 
+                          loading={i < 5 ? 'eager' : 'lazy'}
+                          decoding="async" 
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
                         />
                         <div className="absolute bottom-1 right-1 p-1 rounded bg-gray-900 text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-xs">
@@ -344,7 +339,11 @@ export default function PaginaPrincipal() {
 
       </main>
 
-      <ModalPedido isOpen={isOpen} onClose={() => setIsOpen(false)} />
+      {isOpen && (
+        <Suspense fallback={null}>
+          <ModalPedido isOpen={isOpen} onClose={() => setIsOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

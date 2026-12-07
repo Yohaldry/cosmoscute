@@ -1,43 +1,62 @@
 import { useEffect } from "react";
-import { doc, getDoc, setDoc, updateDoc, increment } from "firebase/firestore";
-import { db } from "../../firebase"; // Cambia esta ruta si tu archivo firebaseConfig está en otro lado
+import { doc, setDoc, increment } from "firebase/firestore/lite";
+import { db } from "../../firebaseTienda";
 
-export default function useContadorVisitas() {
+// Fecha local YYYY-MM-DD (la misma clave que lee la vista de Estadísticas).
+export const fechaLocalKey = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+// Detecta de dónde viene la visita (?utm_source=... o el sitio de referencia).
+const detectarFuente = () => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    // Un referer del propio sitio (recargas, navegación interna) cuenta como directo
+    const referer = document.referrer && !document.referrer.includes(window.location.host) ? document.referrer : "";
+    const texto = `${params.get("utm_source") || ""} ${referer}`.toLowerCase();
+    if (texto.includes("instagram")) return "instagram";
+    if (texto.includes("tiktok")) return "tiktok";
+    if (texto.includes("whatsapp") || texto.includes("wa.me")) return "whatsapp";
+    if (texto.includes("facebook") || texto.includes("fb.")) return "facebook";
+    if (!texto.trim()) return "directo";
+    return "otros";
+  } catch {
+    return "otros";
+  }
+};
+
+/**
+ * Registra una visita por sesión del navegador.
+ * @param {boolean} activo - si es false no registra nada (p. ej. en /admin).
+ */
+export default function useContadorVisitas(activo = true) {
   useEffect(() => {
-    const registrarVisitaWeb = async () => {
-      // Esto evita que si el usuario navega por tu web se cuenten 10 visitas por error en la misma visita
-      const yaVisito = sessionStorage.getItem("cosmos_visita_registrada");
-      if (yaVisito) return;
+    if (!activo) return;
+    // Evita contar varias visitas mientras el usuario navega en la misma sesión
+    if (sessionStorage.getItem("cosmos_visita_registrada")) return;
+    sessionStorage.setItem("cosmos_visita_registrada", "true");
 
-      try {
-        const hoy = new Date().toISOString().split("T")[0]; // Saca la fecha de hoy, ejemplo: "2026-09-09"
-        const visitaRef = doc(db, "estadisticas_web", "general");
-        const diarioRef = doc(db, "estadisticas_web", hoy);
+    const hoy = fechaLocalKey();
+    const fuente = detectarFuente();
 
-        // 1. Si no existe el documento general en Firebase, lo crea en 0
-        const docSnap = await getDoc(visitaRef);
-        if (!docSnap.exists()) {
-          await setDoc(visitaRef, { totalVisitas: 0 });
-        }
-
-        // 2. Suma +1 al total general de visitas
-        await updateDoc(visitaRef, { totalVisitas: increment(1) });
-        
-        // 3. Suma +1 al contador del día actual (para tus estadísticas diarias)
-        const diarioSnap = await getDoc(diarioRef);
-        if (!diarioSnap.exists()) {
-          await setDoc(diarioRef, { visitas: 1, fecha: hoy });
-        } else {
-          await updateDoc(diarioRef, { visitas: increment(1) });
-        }
-
-        // Marca que este dispositivo ya contó su visita en esta sesión
-        sessionStorage.setItem("cosmos_visita_registrada", "true");
-      } catch (error) {
-        console.error("Error al registrar visita:", error);
-      }
-    };
-
-    registrarVisitaWeb();
-  }, []);
+    // setDoc con merge + increment crea el documento si no existe: sin lecturas previas.
+    Promise.all([
+      setDoc(
+        doc(db, "estadisticas_web", "general"),
+        { totalVisitas: increment(1), fuentes: { [fuente]: increment(1) } },
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, "estadisticas_web", hoy),
+        { visitas: increment(1), fecha: hoy },
+        { merge: true }
+      ),
+    ]).catch((error) => {
+      console.error("Error al registrar visita:", error);
+      sessionStorage.removeItem("cosmos_visita_registrada");
+    });
+  }, [activo]);
 }

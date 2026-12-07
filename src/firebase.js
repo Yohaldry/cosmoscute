@@ -1,20 +1,23 @@
-import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAnalytics } from "firebase/analytics";
-import { getStorage } from "firebase/storage";
+// Firestore COMPLETO (tiempo real + caché persistente). Lo usa el panel de administración.
+// La tienda pública usa ./firebaseTienda.js (versión ligera) para cargar más rápido.
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  getFirestore,
+} from "firebase/firestore";
+import { app } from "./firebaseApp";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyBQ9Ei9AK-rmllHRqoE-qPLLxTiAeOZyno",
-  authDomain: "usuarios-barberos.firebaseapp.com",
-  databaseURL: "https://usuarios-barberos.firebaseio.com",
-  projectId: "usuarios-barberos",
-  storageBucket: "usuarios-barberos.firebasestorage.app",
-  messagingSenderId: "524028905050",
-  appId: "1:524028905050:web:b90e371ba1f044c7283a63",
-  measurementId: "G-8Z06GET19Q"
-};
+// Caché local persistente (IndexedDB): al volver a abrir una vista se muestran
+// los datos guardados al instante y solo se descargan los cambios.
+let firestore;
+try {
+  firestore = initializeFirestore(app, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  });
+} catch (error) {
+  console.warn("Caché persistente no disponible, se usa la caché en memoria:", error);
+  firestore = getFirestore(app);
+}
 
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
+export const db = firestore;
