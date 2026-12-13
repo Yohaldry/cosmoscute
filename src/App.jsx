@@ -4,6 +4,7 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
 import Notificaciones from './components/ui/Notificaciones';
+import Nevada from './components/ui/Nevada';
 import { CartProvider } from './components/cartcontent/CartContext';
 import { SesionClienteProvider } from './components/cliente/SesionCliente';
 import useContadorVisitas, { detectarFuente } from './pages/estadisticas_web/useContadorVisitas';
@@ -69,6 +70,7 @@ export default function App() {
       <SesionClienteProvider>
         <ContadorVisitas />
         <Notificaciones />
+        <Nevada />
         <SiFalla>
         <Routes>
           {/* Tienda pública: encabezado, menú móvil, pie de página y carrito compartidos */}
