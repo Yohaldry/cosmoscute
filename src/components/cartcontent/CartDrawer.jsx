@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
 import { useCart } from './CartContext';
 import { db } from '../../firebaseTienda';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore/lite';
+import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
+import { crearPedidoNumerado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { formatearPrecio } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
@@ -93,6 +94,8 @@ export default function CartDrawer() {
         ciudad: datosOrden.ciudad || 'N/A',
         quienrecibe: datosOrden.quienrecibe,
         productos: detalleProductosHTML,
+        order_id: datosOrden.numero || datosOrden.id,
+        numero_pedido: datosOrden.numero || '',
         envio_costo: datosOrden.costoEnvio.toLocaleString(),
         precio: datosOrden.precio.toLocaleString(),
         web_url: 'https://www.cosmoscute.com'
@@ -138,8 +141,8 @@ export default function CartDrawer() {
     };
 
     try {
-      await addDoc(collection(db, 'pedidos'), nuevaOrden);
-      await enviarCorreoCliente(nuevaOrden);
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden);
+      await enviarCorreoCliente({ ...nuevaOrden, numero });
       vaciarCarrito();
       setFormData(initialFormData);
       setTipoEntrega('envio');

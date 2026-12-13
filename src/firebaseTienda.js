@@ -15,7 +15,10 @@ const resueltos = new Map();
  */
 export function consultaCacheada(clave, consulta) {
   if (!cache.has(clave)) {
-    const promesa = consulta().then((valor) => {
+    // Si la red quedó "dormida" (celular que vuelve de segundo plano) la consulta puede no
+    // responder nunca: a los 15 s se da por fallida para poder reintentar.
+    const limite = new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('tiempo agotado')), 15000));
+    const promesa = Promise.race([consulta(), limite]).then((valor) => {
       resueltos.set(clave, valor);
       return valor;
     }).catch((error) => {

@@ -1,4 +1,5 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import {useState, useEffect, Suspense} from 'react';
+import { lazyConReintento } from '../lib/actualizacion';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Sparkles, ArrowRight, Truck, ShieldCheck, Gift, Radio, Scissors, Palette, Layers,
@@ -13,7 +14,7 @@ import { LOGO_URL } from '../components/ui/Logo';
 import { CieloEstrellado, Planeta, Destello, Luna } from '../components/ui/Cosmos';
 
 // El modal (y EmailJS) se descarga solo cuando el cliente lo abre
-const ModalPedido = lazy(() => import('../components/ModalPedido'));
+const ModalPedido = lazyConReintento(() => import('../components/ModalPedido'));
 
 const BENEFICIOS = [
   { icono: Truck, titulo: 'Envíos a todo el país', texto: 'Empacado con amor', tono: 'bg-cielo-100 text-cielo-400' },

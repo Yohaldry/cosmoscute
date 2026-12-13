@@ -1,6 +1,7 @@
 import { useSesionActual } from '../../lib/auth';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { crearPedidoNumerado } from '../../lib/numeroPedido';
 import { db } from '../../firebase';
 import { Plus, Minus, Trash2, Gift, ShoppingBag, Truck, Store, Pencil, Package, Sparkles, X } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
@@ -219,8 +220,8 @@ export default function PedidosInternos({ inventario = [] }) {
       estadoventa: 'venta',
     };
     try {
-      await addDoc(collection(db, 'pedidos'), pedido);
-      notificar.exito('¡Pedido interno creado! Lo encuentras en Pedidos › Recibidos 🪐');
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido);
+      notificar.exito(`¡Pedido interno ${numero} creado! Lo encuentras en Pedidos › Recibidos 🪐`);
       setLineas([]);
       setCliente(FORM_CLIENTE);
       setTipoEntrega('envio');

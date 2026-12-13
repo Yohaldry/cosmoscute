@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import {useState, useEffect, useMemo, Suspense} from 'react';
+import { lazyConReintento } from '../lib/actualizacion';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
@@ -13,16 +14,16 @@ import { useSesionPanel, SesionContext, seccionPermitida, puedeRol } from "../li
 import PantallaAcceso from "./acceso/PantallaAcceso";
 
 // Cada pestaña del panel se descarga solo cuando se abre por primera vez.
-const ProductosBingo = lazy(() => import("./bingoinfo/ProductosBingo"));
-const InventarioGeneral = lazy(() => import("../pages/InventarioGeneral"));
-const Visitas = lazy(() => import("./estadisticas_web/View"));
-const BannersPromociones = lazy(() => import('./bannerspromociones/BannersPromociones'));
-const PanelDePedidos = lazy(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
-const Movimientos = lazy(() => import('./movimientos/Movimientos'));
-const PedidosInternos = lazy(() => import('./pedidosinternos/PedidosInternos'));
-const Caja = lazy(() => import('./caja/Caja'));
-const MigrarImagenes = lazy(() => import("./MigrarImagenes"));
-const Equipo = lazy(() => import('./equipo/Equipo'));
+const ProductosBingo = lazyConReintento(() => import("./bingoinfo/ProductosBingo"));
+const InventarioGeneral = lazyConReintento(() => import("../pages/InventarioGeneral"));
+const Visitas = lazyConReintento(() => import("./estadisticas_web/View"));
+const BannersPromociones = lazyConReintento(() => import('./bannerspromociones/BannersPromociones'));
+const PanelDePedidos = lazyConReintento(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
+const Movimientos = lazyConReintento(() => import('./movimientos/Movimientos'));
+const PedidosInternos = lazyConReintento(() => import('./pedidosinternos/PedidosInternos'));
+const Caja = lazyConReintento(() => import('./caja/Caja'));
+const MigrarImagenes = lazyConReintento(() => import("./MigrarImagenes"));
+const Equipo = lazyConReintento(() => import('./equipo/Equipo'));
 
 const CargandoPestana = () => (
   <div className="flex flex-1 flex-col gap-3 p-4">

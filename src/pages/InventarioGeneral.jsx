@@ -1,14 +1,37 @@
 import React, { useState } from "react";
-import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc } from "firebase/firestore";
+import { updateDoc, deleteDoc, doc, addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
-import { asegurarUrlImagen, optimizarImg } from "../lib/cloudinary";
+import { optimizarImg } from "../lib/cloudinary";
 import { notificar, confirmar } from "../components/ui/Notificaciones";
 import MenuPuntos from "../components/ui/MenuPuntos";
+import ModalAutorizacion from "../components/ui/Autorizacion";
 import { useSesionActual } from "../lib/auth";
 import PanelProducto from "./inventario/PanelProducto";
-import { reservarCodigo, asignarCodigosFaltantes } from "../lib/inventario";
+import FormularioProducto, { precioConDescuento } from "./inventario/FormularioProducto";
+import { asignarCodigosFaltantes } from "../lib/inventario";
 import { Eye, Pencil, ArrowUpCircle, ArrowDownCircle, History, Trash2, Hash } from "lucide-react";
 const FILAS_POR_PAGINA = 60;
+const unidadesDe = (p) => Number(p?.udisponibles ?? p?.stockactual ?? 0) || 0;
+export const POCAS_UNIDADES = 3;
+/** Precio de venta; si tiene descuento muestra el precio final y el anterior tachado. */
+function PrecioFinal({ item }) {
+  const precio = Number(item.precio || 0);
+  const pct = Number(item.porcentajeDescuento || 0);
+  if (pct <= 0) return <span>${precio.toLocaleString("es-CO")}</span>;
+  return (
+    <span className="inline-flex flex-col leading-tight">
+      <span>${precioConDescuento(precio, pct).toLocaleString("es-CO")}</span>
+      <span className="text-[10px] font-semibold text-tinta-300"><s>${precio.toLocaleString("es-CO")}</s> −{pct}%</span>
+    </span>
+  );
+}
+/** Aviso según las unidades: agotado, pocas unidades o nada. */
+export function AvisoStock({ producto, className = "" }) {
+  const u = unidadesDe(producto);
+  if (u <= 0) return <span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado · Sold out</span>;
+  if (u <= POCAS_UNIDADES) return <span className={`inline-flex items-center gap-1 rounded-full bg-limon-200 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-tinta ${className}`}>⚠️ Pocas unidades</span>;
+  return null;
+}
 
 export default function InventarioGeneral({
   inventario,
@@ -18,32 +41,17 @@ export default function InventarioGeneral({
   triggerErrorAlert
 }) {
   // Los empleados no ven costos ni márgenes y no pueden crear, editar, borrar ni activar/desactivar productos
-  const { esAdmin } = useSesionActual();
+  const { esAdmin, usuario } = useSesionActual();
   const [searchTerm, setSearchTerm] = useState("");
   // Renderizado progresivo de la tabla: se pintan pocas filas y se amplía bajo demanda
   const [filasVisibles, setFilasVisibles] = useState(FILAS_POR_PAGINA);
-  const [isUploading, setIsUploading] = useState(false);
-  const [proveedor, setProveedor] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-const [porcentajeDescuento, setPorcentajeDescuento] = useState(0);
-  const [porcentajeGanancia, setPorcentajeGanancia] = useState(50);
-const [descripcion, setDescripcion] = useState("");
-const [estado, setEstado] = useState(true);
-  const [nombre, setNombre] = useState("");
-  const [categoria, setCategoria] = useState(categorias[0]?.nombre || "General");
-  const [costo, setCosto] = useState("");
-  const [stock, setStock] = useState("");
-  const [fileImg, setFileImg] = useState(null);
-  const [fileImg1, setFileImg1] = useState(null);
   const [detailImgIndex, setDetailImgIndex] = useState(0);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingItemData, setEditingItemData] = useState(null);
-  const [editFileImg, setEditFileImg] = useState(null);
-  const [editFileImg1, setEditFileImg1] = useState(null);
   // Panel propio de cada producto (cargo, descargo, historial)
   const [panelProducto, setPanelProducto] = useState(null); // { id, pestana }
   const [asignandoCodigos, setAsignandoCodigos] = useState(false);
-  const [precioManual, setPrecioManual] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({ nombre: "", categoria: "", costo: 0, stockactual: 0 });
@@ -52,14 +60,7 @@ const [estado, setEstado] = useState(true);
   // Modal del "Ojito" para ver detalles completos
   const [detailModal, setDetailModal] = useState({ isOpen: false, item: null });
 
-  // Cálculo automático del precio en tiempo real para el formulario modal
-const costoNum = parseFloat(costo) || 0;
-const porcentajeNum = Number(porcentajeGanancia) || 0;
 
-// Fórmula comercial de margen sobre venta (del 10% hasta el 95%)
-const calculatedNewPrecio = costoNum > 0 && porcentajeNum < 100 
-  ? Math.round(costoNum / (1 - (porcentajeNum / 100))) 
-  : 0;
   // Filtrado ultra seguro con React.memo para optimizar la búsqueda en tiempo real
   const filteredInventario = React.useMemo(() => {
     if (!Array.isArray(inventario)) return [];
@@ -120,167 +121,12 @@ const calculatedNewPrecio = costoNum > 0 && porcentajeNum < 100
     }
   };
 
-  // Guardar nuevo producto en la colección "inventario" de Firebase con validación de campos llenos
-const handleAddInventario = async (e) => {
-    e.preventDefault();
-    setIsUploading(true);
-
-    try {
-      // Convertimos el stock inicial a número para asegurarnos de que udisponibles y uingresadas sean números idénticos
-      const stockInicialNum = Number(stock) || 0;
-
-      // Calculamos el precio final según corresponda (automático o manual)
-      const precioFinalCalculado = Number(costo) === 0 
-        ? (Number(precioManual) || 0) 
-        : (calculatedNewPrecio || 0);
-
-      // Las fotos se suben a Cloudinary y en Firestore solo se guarda la URL
-      const [urlImg, urlImg1] = await Promise.all([
-        asegurarUrlImagen(fileImg),
-        asegurarUrlImagen(fileImg1),
-      ]);
-
-      // Código consecutivo de la categoría (ej. CCU-PAP-0042)
-      const codigo = await reservarCodigo(categoria || "General", categorias, inventario);
-
-      await addDoc(collection(db, "inventario"), {
-        codigo,
-        nombre: String(nombre).trim(),
-        proveedor: String(proveedor).trim(),
-        descripcion: String(descripcion || "").trim(),
-        categoria: categoria || "General",
-        
-        // Aquí asignamos el mismo valor numérico a ambos campos:
-        udisponibles: stockInicialNum,
-        uingresadas: stockInicialNum,
-        uvendidas: 0, // Siempre inicia en 0 al crear el producto
-
-        costo: Number(costo) || 0,
-        porcentajeGanancia: Number(porcentajeGanancia) || 0,
-        precio: precioFinalCalculado,
-        porcentajeDescuento: Number(porcentajeDescuento) || 0,
-        estado: Boolean(estado),
-        fechaIngreso: new Date().toLocaleDateString(),
-        img: urlImg || "",
-        img1: urlImg1 || "",
-        createdAt: new Date()
-      });
-
-      triggerSuccessAlert(`¡Producto registrado con el código ${codigo}!`);
-      setIsAddModalOpen(false);
-      // Limpiar estados del formulario aquí si lo requieres...
-    } catch (error) {
-      console.error("Error al guardar el producto:", error);
-      triggerErrorAlert("No se pudo registrar el producto");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  // Abrir Modal de Edición Completa
-const startEditing = (item) => {
-    // Determinamos de forma infalible si está activo (sea true, 1 o texto "activo")
-    const isActivo = 
-      item.estado === true || 
-      String(item.estado || "").toLowerCase() === "activo" || 
-      String(item.estado || "").toLowerCase() === "true" || 
-      item.estado === 1;
-
-    setEditingItemData({
-      ...item,
-      costo: item.costo || "",
-      udisponibles: item.udisponibles ?? item.stockactual ?? "",
-      // Guardamos directamente un booleano limpio (true o false)
-      estado: isActivo 
-    });
-    setEditFileImg(null);
-    setEditFileImg1(null);
+  // Abrir el formulario de edición del producto
+  const startEditing = (item) => {
+    setEditingItemData(item);
     setIsEditModalOpen(true);
   };
 
-  // Guardar cambios desde el Modal de Edición Completa con compresión de imágenes
-const handleUpdateInventario = async (e) => {
-  e.preventDefault();
-  setIsUploading(true);
-
-  try {
-    const costoNum = Number(editingItemData.costo) || 0;
-    let precioFinalParaGuardar = 0;
-
-    // Si el costo es 0, respetamos el precio manual que ingresó el usuario
-    if (costoNum === 0) {
-      precioFinalParaGuardar = Number(editingItemData.precio) || 0;
-    } else {
-      // Si tiene costo, se calcula automáticamente con el margen de venta
-      const porc = Number(editingItemData.porcentajeGanancia) || 50;
-      const divisor = 1 - (porc / 100);
-      precioFinalParaGuardar = divisor > 0 ? Math.round(costoNum / divisor) : costoNum;
-    }
-
-    // Convertimos el estado de texto ("Activo" / "Inactivo") a booleano (true / false) para Firestore
-    const estadoBooleano = 
-      editingItemData.estado === true || 
-      String(editingItemData.estado).toLowerCase() === "activo" || 
-      String(editingItemData.estado).toLowerCase() === "true" || 
-      editingItemData.estado === 1;
-
-    // Calculamos el precio con descuento para guardarlo directamente en el campo "descuento"
-    const descPorcentaje = Number(editingItemData.porcentajeDescuento || 0);
-    const precioConDescuentoCalculado = Math.round(precioFinalParaGuardar * (1 - descPorcentaje / 100));
-
-    // Fotos nuevas (o antiguas aún en base64) se suben a Cloudinary; en Firestore solo va la URL
-    const [urlImg, urlImg1] = await Promise.all([
-      asegurarUrlImagen(editFileImg || editingItemData.img || ""),
-      asegurarUrlImagen(editFileImg1 || editingItemData.img1 || ""),
-    ]);
-
-    // Objeto limpio con los datos que se enviarán a Firebase Firestore
-    const datosActualizados = {
-      nombre: editingItemData.nombre,
-      proveedor: editingItemData.proveedor,
-      categoria: editingItemData.categoria || "General",
-      udisponibles: Number(editingItemData.udisponibles) || 0,
-      descripcion: editingItemData.descripcion || "",
-      costo: costoNum,
-      
-      // Guarda el valor monetario del precio con descuento en "descuento"
-      descuento: precioConDescuentoCalculado, 
-
-      porcentajeGanancia: costoNum === 0 ? 0 : Number(editingItemData.porcentajeGanancia),
-      precio: precioFinalParaGuardar,
-      estado: estadoBooleano, // Guardado limpiamente como true o false
-      
-      // Garantiza que se guarde como "true" o "false" para la categoría Promociones
-      promocion: editingItemData.promocion === "true" || editingItemData.promocion === true ? "true" : "false",
-
-      // Si seleccionaste una foto nueva la usa, de lo contrario mantiene la existente
-      img: urlImg,
-      img1: urlImg1
-    };
-
-    // Usamos setDoc con { merge: true } para que si el campo 'promocion' no existía, lo cree automáticamente
-    const productoRef = doc(db, "inventario", editingItemData.id);
-    await setDoc(productoRef, datosActualizados, { merge: true });
-
-    setIsEditModalOpen(false);
-    
-    // Limpiamos los estados temporales de los inputs de edición de fotos
-    if (typeof setEditFileImg === 'function') setEditFileImg(null);
-    if (typeof setEditFileImg1 === 'function') setEditFileImg1(null);
-
-    // Recargar tu lista de inventario si tienes la función disponible
-    if (typeof fetchInventario === 'function') {
-      fetchInventario();
-    }
-
-    notificar.exito("¡Producto actualizado con éxito! ✨");
-  } catch (error) {
-    console.error("Error al actualizar producto:", error);
-    notificar.error("Hubo un error al actualizar el producto.");
-  } finally {
-    setIsUploading(false);
-  }
-};
   // Guardar cambios de edición en línea (Fallback por compatibilidad)
   const saveEditing = async (id) => {
     try {
@@ -449,6 +295,7 @@ const handleUpdateInventario = async (e) => {
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full bg-lavanda-50 px-2 py-0.5 text-[11px] font-bold text-lavanda-600">{item.categoria || "General"}</span>
                 <span className="font-mono text-[11px] font-bold text-lavanda-500">{item.codigo || "Sin código"}</span>
+                <AvisoStock producto={item} />
               </div>
             </div>
             <button type="button" onClick={() => handleToggleEstadoDirecto(item)} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${isActivo ? "border-menta-200 bg-menta-50 text-menta-600" : "border-rose-200 bg-rose-50 text-rose-600"}`}>
@@ -456,7 +303,7 @@ const handleUpdateInventario = async (e) => {
             </button>
           </div>
           <div className={`mt-3 grid gap-1.5 text-center ${esAdmin ? "grid-cols-4" : "grid-cols-3"}`}>
-            {[...(esAdmin ? [["Costo", `$${Number(item.costo || 0).toLocaleString()}`]] : []), ["Precio", `$${Number(item.precio || 0).toLocaleString()}`], ["Stock", stock], ["Vendidas", item.uvendidas ?? 0]].map(([t, v]) => (
+            {[...(esAdmin ? [["Costo", `$${Number(item.costo || 0).toLocaleString()}`]] : []), ["Precio", <PrecioFinal key="p" item={item} />], ["Stock", stock], ["Vendidas", item.uvendidas ?? 0]].map(([t, v]) => (
               <div key={t} className="rounded-2xl bg-papel-100 px-1 py-2">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-tinta-300">{t}</p>
                 <p className={`text-sm font-extrabold ${t === "Precio" ? "text-lavanda-600" : t === "Stock" && Number(stock) <= 0 ? "text-rose-500" : "text-tinta"}`}>{v}</p>
@@ -579,7 +426,7 @@ const handleUpdateInventario = async (e) => {
                     ${editPrecioCalculado.toLocaleString()}
                   </span>
                 ) : (
-                  `$${Number(item.precio || 0).toLocaleString()}`
+                  <PrecioFinal item={item} />
                 )}
               </td>
               <td className="py-3 px-3 font-extrabold text-tinta-700">
@@ -591,8 +438,11 @@ const handleUpdateInventario = async (e) => {
                     className="bg-white border border-lavanda-500 rounded-xl px-2.5 py-1.5 text-xs w-20 font-bold text-tinta-700 shadow-inner focus:outline-none"
                   />
                 ) : (
-                  <span className="font-mono bg-tinta-100 text-tinta-700 px-2.5 py-1 rounded-xl text-xs font-extrabold">
-                    {item.udisponibles ?? item.stockactual ?? 0}
+                  <span className="flex flex-col items-start gap-1">
+                    <span className="font-mono bg-tinta-100 text-tinta-700 px-2.5 py-1 rounded-xl text-xs font-extrabold">
+                      {item.udisponibles ?? item.stockactual ?? 0}
+                    </span>
+                    <AvisoStock producto={item} />
                   </span>
                 )}
               </td>
@@ -667,568 +517,12 @@ const handleUpdateInventario = async (e) => {
       onClose={() => setPanelProducto(null)}
     />
   )}
- {isAddModalOpen && (
-  <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto transition-all animate-fade-in">
-  <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 md:p-7 max-w-lg w-full shadow-2xl shadow-lavanda-600/20 border border-lavanda-100 space-y-5 my-auto transition-all duration-300 ease-out transform scale-100 opacity-100">
-    <div className="flex items-center justify-between border-b border-lavanda-100 pb-4">
-      <h3 className="text-sm font-extrabold text-tinta-700 uppercase tracking-wider flex items-center gap-2.5">
-        <span className="flex items-center justify-center w-8 h-8 rounded-2xl bg-lavanda-100 text-lavanda-600 shadow-inner text-base">📦</span>
-        Registrar Nuevo Producto
-      </h3>
-      <button
-        type="button"
-        onClick={() => setIsAddModalOpen(false)}
-        className="w-8 h-8 rounded-2xl bg-tinta-100 hover:bg-rose-100 text-tinta-300 hover:text-rose-600 font-bold text-xs flex items-center justify-center transition-all"
-      >
-        ✕
-      </button>
-    </div>
-    <form onSubmit={handleAddInventario} className="space-y-4 text-xs">
-      <div>
-        <label className="block font-extrabold text-tinta-700 mb-1.5">Nombre del producto *</label>
-        <input
-          type="text"
-          placeholder="Ej. Cartón de Bingo Premium"
-          value={nombre}
-          onChange={(e) => setNombre(e.target.value)}
-          className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-          required
-        />
-      </div>
-      <div>
-        <label className="block font-extrabold text-tinta-700 mb-1.5">Proveedor *</label>
-        <input
-          type="text"
-          placeholder="Ej. Proveedor Principal S.A.S."
-          value={proveedor}
-          onChange={(e) => setProveedor(e.target.value)}
-          className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-          required
-        />
-      </div>
-      <div>
-        <label className="block font-extrabold text-tinta-700 mb-1.5">Descripción</label>
-        <input
-          type="text"
-          placeholder="Ej. buen producto"
-          value={descripcion}
-          onChange={(e) => setDescripcion(e.target.value)}
-          className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Categoría</label>
-          <select
-            value={categoria}
-            onChange={(e) => setCategoria(e.target.value)}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-          >
-            <option value="General">General</option>
-            {categorias.map(cat => (
-              <option key={cat.id} value={cat.nombre}>{cat.nombre}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Stock Inicial *</label>
-          <input
-            type="number"
-            placeholder="Ej. 50"
-            value={stock}
-            onChange={(e) => setStock(e.target.value)}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-            required
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-2.5">
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Costo ($) *</label>
-          <input
-            type="number"
-            placeholder="Ej. 10000"
-            value={costo}
-            onChange={(e) => setCosto(e.target.value)}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-            required
-          />
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">% Margen</label>
-          <select
-            value={porcentajeGanancia}
-            onChange={(e) => setPorcentajeGanancia(Number(e.target.value))}
-            disabled={Number(costo) === 0}
-            className={`w-full rounded-2xl px-2 py-2.5 text-xs font-bold focus:outline-none transition-all ${
-              Number(costo) === 0
-                ? "bg-tinta-100 border border-tinta-100 text-tinta-300 cursor-not-allowed"
-                : "bg-lavanda-50/30 border border-lavanda-200/80 text-tinta-700 focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner"
-            }`}
-          >
-            {Array.from({ length: 19 }, (_, i) => (i + 1) * 5).map((p) => (
-              <option key={p} value={p}>{p}%</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5" title="Precio final del producto">Precio Final *</label>
-          <input
-            type={Number(costo) === 0 ? "number" : "text"}
-            placeholder={Number(costo) === 0 ? "Ej. 15000" : undefined}
-            value={
-              Number(costo) === 0
-                ? precioManual
-                : (calculatedNewPrecio ? `$${calculatedNewPrecio.toLocaleString()}` : "$0")
-            }
-            disabled={Number(costo) !== 0}
-            onChange={(e) => {
-              if (Number(costo) === 0) {
-                setPrecioManual(e.target.value);
-              }
-            }}
-            className={`w-full rounded-2xl px-3 py-2.5 text-xs font-bold ${
-              Number(costo) === 0
-                ? "bg-lavanda-50/30 border border-lavanda-200/80 text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner"
-                : "bg-lavanda-100/40 border border-lavanda-200 text-lavanda-600 cursor-not-allowed shadow-inner"
-            }`}
-            required={Number(costo) === 0}
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 bg-gradient-to-r from-lavanda-50/80 to-chicle-50/50 p-3.5 rounded-2xl border border-lavanda-100 items-center shadow-xs">
-        <div>
-          <label className="block font-extrabold text-lavanda-600 mb-1.5">% Descuento aplicable</label>
-          <select
-            value={porcentajeDescuento}
-            onChange={(e) => setPorcentajeDescuento(Number(e.target.value))}
-            className="w-full bg-white border border-lavanda-200 rounded-xl px-3 py-2 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 shadow-2xs"
-          >
-            {Array.from({ length: 21 }, (_, i) => i * 5).map((p) => (
-              <option key={p} value={p}>{p}% {p === 0 ? "(Sin desc.)" : ""}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block font-extrabold text-lavanda-600 mb-1.5">Precio con Descuento</label>
-          <div className="w-full bg-white border border-lavanda-200/80 rounded-xl px-3 py-2 text-xs font-extrabold text-lavanda-500 flex items-center shadow-2xs">
-            {(() => {
-              const precioBase = Number(costo) === 0 ? (Number(precioManual) || 0) : (calculatedNewPrecio || 0);
-              const desc = Number(porcentajeDescuento) || 0;
-              const precioConDesc = precioBase * (1 - desc / 100);
-              return `$${Math.round(precioConDesc).toLocaleString()}`;
-            })()}
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 items-center bg-lavanda-50/20 p-3.5 rounded-2xl border border-lavanda-100">
-        <div>
-          <label className="block font-extrabold text-tinta-700 text-[11px] mb-1.5">Estado del Producto</label>
-          <button
-            type="button"
-            onClick={() => setEstado(!estado)}
-            className={`px-3.5 py-2 rounded-xl font-extrabold text-xs transition-all flex items-center gap-2 shadow-sm ${
-              estado
-                ? "bg-menta-500 hover:bg-menta-600 text-white shadow-menta-500/20"
-                : "bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/20"
-            }`}
-          >
-            <span className={`w-2.5 h-2.5 rounded-full ${estado ? "bg-white animate-pulse" : "bg-white/70"}`}></span>
-            {estado ? "🟢 Activo (Encendido)" : "🔴 Inactivo (Apagado)"}
-          </button>
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 text-[11px] mb-1.5">Fecha de Entrada</label>
-          <input
-            type="text"
-            disabled
-            value={new Date().toLocaleDateString()}
-            className="w-full bg-lavanda-100/50 border border-lavanda-200/60 rounded-xl px-3 py-2 text-[11px] font-bold text-tinta-500 cursor-not-allowed shadow-inner"
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 pt-1">
-        <div className="bg-lavanda-50/30 p-3 rounded-2xl border border-lavanda-100 space-y-1.5">
-          <label className="block font-extrabold text-tinta-700 text-[11px]">Foto Principal (img) *</label>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={(e) => {
-              const file = e.target.files[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = (event) => {
-                const img = new Image();
-                img.src = event.target.result;
-                img.onload = () => {
-                  const canvas = document.createElement('canvas');
-                  const MAX = 500;
-                  let w = img.width, h = img.height;
-                  if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
-                  else { if (h > MAX) { w *= MAX / h; h = MAX; } }
-                  canvas.width = w; canvas.height = h;
-                  const ctx = canvas.getContext('2d');
-                  ctx.drawImage(img, 0, 0, w, h);
-                  setFileImg(canvas.toDataURL('image/jpeg', 0.5));
-                };
-              };
-              reader.readAsDataURL(file);
-            }}
-            className="w-full text-xs text-tinta-500 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-lavanda-100 file:text-lavanda-600 hover:file:bg-lavanda-200 transition-all cursor-pointer"
-            required
-          />
-        </div>
-        <div className="bg-lavanda-50/30 p-3 rounded-2xl border border-lavanda-100 space-y-1.5">
-          <label className="block font-extrabold text-tinta-700 text-[11px]">Segunda Foto (img1)</label>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={(e) => {
-              const file = e.target.files[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = (event) => {
-                const img = new Image();
-                img.src = event.target.result;
-                img.onload = () => {
-                  const canvas = document.createElement('canvas');
-                  const MAX = 500;
-                  let w = img.width, h = img.height;
-                  if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
-                  else { if (h > MAX) { w *= MAX / h; h = MAX; } }
-                  canvas.width = w; canvas.height = h;
-                  const ctx = canvas.getContext('2d');
-                  ctx.drawImage(img, 0, 0, w, h);
-                  setFileImg1(canvas.toDataURL('image/jpeg', 0.5));
-                };
-              };
-              reader.readAsDataURL(file);
-            }}
-            className="w-full text-xs text-tinta-500 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-lavanda-100 file:text-lavanda-600 hover:file:bg-lavanda-200 transition-all cursor-pointer"
-          />
-        </div>
-      </div>
-      <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-lavanda-100">
-        <button
-          type="button"
-          onClick={() => setIsAddModalOpen(false)}
-          className="bg-tinta-100 hover:bg-tinta-100 text-tinta-700 font-extrabold px-4 py-2.5 rounded-2xl text-xs transition-all shadow-2xs"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          disabled={isUploading}
-          className="bg-lavanda-500 hover:bg-lavanda-600 text-white font-extrabold px-6 py-2.5 rounded-2xl text-xs shadow-lg shadow-lavanda-500/30 transition-all disabled:opacity-50 active:scale-95"
-        >
-          {isUploading ? "Subiendo fotos y guardando..." : "Guardar Producto ✨"}
-        </button>
-      </div>
-    </form>
-  </div>
-</div>
-)}
-    {isEditModalOpen && editingItemData && (
-<div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 transition-all animate-fade-in">
-    <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 md:p-7 max-w-lg w-full shadow-2xl shadow-lavanda-600/20 border border-lavanda-100 space-y-5 my-auto max-h-[90vh] overflow-y-auto transition-all duration-300 ease-out transform scale-100 opacity-100">
-      <div className="flex items-center justify-between border-b border-lavanda-100 pb-4">
-        <h3 className="text-sm font-extrabold text-tinta-700 uppercase tracking-wider flex items-center gap-2.5">
-          <span className="flex items-center justify-center w-8 h-8 rounded-2xl bg-lavanda-100 text-lavanda-600 shadow-inner text-base">✏️</span>
-          Editar Producto en Inventario
-        </h3>
-        <button
-          type="button"
-          onClick={() => setIsEditModalOpen(false)}
-          className="w-8 h-8 rounded-2xl bg-tinta-100 hover:bg-rose-100 text-tinta-300 hover:text-rose-600 font-bold text-xs flex items-center justify-center transition-all"
-        >
-          ✕
-        </button>
-      </div>
-      <form onSubmit={handleUpdateInventario} className="space-y-4 text-xs">
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Nombre del producto *</label>
-          <input
-            type="text"
-            value={editingItemData.nombre || ""}
-            onChange={(e) => setEditingItemData({...editingItemData, nombre: e.target.value})}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-            required
-          />
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Proveedor *</label>
-          <input
-            type="text"
-            value={editingItemData.proveedor || ""}
-            onChange={(e) => setEditingItemData({...editingItemData, proveedor: e.target.value})}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-            required
-          />
-        </div>
-        <div>
-          <label className="block font-extrabold text-tinta-700 mb-1.5">Descripción</label>
-          <textarea
-            value={editingItemData.descripcion || ""}
-            onChange={(e) => setEditingItemData({...editingItemData, descripcion: e.target.value})}
-            className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all resize-none"
-            rows="2"
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block font-extrabold text-tinta-700 mb-1.5">Categoría</label>
-            <select
-              value={editingItemData.categoria || "General"}
-              onChange={(e) => setEditingItemData({...editingItemData, categoria: e.target.value})}
-              className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-            >
-              <option value="General">General</option>
-              {categorias.map(cat => (
-                <option key={cat.id} value={cat.nombre}>{cat.nombre}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-extrabold text-tinta-300 mb-1.5">Stock Disponible (No editable)</label>
-            <input
-              type="number"
-              value={editingItemData.udisponibles ?? ""}
-              disabled
-              className="w-full bg-tinta-100 border border-tinta-100 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-300 cursor-not-allowed shadow-inner"
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-3 gap-2.5">
-          <div>
-            <label className="block font-extrabold text-tinta-700 mb-1.5">Costo ($) *</label>
-            <input
-              type="number"
-              value={editingItemData.costo ?? ""}
-              onChange={(e) => {
-                const nuevoCosto = e.target.value;
-                setEditingItemData({
-                  ...editingItemData,
-                  costo: nuevoCosto,
-                  precio: Number(nuevoCosto) === 0 ? (editingItemData.precio || "") : editingItemData.precio
-                });
-              }}
-              className="w-full bg-lavanda-50/30 border border-lavanda-200/80 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner transition-all"
-              required
-            />
-          </div>
-          <div>
-            <label className="block font-extrabold text-tinta-700 mb-1.5">% Margen</label>
-            <select
-              value={editingItemData.porcentajeGanancia || 50}
-              onChange={(e) => setEditingItemData({...editingItemData, porcentajeGanancia: Number(e.target.value)})}
-              disabled={Number(editingItemData.costo) === 0}
-              className={`w-full rounded-2xl px-2 py-2.5 text-xs font-bold focus:outline-none transition-all ${
-                Number(editingItemData.costo) === 0
-                  ? "bg-tinta-100 border border-tinta-100 text-tinta-300 cursor-not-allowed"
-                  : "bg-lavanda-50/30 border border-lavanda-200/80 text-tinta-700 focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner"
-              }`}
-            >
-              {Array.from({ length: 19 }, (_, i) => (i + 1) * 5).map((p) => (
-                <option key={p} value={p}>{p}%</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-extrabold text-tinta-700 mb-1.5">Precio Final *</label>
-            <input
-              type={Number(editingItemData.costo) === 0 ? "number" : "text"}
-              value={
-                Number(editingItemData.costo) === 0
-                  ? (editingItemData.precio ?? "")
-                  : (() => {
-                      const costoNum = Number(editingItemData.costo) || 0;
-                      const porc = Number(editingItemData.porcentajeGanancia) || 50;
-                      const divisor = 1 - (porc / 100);
-                      const precioFinal = divisor > 0 ? costoNum / divisor : costoNum;
-                      return precioFinal ? Math.round(precioFinal) : 0;
-                    })()
-              }
-              disabled={Number(editingItemData.costo) !== 0}
-              onChange={(e) => {
-                if (Number(editingItemData.costo) === 0) {
-                  setEditingItemData({ ...editingItemData, precio: e.target.value });
-                }
-              }}
-              className={`w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold ${
-                Number(editingItemData.costo) === 0
-                  ? "bg-lavanda-50/30 border border-lavanda-200/80 text-tinta-700 focus:outline-none focus:border-lavanda-500 focus:ring-2 focus:ring-lavanda-200 shadow-inner"
-                  : "bg-lavanda-100/40 border border-lavanda-200 text-lavanda-600 cursor-not-allowed shadow-inner"
-              }`}
-              required={Number(editingItemData.costo) === 0}
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3 bg-gradient-to-r from-lavanda-50/80 to-chicle-50/50 p-3.5 rounded-2xl border border-lavanda-100 items-center shadow-xs">
-          <div>
-            <label className="block font-extrabold text-lavanda-600 mb-1.5">% Descuento aplicable</label>
-            <select
-              value={editingItemData.porcentajeDescuento || 0}
-              onChange={(e) => setEditingItemData({...editingItemData, porcentajeDescuento: Number(e.target.value)})}
-              className="w-full bg-white border border-lavanda-200 rounded-xl px-3 py-2 text-xs font-bold text-tinta-700 focus:outline-none focus:border-lavanda-500 shadow-2xs"
-            >
-              {Array.from({ length: 21 }, (_, i) => i * 5).map((p) => (
-                <option key={p} value={p}>{p}% {p === 0 ? "(Sin desc.)" : ""}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-extrabold text-lavanda-600 mb-1.5">Precio con Descuento</label>
-            <div className="w-full bg-white border border-lavanda-200/80 rounded-xl px-3 py-2 text-xs font-extrabold text-lavanda-500 flex items-center shadow-2xs">
-              {(() => {
-                const precioBase = Number(editingItemData.costo) === 0
-                  ? (Number(editingItemData.precio) || 0)
-                  : (() => {
-                      const costoNum = Number(editingItemData.costo) || 0;
-                      const porc = Number(editingItemData.porcentajeGanancia) || 50;
-                      const divisor = 1 - (porc / 100);
-                      return divisor > 0 ? costoNum / divisor : costoNum;
-                    })();
-                const desc = Number(editingItemData.porcentajeDescuento) || 0;
-                const precioConDesc = precioBase * (1 - desc / 100);
-                return `$${Math.round(precioConDesc).toLocaleString()}`;
-              })()}
-            </div>
-          </div>
-        </div>
-
-        {/* 🌟 NUEVO: Botón de Encender / Apagar Promoción */}
-        <div className="bg-chicle-50/20 p-3.5 rounded-2xl border border-chicle-100 space-y-1.5">
-          <label className="block font-extrabold text-tinta-700 text-[11px]">Estado de Promoción ✨</label>
-          <button
-            type="button"
-            onClick={() => {
-              const estadoActual = editingItemData.promocion === "true" || editingItemData.promocion === true;
-              setEditingItemData({ ...editingItemData, promocion: !estadoActual ? "true" : "false" });
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-extrabold transition-all shadow-sm ${
-              editingItemData.promocion === "true" || editingItemData.promocion === true
-                ? "bg-chicle-600 hover:bg-chicle-700 border-chicle-700 text-white shadow-chicle-500/20"
-                : "bg-tinta-100 hover:bg-tinta-300 border-tinta-300 text-tinta-500 shadow-tinta-100/20"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${
-                editingItemData.promocion === "true" || editingItemData.promocion === true ? "bg-white animate-pulse" : "bg-tinta-300"
-              }`}></span>
-              {editingItemData.promocion === "true" || editingItemData.promocion === true ? "🔥 En Promoción (Encendido)" : "💤 Sin Promoción (Apagado)"}
-            </span>
-            <span className="bg-black/10 hover:bg-black/20 px-2.5 py-1 rounded-lg text-xs text-white transition-all">
-              Click para cambiar 🔄
-            </span>
-          </button>
-        </div>
-
-        <div className="bg-lavanda-50/20 p-3.5 rounded-2xl border border-lavanda-100 space-y-1.5">
-          <label className="block font-extrabold text-tinta-700 text-[11px]">Estado del Producto</label>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingItemData({ ...editingItemData, estado: !editingItemData.estado });
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-extrabold transition-all shadow-sm ${
-              editingItemData.estado
-                ? "bg-menta-500 hover:bg-menta-600 border-menta-600 text-white shadow-menta-500/20"
-                : "bg-rose-500 hover:bg-rose-600 border-rose-600 text-white shadow-rose-500/20"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${
-                editingItemData.estado ? "bg-white animate-pulse" : "bg-white/70"
-              }`}></span>
-              {editingItemData.estado ? "🟢 Activo (Encendido)" : "🔴 Inactivo (Apagado)"}
-            </span>
-            <span className="bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg text-xs text-white transition-all">
-              Click para cambiar 🔄
-            </span>
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <div className="bg-lavanda-50/30 p-3 rounded-2xl border border-lavanda-100 space-y-1.5">
-            <label className="block font-extrabold text-tinta-700 text-[11px]">Foto Principal (img)</label>
-            {editingItemData.img && <img src={editingItemData.img} alt="Actual" className="w-12 h-12 object-cover rounded-xl mb-1.5 border border-lavanda-200 shadow-xs" />}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const file = e.target.files[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                  const img = new Image();
-                  img.src = event.target.result;
-                  img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    const MAX = 500;
-                    let w = img.width, h = img.height;
-                    if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
-                    else { if (h > MAX) { w *= MAX / h; h = MAX; } }
-                    canvas.width = w; canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, w, h);
-                    setEditFileImg(canvas.toDataURL('image/jpeg', 0.5));
-                  };
-                };
-                reader.readAsDataURL(file);
-              }}
-              className="w-full text-xs text-tinta-500 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-lavanda-100 file:text-lavanda-600 hover:file:bg-lavanda-200 transition-all cursor-pointer"
-            />
-          </div>
-          <div className="bg-lavanda-50/30 p-3 rounded-2xl border border-lavanda-100 space-y-1.5">
-            <label className="block font-extrabold text-tinta-700 text-[11px]">Segunda Foto (img1)</label>
-            {editingItemData.img1 && <img src={editingItemData.img1} alt="Actual 1" className="w-12 h-12 object-cover rounded-xl mb-1.5 border border-lavanda-200 shadow-xs" />}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const file = e.target.files[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                  const img = new Image();
-                  img.src = event.target.result;
-                  img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    const MAX = 500;
-                    let w = img.width, h = img.height;
-                    if (w > h) { if (w > MAX) { h *= MAX / w; w = MAX; } }
-                    else { if (h > MAX) { w *= MAX / h; h = MAX; } }
-                    canvas.width = w; canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, w, h);
-                    setEditFileImg1(canvas.toDataURL('image/jpeg', 0.5));
-                  };
-                };
-                reader.readAsDataURL(file);
-              }}
-              className="w-full text-xs text-tinta-500 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-lavanda-100 file:text-lavanda-600 hover:file:bg-lavanda-200 transition-all cursor-pointer"
-            />
-          </div>
-        </div>
-        <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-lavanda-100">
-          <button
-            type="button"
-            onClick={() => setIsEditModalOpen(false)}
-            className="bg-tinta-100 hover:bg-tinta-100 text-tinta-700 font-extrabold px-4 py-2.5 rounded-2xl text-xs transition-all shadow-2xs"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={isUploading}
-            className="bg-lavanda-500 hover:bg-lavanda-600 text-white font-extrabold px-6 py-2.5 rounded-2xl text-xs shadow-lg shadow-lavanda-500/30 transition-all disabled:opacity-50 active:scale-95"
-          >
-            {isUploading ? "Actualizando..." : "Guardar Cambios ✨"}
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-)}
+      {isAddModalOpen && (
+        <FormularioProducto categorias={categorias} inventario={inventario} onClose={() => setIsAddModalOpen(false)} />
+      )}
+      {isEditModalOpen && editingItemData && (
+        <FormularioProducto producto={editingItemData} categorias={categorias} inventario={inventario} onClose={() => { setIsEditModalOpen(false); setEditingItemData(null); }} />
+      )}
       {detailModal.isOpen && detailModal.item && (
        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
   <div className="bg-white rounded-3xl p-5 max-w-sm w-full shadow-2xl border border-tinta-100 space-y-3 animate-fadeIn my-auto">
@@ -1378,48 +672,66 @@ const handleUpdateInventario = async (e) => {
   </div>
 </div>
       )}
-      {deleteModal.isOpen && (
-       <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl border border-tinta-100 space-y-4 text-center animate-fadeIn">
-            <div className="text-3xl">⚠️</div>
-            <div className="space-y-1">
-              <h4 className="text-xs font-extrabold text-tinta uppercase tracking-wider">¿Estás seguro?</h4>
-              <p className="text-[11px] text-tinta-500">
-                Estás a punto de eliminar a <strong className="text-tinta-700">{deleteModal.name}</strong> del inventario. Esta acción no se puede deshacer.
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2 pt-2">
-              <button
-                onClick={() => setDeleteModal({ isOpen: false, id: null, name: "", isMultiple: false })}
-                className="bg-tinta-100 hover:bg-tinta-100 text-tinta-700 font-bold px-4 py-2 rounded-xl text-xs flex-1"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={async () => {
-                  try {
-                    if (deleteModal.isMultiple) {
-                      for (const id of deleteModal.id) {
-                        await deleteDoc(doc(db, "inventario", id));
-                      }
-                    } else {
-                      await deleteDoc(doc(db, "inventario", deleteModal.id));
-                    }
-                    setDeleteModal({ isOpen: false, id: null, name: "", isMultiple: false });
-                    triggerSuccessAlert("Producto eliminado");
-                  } catch (error) {
-                    console.error("Error al eliminar:", error);
-                    triggerErrorAlert("No se pudo eliminar el producto");
-                  }
-                }}
-                className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex-1 shadow-md shadow-rose-600/20"
-              >
-                Eliminar
-              </button>
+      {deleteModal.isOpen && (() => {
+        const ids = deleteModal.isMultiple ? deleteModal.id : [deleteModal.id];
+        const productos = ids.map((id) => inventario.find((p) => p.id === id)).filter(Boolean);
+        const conUnidades = productos.filter((p) => unidadesDe(p) > 0);
+        const cerrar = () => setDeleteModal({ isOpen: false, id: null, name: "", isMultiple: false });
+        const eliminar = async ({ autorizadoPor = "", motivo = "" } = {}) => {
+          try {
+            for (const p of productos) {
+              // Queda constancia en el historial de movimientos
+              await addDoc(collection(db, "historial_movimientos"), {
+                productoId: p.id, productoNombre: p.nombre || p.productos || "Sin nombre", codigo: p.codigo || "",
+                categoria: p.categoria || "General", imagen: p.img || "", tipo: "eliminacion",
+                cantidad: unidadesDe(p), stockAnterior: unidadesDe(p), stockNuevo: 0,
+                justificacion: `Producto eliminado del inventario${motivo ? ` · ${motivo}` : ""}${autorizadoPor ? ` (Autorizado por: ${autorizadoPor})` : ""}`,
+                origen: "eliminacion", usuario: usuario?.email || "", fecha: serverTimestamp(),
+              });
+              await deleteDoc(doc(db, "inventario", p.id));
+            }
+            cerrar();
+            setSelectedIds([]);
+            triggerSuccessAlert(productos.length > 1 ? `${productos.length} productos eliminados` : "Producto eliminado");
+          } catch (error) {
+            console.error("Error al eliminar:", error);
+            triggerErrorAlert("No se pudo eliminar el producto");
+          }
+        };
+        // Con unidades en inventario se necesita la clave de autorización
+        if (conUnidades.length > 0) {
+          return (
+            <ModalAutorizacion
+              titulo={productos.length > 1 ? `Eliminar ${productos.length} productos` : "Eliminar producto con unidades"}
+              mensaje={<>
+                <p className="font-bold">{conUnidades.length === 1 ? "Este producto todavía tiene unidades:" : "Estos productos todavía tienen unidades:"}</p>
+                <ul className="mt-1 list-disc pl-5 text-xs">{conUnidades.slice(0, 8).map((p) => <li key={p.id}>{p.nombre || p.productos} · <strong>{unidadesDe(p)} und.</strong></li>)}</ul>
+                <p className="mt-1 text-xs text-tinta-500">Para eliminar sin descargarlas primero se necesita la clave de autorización.</p>
+              </>}
+              textoConfirmar="Eliminar"
+              onConfirmar={eliminar}
+              onClose={cerrar}
+            />
+          );
+        }
+        return (
+          <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl border border-tinta-100 space-y-4 text-center animate-fadeIn">
+              <div className="text-3xl">⚠️</div>
+              <div className="space-y-1">
+                <h4 className="text-xs font-extrabold text-tinta uppercase tracking-wider">¿Estás seguro?</h4>
+                <p className="text-[11px] text-tinta-500">
+                  Vas a eliminar <strong className="text-tinta-700">{deleteModal.name}</strong> del inventario. Esta acción no se puede deshacer.
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-2">
+                <button onClick={cerrar} className="bg-tinta-100 text-tinta-700 font-bold px-4 py-2 rounded-xl text-xs flex-1">Cancelar</button>
+                <button onClick={() => eliminar()} className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex-1 shadow-md shadow-rose-600/20">Eliminar</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X,
 } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
+import { numeroDePedido } from '../../lib/numeroPedido';
 import MenuPuntos from '../../components/ui/MenuPuntos';
 import BuscadorInventario from '../../components/ui/BuscadorInventario';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
@@ -119,7 +120,7 @@ function FormularioPagos({ venta, cuentas, onClose }) {
   };
 
   return (
-    <HojaModal titulo="¿Cómo pagó el cliente?" subtitulo={`${venta.cliente} · ${pesos(venta.subtotal)} en productos`} icono={Wallet} onClose={onClose}
+    <HojaModal titulo="¿Cómo pagó el cliente?" subtitulo={`${numeroDePedido(venta.pedido)} · ${venta.cliente} · ${pesos(venta.subtotal)} en productos`} icono={Wallet} onClose={onClose}
       pie={<button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar'}</button>}>
       <div className="space-y-4 p-5">
         {pagos.map((p, i) => (
@@ -490,7 +491,7 @@ export default function Caja({ inventario = [] }) {
   const q = busqueda.toLowerCase().trim();
   const ventasFiltradas = arqueo.ventas.filter((v) =>
     (filtro === 'todos' || v.pagos.some((p) => p.medio === filtro)) &&
-    (!q || `${v.cliente} ${(v.pedido.productos || []).map((l) => l?.name || l).join(' ')}`.toLowerCase().includes(q)));
+    (!q || `${v.pedido.numero || ''} ${v.cliente} ${(v.pedido.productos || []).map((l) => l?.name || l).join(' ')}`.toLowerCase().includes(q)));
   const comprasFiltradas = compras.filter((c) => (filtro === 'todos' || c.estado === filtro) && (!q || `${c.producto} ${c.proveedor} ${c.codigo}`.toLowerCase().includes(q)));
   const gastosFiltrados = gastos.filter((g) => (filtro === 'todos' || String(g.categoria).toUpperCase() === filtro) && (!q || `${g.concepto} ${g.proveedor}`.toLowerCase().includes(q)));
 
@@ -671,7 +672,7 @@ export default function Caja({ inventario = [] }) {
                   <li key={v.id} className="rounded-3xl border-2 border-tinta-50 bg-white p-3.5 transition hover:border-lavanda-200">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate font-bold text-tinta">{v.cliente} {v.interno && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}</p>
+                        <p className="truncate font-bold text-tinta"><span className="mr-1 font-mono text-xs text-lavanda-500">{numeroDePedido(v.pedido)}</span>{v.cliente} {v.interno && <span className="ml-1 rounded-full bg-lavanda-100 px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase text-lavanda-600">Interno</span>}</p>
                         <p className="text-[11px] text-tinta-300">{fechaCorta(v.fecha)} · {(v.pedido.productos || []).length} producto(s) · {String(v.pedido.estado).toLowerCase()}</p>
                       </div>
                       <div className="text-right">
@@ -693,7 +694,7 @@ export default function Caja({ inventario = [] }) {
                 <p className="font-bold text-tinta">⏳ Por cobrar ({arqueo.porCobrar.length}) · {pesos(arqueo.totalPorCobrar)}</p>
                 <p className="text-xs text-tinta-300">Pedidos recibidos o pendientes de pago. Entran a caja cuando se marquen como pagados en Pedidos.</p>
                 <ul className="mt-2 space-y-1 text-sm">
-                  {arqueo.porCobrar.map((p) => <li key={p.firebaseId} className="flex justify-between gap-2"><span className="truncate text-tinta-700">{p.nombre} {p.apellido}</span><span className="font-mono font-bold text-tinta">{pesos(subtotalPedido(p))}</span></li>)}
+                  {arqueo.porCobrar.map((p) => <li key={p.firebaseId} className="flex justify-between gap-2"><span className="truncate text-tinta-700"><span className="font-mono text-xs text-lavanda-500">{numeroDePedido(p)}</span> {p.nombre} {p.apellido}</span><span className="font-mono font-bold text-tinta">{pesos(subtotalPedido(p))}</span></li>)}
                 </ul>
               </section>
             )}
