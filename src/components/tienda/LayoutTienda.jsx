@@ -21,7 +21,7 @@ const ENLACES = [
 
 /* Barra de anuncios que se desplaza */
 function Cinta() {
-  const mensajes = ['🪐 Bienvenid@ al universo Cosmos Cute', '✏️ Papelería cute para todos los días', '🚀 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🌙 Bingo galáctico en vivo', '💜 Compra 100% segura'];
+  const mensajes = ['🪐 Bienvenid@ al universo Cosmos Cute', '✏️ Papelería cute para todos los días', '🚀 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🌙 Bingo galáctico en vivo', '🤝 ¿Quieres vender Cosmos? Trabaja con nosotros', '💜 Compra 100% segura'];
   const lista = [...mensajes, ...mensajes];
   return (
     <div className="bg-galaxia overflow-hidden text-white">
@@ -56,6 +56,8 @@ function BotonCuenta() {
   const [abierto, setAbierto] = useState(false);
   const [usado, setUsado] = useState(false);
   const abrir = () => { setUsado(true); setAbierto(true); };
+  // Solo los socios (mayoristas y dropshippers) tienen cuenta: los clientes compran sin registrarse
+  if (!usuario) return null;
   return (
     <>
       <button onClick={abrir} aria-label="Abrir menú de mi cuenta"
@@ -63,7 +65,7 @@ function BotonCuenta() {
         <Menu className="h-5 w-5" />
         {usuario
           ? <Avatar perfil={perfil} className="absolute -bottom-1.5 -right-1.5 h-6 w-6 sm:static sm:h-7 sm:w-7" texto="text-[9px]" />
-          : <span className="hidden pr-1 font-display text-xs font-semibold sm:inline">Entrar</span>}
+          : null}
       </button>
       {usado && (
         <Suspense fallback={null}>
@@ -197,6 +199,7 @@ function PieDePagina() {
           <ul className="mt-3 space-y-2 text-sm text-white/75">
             {ENLACES.map((e) => <li key={e.to}><Link className="transition hover:text-white" to={e.to}>{e.texto}</Link></li>)}
             <li><Link className="transition hover:text-white" to="/buscar">Buscar productos</Link></li>
+            <li><Link className="font-semibold text-limon-200 transition hover:text-white" to="/trabaja-con-nosotros">🤝 Trabaja con nosotros</Link></li>
           </ul>
         </div>
         <div>

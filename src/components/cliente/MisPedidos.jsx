@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShoppingBag } from 'lucide-react';
 import { useSesionCliente } from './SesionCliente';
-import { leerPedidosDe, ESTADOS_PEDIDO, POR_RECIBIR, fechaDe } from '../../lib/socios';
+import { ESTADOS_PEDIDO, fechaDe } from '../../lib/socios';
 import { formatearPrecio } from '../../lib/tienda';
 import { numeroDePedido } from '../../lib/numeroPedido';
 
@@ -58,45 +57,18 @@ export function PaginaCuenta({ titulo, subtitulo, icono: Icono = ShoppingBag, ch
       </div>
       {bloqueado === 'sesion' ? (
         <div className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center">
-          <p className="text-sm text-tinta-500">Inicia sesión para ver esta sección.</p>
-          <button onClick={() => abrirAcceso()} className="btn-primario mt-4">Iniciar sesión</button>
+          <p className="text-sm text-tinta-500">Esta sección es para mayoristas y dropshippers. Entra con tu cuenta de socio.</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button onClick={() => abrirAcceso()} className="btn-primario">Entrar</button>
+            <Link to="/trabaja-con-nosotros" className="btn-secundario">Quiero ser socio</Link>
+          </div>
         </div>
       ) : bloqueado === 'permiso' ? (
         <div className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center">
-          <p className="text-sm text-tinta-500">Esta sección es solo para socios aprobados. Postúlate desde el menú ☰.</p>
-          <Link to="/" className="btn-primario mt-4">Volver a la tienda</Link>
+          <p className="text-sm text-tinta-500">Tu panel se activa cuando Cosmos apruebe tu postulación. Te avisaremos por WhatsApp 💜</p>
+          <Link to="/trabaja-con-nosotros" className="btn-primario mt-4">Ver el estado de mi postulación</Link>
         </div>
       ) : children}
     </div>
-  );
-}
-
-function Contenido() {
-  const { usuario } = useSesionCliente();
-  const [pedidos, setPedidos] = useState([]);
-  const [cargando, setCargando] = useState(true);
-  const [ver, setVer] = useState('curso');
-  useEffect(() => {
-    leerPedidosDe('clienteUid', usuario.uid).then(setPedidos).catch(() => setPedidos([])).finally(() => setCargando(false));
-  }, [usuario.uid]);
-  const enCurso = pedidos.filter((p) => POR_RECIBIR.includes(p.estado));
-  const lista = ver === 'curso' ? enCurso : pedidos;
-  return (
-    <>
-      <div className="mb-4 inline-flex rounded-2xl bg-lavanda-50 p-1">
-        {[['curso', `Por recibir (${enCurso.length})`], ['todos', `Todos (${pedidos.length})`]].map(([id, t]) => (
-          <button key={id} onClick={() => setVer(id)} className={`rounded-xl px-4 py-2 text-sm font-bold transition ${ver === id ? 'bg-white text-lavanda-600 shadow' : 'text-tinta-500'}`}>{t}</button>
-        ))}
-      </div>
-      <ListaPedidos pedidos={lista} cargando={cargando} vacio={ver === 'curso' ? 'No tienes pedidos en camino.' : 'Aún no tienes pedidos.'} />
-    </>
-  );
-}
-
-export default function MisPedidos() {
-  return (
-    <PaginaCuenta titulo="Mis pedidos" subtitulo="Aquí ves el estado de tus compras">
-      <Contenido />
-    </PaginaCuenta>
   );
 }

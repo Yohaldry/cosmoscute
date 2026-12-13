@@ -23,32 +23,21 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
   const [errorValidacion, setErrorValidacion] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
-  const { usuario, perfil, requerirCompra } = useSesionCliente();
-  const [listo, setListo] = useState(false);
-
-  // Antes de comprar la partida: sesión iniciada y perfil completo; luego se llenan sus datos
+  // Si es una socia con sesión se llenan sus datos; cualquiera puede comprar sin cuenta
+  const { usuario, perfil } = useSesionCliente();
   useEffect(() => {
-    if (!isOpen) { setListo(false); return undefined; }
-    let vigente = true;
-    requerirCompra({ motivo: 'Para comprar tu partida, entra o crea tu cuenta' }).then((p) => {
-      if (!vigente) return;
-      if (!p) { onClose(); return; }
-      const d = direccionElegida(p) || {};
-      setFormData((f) => ({
-        ...f,
-        nombreApellido: `${p.nombre} ${p.apellido}`.trim(),
-        email: p.correo || '',
-        whatsapp: p.telefono || '',
-        direccion: d.direccion || '',
-        barrio: d.barrio || '',
-        ciudad: d.ciudad || '',
-        quienRecibe: f.quienRecibe || 'TITULAR',
-      }));
-      setListo(true);
-    });
-    return () => { vigente = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+    if (!isOpen || !perfil) return;
+    const d = direccionElegida(perfil) || {};
+    setFormData((f) => ({
+      ...f,
+      nombreApellido: `${perfil.nombre} ${perfil.apellido}`.trim(),
+      email: perfil.correo || '',
+      whatsapp: perfil.telefono || '',
+      direccion: d.direccion || '',
+      barrio: d.barrio || '',
+      ciudad: d.ciudad || '',
+    }));
+  }, [isOpen, perfil]);
 
   useEffect(() => {
     if (isOpen) {
@@ -69,7 +58,7 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
     }
   }, [isOpen]);
 
-  if (!isOpen || !listo) return null;
+  if (!isOpen) return null;
 
   const handleChange = (e) => {
     const { name, value } = e.target;

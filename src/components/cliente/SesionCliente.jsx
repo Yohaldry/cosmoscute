@@ -1,10 +1,11 @@
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyConReintento } from '../../lib/actualizacion';
-import { cargarAuth, haySesionGuardada, leerPerfil, cerrarSesionCliente, faltantesCompra, faltantesSocio } from '../../lib/clientes';
+import { cargarAuth, haySesionGuardada, leerPerfil, cerrarSesionCliente, faltantesSocio } from '../../lib/clientes';
 import { notificar } from '../ui/Notificaciones';
 
 const AccesoCliente = lazyConReintento(() => import('./AccesoCliente'));
 const PerfilCliente = lazyConReintento(() => import('./PerfilCliente'));
+const Postulacion = lazyConReintento(() => import('./Postulacion'));
 
 const SesionClienteContext = createContext(null);
 
@@ -14,6 +15,7 @@ export function SesionClienteProvider({ children }) {
   const [cargando, setCargando] = useState(haySesionGuardada());
   const [acceso, setAcceso] = useState(null); // { motivo, resolver }
   const [edicion, setEdicion] = useState(null); // { requisito, mensaje, resolver }
+  const [postulacion, setPostulacion] = useState(null); // { tipo, perfil, resolver }
   const perfilRef = useRef(null);
   const usuarioRef = useRef(null);
   const escuchando = useRef(false);
@@ -45,10 +47,10 @@ export function SesionClienteProvider({ children }) {
     if (haySesionGuardada()) escuchar().catch(() => setCargando(false));
   }, [escuchar]);
 
-  /** Abre el inicio de sesión / registro. Resuelve true si quedó con sesión. */
-  const abrirAcceso = useCallback((motivo = '') => new Promise((resolver) => {
+  /** Abre el inicio de sesión / registro de socios. Resuelve false, o true / el tipo elegido al registrarse. */
+  const abrirAcceso = useCallback((motivo = '', tipoInicial = null) => new Promise((resolver) => {
     escuchar().catch(() => {});
-    setAcceso({ motivo, resolver });
+    setAcceso({ motivo, tipoInicial, resolver });
   }), [escuchar]);
 
   /** Abre el perfil. Con requisito ('compra' | 'socio') no deja continuar hasta completarlo. */
@@ -60,20 +62,6 @@ export function SesionClienteProvider({ children }) {
     if (usuarioRef.current) return true;
     return abrirAcceso(motivo);
   }, [abrirAcceso]);
-
-  /** Antes de comprar: sesión iniciada y perfil con lo mínimo. Devuelve el perfil o null. */
-  const requerirCompra = useCallback(async ({ conDireccion = true, motivo = 'Para comprar, entra o crea tu cuenta' } = {}) => {
-    if (!(await asegurarSesion(motivo))) return null;
-    let p = perfilRef.current || (await cargarPerfil(usuarioRef.current?.uid));
-    const falta = faltantesCompra(p, { conDireccion });
-    if (falta.length) {
-      const ok = await abrirPerfil({ requisito: 'compra', conDireccion, mensaje: `Para comprar completa: ${falta.join(', ')}.` });
-      if (!ok) return null;
-      p = perfilRef.current;
-      if (faltantesCompra(p, { conDireccion }).length) return null;
-    }
-    return p;
-  }, [asegurarSesion, cargarPerfil, abrirPerfil]);
 
   const requerirSocio = useCallback(async () => {
     if (!(await asegurarSesion('Para postularte inicia sesión o crea tu cuenta.'))) return null;
@@ -87,6 +75,26 @@ export function SesionClienteProvider({ children }) {
     }
     return p;
   }, [asegurarSesion, cargarPerfil, abrirPerfil]);
+
+  /**
+   * Registro / postulación de un socio: cuenta (eligiendo mayorista o dropshipping) → perfil completo
+   * → términos y postulación. Resuelve el tipo postulado o null.
+   */
+  const unirseComoSocio = useCallback(async (tipoSugerido) => {
+    let tipo = tipoSugerido;
+    if (!usuarioRef.current) {
+      const r = await abrirAcceso('Crea tu cuenta de socio o entra con la tuya', tipoSugerido);
+      if (!r) return null;
+      if (typeof r === 'string') tipo = r;
+      const p = perfilRef.current;
+      // Si ya era socio de ese tipo no hace falta postular
+      if (p?.[tipo === 'mayorista' ? 'mayorista' : 'dropshipper']) return tipo;
+    }
+    const p = await requerirSocio();
+    if (!p) return null;
+    const enviada = await new Promise((resolver) => setPostulacion({ tipo, perfil: p, resolver }));
+    return enviada ? tipo : null;
+  }, [abrirAcceso, requerirSocio]);
 
   const salir = useCallback(async () => {
     await cerrarSesionCliente();
@@ -119,15 +127,20 @@ export function SesionClienteProvider({ children }) {
     usuario, perfil, cargando,
     esMayorista: perfil?.mayorista === true,
     esDropshipper: perfil?.dropshipper === true,
-    abrirAcceso, abrirPerfil, requerirCompra, requerirSocio, salir,
+    abrirAcceso, abrirPerfil, requerirSocio, unirseComoSocio, salir,
     recargarPerfil: () => cargarPerfil(usuarioRef.current?.uid),
-  }), [usuario, perfil, cargando, abrirAcceso, abrirPerfil, requerirCompra, requerirSocio, salir, cargarPerfil]);
+  }), [usuario, perfil, cargando, abrirAcceso, abrirPerfil, requerirSocio, unirseComoSocio, salir, cargarPerfil]);
 
   return (
     <SesionClienteContext.Provider value={valor}>
       {children}
       <Suspense fallback={null}>
-        {acceso && <AccesoCliente motivo={acceso.motivo} onListo={() => terminarAcceso(true)} onClose={() => terminarAcceso(false)} />}
+        {acceso && <AccesoCliente motivo={acceso.motivo} tipoInicial={acceso.tipoInicial} onListo={(tipo) => terminarAcceso(tipo || true)} onClose={() => terminarAcceso(false)} />}
+        {postulacion && usuario && (
+          <Postulacion tipo={postulacion.tipo} perfil={postulacion.perfil} uid={usuario.uid}
+            onClose={() => { postulacion.resolver(false); setPostulacion(null); }}
+            onEnviada={() => { postulacion.resolver(true); setPostulacion(null); }} />
+        )}
         {edicion && usuario && (
           <PerfilCliente uid={usuario.uid} perfil={perfil} requisito={edicion.requisito} conDireccion={edicion.conDireccion !== false}
             mensaje={edicion.mensaje} onGuardado={() => terminarEdicion(true)} onClose={() => terminarEdicion(false)} />

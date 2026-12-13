@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserRound, Eye, EyeOff, ArrowLeft, Mail, Phone, Lock } from 'lucide-react';
+import { UserRound, Eye, EyeOff, ArrowLeft, Mail, Phone, Lock, Package, Rocket } from 'lucide-react';
 import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
 import { identificar, iniciarSesion, registrarCliente, recuperarClaveCliente, mensajeErrorCliente, esCorreo, telefonoValido, normalizarTelefono } from '../../lib/clientes';
@@ -24,7 +24,8 @@ function CampoClave({ valor, onCambiar, etiqueta = 'Contraseña', autoComplete =
  * Inicio de sesión de clientes: primero pide correo o celular.
  * Si el celular no está registrado, pasa al registro; al registrarse queda con sesión iniciada.
  */
-export default function AccesoCliente({ motivo, onListo, onClose }) {
+export default function AccesoCliente({ motivo, tipoInicial = null, onListo, onClose }) {
+  const [tipo, setTipo] = useState(tipoInicial);
   const [paso, setPaso] = useState('identificar'); // identificar | clave | registro
   const [identificador, setIdentificador] = useState('');
   const [correo, setCorreo] = useState('');
@@ -85,11 +86,12 @@ export default function AccesoCliente({ motivo, onListo, onClose }) {
     if (!esCorreo(registro.correo)) return setError('Escribe un correo válido.');
     if (registro.clave.length < 6) return setError('La contraseña debe tener al menos 6 caracteres.');
     if (registro.clave !== registro.clave2) return setError('Las contraseñas no coinciden.');
+    if (!tipo) return setError('Elige si quieres ser mayorista o hacer dropshipping.');
     setTrabajando(true);
     try {
       await registrarCliente(registro);
-      notificar.exito('¡Bienvenid@ a Cosmos Cute! 🪐 Tu cuenta quedó creada.', { titulo: 'Cuenta creada' });
-      onListo();
+      notificar.exito('Tu cuenta quedó creada. Ahora completa tu perfil para enviar tu postulación. 🪐', { titulo: 'Cuenta creada' });
+      onListo(tipo);
     } catch (err) {
       setError(mensajeErrorCliente(err));
     } finally {
@@ -103,9 +105,9 @@ export default function AccesoCliente({ motivo, onListo, onClose }) {
   );
 
   const titulos = {
-    identificar: ['Ingresa a tu cuenta', motivo || 'Con tu correo o tu celular'],
+    identificar: ['Cuenta de socio', motivo || 'Mayoristas y dropshipping · entra con tu correo o celular'],
     clave: ['Escribe tu contraseña', correo],
-    registro: ['Crea tu cuenta', 'Es rápido: después quedas con sesión iniciada'],
+    registro: ['Crea tu cuenta de socio', 'Para mayoristas y dropshippers'],
   };
 
   return (
@@ -128,7 +130,7 @@ export default function AccesoCliente({ motivo, onListo, onClose }) {
                 <input value={identificador} onChange={(e) => setIdentificador(e.target.value)} className="campo pl-10" placeholder="3001234567 o tucorreo@gmail.com" autoComplete="username" required autoFocus />
               </div>
             </label>
-            <p className="text-xs text-tinta-300">Si tu celular aún no está registrado, te ayudamos a crear la cuenta en un paso.</p>
+            <p className="text-xs text-tinta-300">Esta cuenta es solo para mayoristas y dropshippers. Para comprar en la tienda no necesitas cuenta.</p>
             <button type="button" onClick={() => { setRegistro((f) => ({ ...f, telefono: telefonoValido(identificador) ? normalizarTelefono(identificador) : f.telefono, correo: esCorreo(identificador) ? identificador.trim() : f.correo })); setPaso('registro'); setError(''); }}
               className="w-full rounded-2xl border-2 border-dashed border-lavanda-200 py-3 text-sm font-bold text-lavanda-600 transition hover:bg-lavanda-50">
               ¿Primera vez? Crear cuenta
@@ -145,6 +147,19 @@ export default function AccesoCliente({ motivo, onListo, onClose }) {
 
         {paso === 'registro' && (
           <>
+            <div>
+              <span className="etiqueta">¿Cómo quieres trabajar con Cosmos? *</span>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup">
+                {[['mayorista', Package, 'Mayorista', 'Compro por cantidad para revender'], ['dropshipping', Rocket, 'Dropshipping', 'Vendo con mi tienda y mi link']].map(([id, Icono, t, d]) => (
+                  <button key={id} type="button" role="radio" aria-checked={tipo === id} onClick={() => setTipo(id)}
+                    className={`rounded-2xl border-2 p-3 text-left transition ${tipo === id ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
+                    <Icono className="h-5 w-5 text-lavanda-500" />
+                    <span className="mt-1 block font-display text-sm font-bold text-tinta">{t}</span>
+                    <span className="block text-[11px] leading-snug text-tinta-500">{d}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block"><span className="etiqueta">Nombre *</span><input value={registro.nombre} onChange={cambiarRegistro('nombre')} className="campo" required autoComplete="given-name" placeholder="Ej. Laura" /></label>
               <label className="block"><span className="etiqueta">Apellido *</span><input value={registro.apellido} onChange={cambiarRegistro('apellido')} className="campo" required autoComplete="family-name" placeholder="Ej. Pérez" /></label>

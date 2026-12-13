@@ -15,7 +15,7 @@ const VistaCategoria = lazy(() => import('./components/VistaCategoria'));
 const VistaDetalleProducto = lazy(() => import('./components/VistaDetalleProducto'));
 const Buscar = lazy(() => import('./components/Buscar'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
-const MisPedidos = lazy(() => import('./components/cliente/MisPedidos'));
+const TrabajaConNosotros = lazy(() => import('./components/socios/TrabajaConNosotros'));
 const PanelMayorista = lazy(() => import('./components/socios/PanelMayorista'));
 const PanelDropshipping = lazy(() => import('./components/socios/PanelDropshipping'));
 const TiendaDrop = lazy(() => import('./components/socios/TiendaDrop'));
@@ -78,7 +78,7 @@ export default function App() {
             <Route path="/categoria/:nombreCategoria" element={<VistaCategoria />} />
             <Route path="/producto/:id" element={<VistaDetalleProducto />} />
             <Route path="/buscar" element={<Buscar />} />
-            <Route path="/cuenta/pedidos" element={<MisPedidos />} />
+            <Route path="/trabaja-con-nosotros" element={<TrabajaConNosotros />} />
             <Route path="/mayorista" element={<PanelMayorista />} />
             <Route path="/dropshipping" element={<PanelDropshipping />} />
             <Route path="/t/:slug" element={<TiendaDrop />} />

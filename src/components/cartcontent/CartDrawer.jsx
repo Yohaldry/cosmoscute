@@ -51,9 +51,9 @@ function Pasos({ paso }) {
 
 export default function CartDrawer() {
   const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
-  const { usuario, perfil, requerirCompra } = useSesionCliente();
+  // Si quien compra es una socia con sesión, se llenan sus datos; si no, se compra sin cuenta como siempre
+  const { usuario, perfil } = useSesionCliente();
   const [direccionIndice, setDireccionIndice] = useState(0);
-  const [verificando, setVerificando] = useState(false);
 
   // Llena el formulario con los datos del perfil y la dirección elegida
   const llenarDesdePerfil = (p, indice = p?.direccionPrincipal ?? 0) => {
@@ -72,17 +72,9 @@ export default function CartDrawer() {
     }));
   };
 
-  // Antes de pedir los datos: sesión iniciada y perfil con lo necesario
-  const continuarCompra = async () => {
-    setVerificando(true);
-    try {
-      const p = await requerirCompra({ conDireccion: tipoEntrega === 'envio' });
-      if (!p) return;
-      llenarDesdePerfil(p);
-      setShowCheckoutForm(true);
-    } finally {
-      setVerificando(false);
-    }
+  const continuarCompra = () => {
+    if (perfil && !formData.nombre) llenarDesdePerfil(perfil);
+    setShowCheckoutForm(true);
   };
 
   // Tipo de entrega ('envio' o 'tienda')
@@ -315,8 +307,8 @@ export default function CartDrawer() {
                   <div className="flex items-end justify-between border-t border-dashed border-tinta-100 pt-2"><dt className="font-display font-semibold text-tinta">Total</dt><dd className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</dd></div>
                 </dl>
                 {tiendaDrop && <p className="text-center text-xs text-tinta-300">Compras en la tienda de <strong className="text-tinta">{tiendaDrop.nombre}</strong> · despacha Cosmos Cute 🪐</p>}
-                <button type="button" onClick={continuarCompra} disabled={verificando} className="btn-primario w-full py-3.5 text-base">
-                  {verificando ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <>{usuario ? 'Continuar' : 'Continuar · inicia sesión'} <ArrowRight className="h-4 w-4" /></>}
+                <button type="button" onClick={continuarCompra} className="btn-primario w-full py-3.5 text-base">
+                  Continuar <ArrowRight className="h-4 w-4" />
                 </button>
               </footer>
             )}
