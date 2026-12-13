@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { Suspense, Component } from 'react';
+import { lazyConReintento as lazy, vigilarActualizaciones, recargarUnaVez } from './lib/actualizacion';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
@@ -23,6 +24,29 @@ function CargandoAdmin() {
 }
 
 const FUENTE_VISITA = detectarFuente();
+vigilarActualizaciones();
+
+// Si una vista falla al cargar, ofrece recargar en vez de dejar la pantalla en blanco
+class SiFalla extends Component {
+  state = { error: false };
+  static getDerivedStateFromError() { return { error: true }; }
+  componentDidCatch(error) {
+    if (/dynamically imported module|Failed to fetch|Importing a module script failed|ChunkLoadError/i.test(String(error?.message))) recargarUnaVez();
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="grid min-h-[60vh] place-items-center px-6 text-center">
+        <div>
+          <p className="text-5xl">🪐</p>
+          <p className="mt-3 font-display text-xl font-semibold text-tinta">Algo no cargó bien</p>
+          <p className="mt-1 text-sm text-tinta-500">Puede ser la conexión. Vuelve a intentarlo.</p>
+          <button onClick={() => window.location.reload()} className="btn-primario mt-5">Recargar</button>
+        </div>
+      </div>
+    );
+  }
+}
 
 // Registra una visita por sesión y la presencia en vivo en la tienda pública (no en el panel).
 function ContadorVisitas() {
@@ -39,6 +63,7 @@ export default function App() {
       <CartProvider>
         <ContadorVisitas />
         <Notificaciones />
+        <SiFalla>
         <Routes>
           {/* Tienda pública: encabezado, menú móvil, pie de página y carrito compartidos */}
           <Route element={<LayoutTienda />}>
@@ -53,6 +78,7 @@ export default function App() {
           {/* Panel de administración */}
           <Route path="/admin" element={<Suspense fallback={<CargandoAdmin />}><AdminPanel /></Suspense>} />
         </Routes>
+        </SiFalla>
       </CartProvider>
     </Router>
   );

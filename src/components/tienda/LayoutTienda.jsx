@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {Suspense, useEffect, useState} from 'react';
+import { lazyConReintento } from '../../lib/actualizacion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart } from 'lucide-react';
 import Logo from '../ui/Logo';
@@ -6,7 +7,7 @@ import { CieloEstrellado, Planeta, Luna } from '../ui/Cosmos';
 import { useCart } from '../cartcontent/CartContext';
 import { REDES, enlaceWhatsApp } from '../../lib/tienda';
 
-const CartDrawer = lazy(() => import('../cartcontent/CartDrawer'));
+const CartDrawer = lazyConReintento(() => import('../cartcontent/CartDrawer'));
 
 const ENLACES = [
   { to: '/', texto: 'Inicio', end: true },

@@ -24,7 +24,7 @@ const LATIDO_MS = 60_000;
 // Secciones del panel que puede abrir cada rol
 export const SECCIONES_POR_ROL = {
   admin: null, // todas
-  empleado: ['bingo-productos', 'inventario-general', 'movimientos', 'pedidos', 'pedidos-internos', 'banners-promociones'],
+  empleado: ['bingo-productos', 'inventario-general', 'movimientos', 'pedidos', 'banners-promociones'],
 };
 
 /**

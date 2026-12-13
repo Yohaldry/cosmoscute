@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import {useState, useEffect, useMemo, Suspense} from 'react';
+import { lazyConReintento } from '../lib/actualizacion';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Search, Rocket, SlidersHorizontal } from 'lucide-react';
 import { db, consultaCacheada, leerCache } from '../firebaseTienda';
@@ -7,7 +8,7 @@ import TarjetaProducto, { EsqueletoProductos } from './tienda/TarjetaProducto';
 import { estaActivo, precioProducto, emojiCategoria } from '../lib/tienda';
 
 // El modal (y EmailJS) se descarga solo cuando se abre
-const ModalPedido = lazy(() => import('./ModalPedido'));
+const ModalPedido = lazyConReintento(() => import('./ModalPedido'));
 
 // Valores con los que puede estar guardado el campo "promocion"
 const VALORES_PROMOCION = [true, 'true', 'TRUE', 1];

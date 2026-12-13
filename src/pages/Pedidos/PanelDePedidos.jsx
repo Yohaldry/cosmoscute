@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
@@ -6,6 +7,8 @@ import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
 import { useSesionActual } from '../../lib/auth';
+import { numeroDePedido, formatoNumero } from '../../lib/numeroPedido';
+import { runTransaction } from 'firebase/firestore';
 
 // De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
 export const origenPedido = (p) => (p?.origen === 'interno' ? 'interno' : p?.estadoventa === 'bingo' ? 'bingo' : 'web');
@@ -27,7 +30,7 @@ function EtiquetaOrigen({ pedido }) {
 const OCULTO = '🔒 Oculto';
 const ocultarContacto = (p) => ({ ...p, telefono: p.telefono ? OCULTO : '', correo: p.correo ? OCULTO : '', direccion: p.direccion ? OCULTO : '' });
 
-export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
+export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido }) => {
   // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
   const { esAdmin } = useSesionActual();
   const [pedidos, setPedidos] = useState([]);
@@ -99,6 +102,19 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
         listaPedidos.sort((a, b) => obtenerTiempo(b) - obtenerTiempo(a));
 
         setPedidos(esAdmin ? listaPedidos : listaPedidos.map(ocultarContacto));
+
+        // Pedidos que se guardaron sin número (conexión inestable): se les asigna el siguiente
+        listaPedidos.filter((p) => p.numeroPendiente && !p.numero).forEach((p) => {
+          const refContador = doc(db, "contadores_codigos", "pedidos");
+          runTransaction(db, async (tx) => {
+            const snap = await tx.get(refContador);
+            const ped = await tx.get(doc(db, "pedidos", p.firebaseId));
+            if (ped.data()?.numero) return;
+            const n = (snap.exists() ? Number(snap.data().ultimo) || 0 : 0) + 1;
+            tx.set(refContador, { ultimo: n });
+            tx.update(doc(db, "pedidos", p.firebaseId), { numero: formatoNumero(n), consecutivo: n, numeroPendiente: false });
+          }).catch(() => {});
+        });
       },
       (error) => {
         console.error("Error al escuchar pedidos en tiempo real:", error);
@@ -358,7 +374,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
     const estadoDoc = (p.estado || "recibido").toLowerCase().trim();
     const coincideEstado = estadoDoc === filtroEstado.toLowerCase().trim();
     
-    const textoBusqueda = `${p.firebaseId || ""} ${p.id || ""} ${p.nombre || ""} ${p.apellido || ""} ${p.correo || ""} ${p.telefono || ""} ${p.barrio || ""} ${p.categoria || ""}`.toLowerCase();
+    const textoBusqueda = `${p.numero || ""} ${p.firebaseId || ""} ${p.id || ""} ${p.nombre || ""} ${p.apellido || ""} ${p.correo || ""} ${p.telefono || ""} ${p.barrio || ""} ${p.categoria || ""}`.toLowerCase();
     const coincideBusqueda = textoBusqueda.includes(busqueda.toLowerCase().trim());
 
     const coincideOrigen = filtroOrigen === "todos" || origenPedido(p) === filtroOrigen;
@@ -387,6 +403,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
           </h2>
           <p className="text-xs sm:text-[11px] text-tinta-300 ml-1">Gestiona el flujo de estados de tus clientes de forma sincronizada ✨</p>
         </div>
+        {onCrearPedido && (
+          <button onClick={onCrearPedido} className="btn-primario shrink-0 py-2 text-sm">＋ Crear pedido nuevo</button>
+        )}
         
         <div className="relative">
           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-rose-400">🔍</span>
@@ -496,7 +515,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-xs font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1.5 py-0.5 rounded border border-lavanda-100 shrink-0">
-                          #{String(pedido.id || pedido.firebaseId).slice(-4)}
+                          {numeroDePedido(pedido)}
                         </span>
                         <h3 className={`text-xs font-extrabold truncate ${
                           esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-lavanda-600' : esTarjetaVerde ? 'text-menta-600' : 'text-tinta'
@@ -618,8 +637,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                               ✏️
                             </button>
                           )}
-                          <span className="text-[11px] font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1 py-0.5 rounded border border-lavanda-100 truncate max-w-[56px]" title={`ID: ${pedido.id || pedido.firebaseId}`}>
-                            #{String(pedido.id || pedido.firebaseId).slice(-4)}
+                          <span className="text-[11px] font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1 py-0.5 rounded border border-lavanda-100 truncate max-w-[56px]" title={`Pedido ${numeroDePedido(pedido)}`}>
+                            {numeroDePedido(pedido)}
                           </span>
                         </div>
                       </div>
@@ -869,7 +888,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
             <div className="flex items-center justify-between border-b border-amber-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm p-2 rounded-xl bg-amber-100 text-amber-600 shadow-xs">✏️</span>
-                <h3 className="text-xs sm:text-sm font-extrabold text-tinta">Editar Pedido #{pedidoAEditar.id || pedidoAEditar.firebaseId}</h3>
+                <h3 className="text-xs sm:text-sm font-extrabold text-tinta">Editar pedido {numeroDePedido(pedidoAEditar)}</h3>
               </div>
               <button 
                 onClick={() => setIsModalEditarOpen(false)} 
@@ -924,12 +943,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                   </div>
                   <div>
                     <label className="block text-tinta-300 text-xs">Dirección:</label>
-                    <input 
-                      type="text" 
-                      value={formEditar.direccion} 
+                    <CampoDireccion mayusculas={false} value={formEditar.direccion} ciudad={formEditar.ciudad}
                       onChange={(e) => setFormEditar({ ...formEditar, direccion: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
-                    />
+                      onElegir={(d) => setFormEditar((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   </div>
                   <div>
                     <label className="block text-tinta-300 text-xs">Barrio:</label>
@@ -1108,7 +1124,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
                 <div className="grid grid-cols-2 gap-2.5 text-[11px] sm:text-xs">
                   <div className="col-span-2">
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">ID del Pedido:</span>
-                    <span className="font-mono font-bold text-lavanda-500 bg-lavanda-50 px-2.5 py-1 rounded-md inline-block">{pedidoSeleccionado.id || pedidoSeleccionado.firebaseId}</span>
+                    <span className="font-mono font-bold text-lavanda-500 bg-lavanda-50 px-2.5 py-1 rounded-md inline-block">{numeroDePedido(pedidoSeleccionado)}</span>
                   </div>
                   <div>
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Nombre completo:</span>

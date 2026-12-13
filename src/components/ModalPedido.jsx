@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import CampoDireccion from './ui/CampoDireccion';
 import emailjs from '@emailjs/browser';
-import { collection, addDoc } from 'firebase/firestore/lite';
+import { collection, addDoc, doc, runTransaction } from 'firebase/firestore/lite';
+import { crearPedidoNumerado } from '../lib/numeroPedido';
 import { db } from '../firebaseTienda';
 import { X, Rocket, Minus, Plus, PartyPopper, AlertCircle } from 'lucide-react';
 
@@ -118,14 +120,12 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
       const TEMPLATE_CLIENTE = "template_w2hvo5m"; 
       const PUBLIC_KEY = "gJ7hwekEH8jm6KLye";
 
-      await emailjs.send(SERVICE_ID, TEMPLATE_INTERNO, templateParams, PUBLIC_KEY);
-      await emailjs.send(SERVICE_ID, TEMPLATE_CLIENTE, templateParams, PUBLIC_KEY);
 
       const partesNombre = formData.nombreApellido.trim().split(' ');
       const nombre = partesNombre[0] || '';
       const apellido = partesNombre.slice(1).join(' ') || '';
 
-      await addDoc(collection(db, "pedidos"), {
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, {
         id: orderId,
         nombre: nombre,
         apellido: apellido,
@@ -142,6 +142,10 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
         productos: ["BINGO GALACTICO"],
         fechaCreacion: new Date()
       });
+      templateParams.order_id = numero || orderId;
+      templateParams.numero_pedido = numero;
+      await emailjs.send(SERVICE_ID, TEMPLATE_INTERNO, templateParams, PUBLIC_KEY);
+      await emailjs.send(SERVICE_ID, TEMPLATE_CLIENTE, templateParams, PUBLIC_KEY);
 
       if (onConfirm) {
         onConfirm({ ...formData, cantidad, precioTotal });
@@ -227,7 +231,7 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
                   {campo('Nombre y apellido *', 'nombreApellido', { placeholder: 'Ej. Laura Pérez', autoComplete: 'name', full: true })}
                   {campo('Correo (para confirmación) *', 'email', { type: 'email', placeholder: 'tucorreo@gmail.com', autoComplete: 'email' })}
                   {campo('WhatsApp *', 'whatsapp', { type: 'tel', inputMode: 'numeric', placeholder: '3001234567', autoComplete: 'tel' })}
-                  {campo('Dirección de entrega *', 'direccion', { placeholder: 'Ej. Calle 23 #23-09', full: true })}
+                  <CampoDireccion className="sm:col-span-2" mayusculas={false} etiqueta="Dirección de entrega *" name="direccion" placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleChange} ciudad={formData.ciudad} onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   {campo('Barrio *', 'barrio', { placeholder: 'Ej. Rosales' })}
                   {campo('Ciudad *', 'ciudad', { placeholder: 'Ej. Cúcuta' })}
                   <div>

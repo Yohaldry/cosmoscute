@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import CampoDireccion from '../ui/CampoDireccion';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
 import { useCart } from './CartContext';
 import { db } from '../../firebaseTienda';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore/lite';
+import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
+import { crearPedidoNumerado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { formatearPrecio } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
@@ -93,6 +95,8 @@ export default function CartDrawer() {
         ciudad: datosOrden.ciudad || 'N/A',
         quienrecibe: datosOrden.quienrecibe,
         productos: detalleProductosHTML,
+        order_id: datosOrden.numero || datosOrden.id,
+        numero_pedido: datosOrden.numero || '',
         envio_costo: datosOrden.costoEnvio.toLocaleString(),
         precio: datosOrden.precio.toLocaleString(),
         web_url: 'https://www.cosmoscute.com'
@@ -138,8 +142,8 @@ export default function CartDrawer() {
     };
 
     try {
-      await addDoc(collection(db, 'pedidos'), nuevaOrden);
-      await enviarCorreoCliente(nuevaOrden);
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden);
+      await enviarCorreoCliente({ ...nuevaOrden, numero });
       vaciarCarrito();
       setFormData(initialFormData);
       setTipoEntrega('envio');
@@ -293,7 +297,7 @@ export default function CartDrawer() {
               <Campo etiqueta="Correo electrónico *" type="email" name="correo" required placeholder="tucorreo@gmail.com" value={formData.correo} onChange={handleInputChange} autoComplete="email" />
               {tipoEntrega === 'envio' ? (
                 <>
-                  <Campo etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange} autoComplete="street-address" />
+                  <CampoDireccion etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange} ciudad={formData.ciudad} onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   <div className="grid grid-cols-2 gap-3">
                     <Campo etiqueta="Barrio *" name="barrio" required placeholder="Ej. Rosales" value={formData.barrio} onChange={handleInputChange} />
                     <Campo etiqueta="Ciudad *" name="ciudad" required placeholder="Ej. Cúcuta" value={formData.ciudad} onChange={handleInputChange} autoComplete="address-level2" />
