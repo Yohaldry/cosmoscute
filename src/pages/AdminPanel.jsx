@@ -18,6 +18,7 @@ const ProductosBingo = lazyConReintento(() => import("./bingoinfo/ProductosBingo
 const InventarioGeneral = lazyConReintento(() => import("../pages/InventarioGeneral"));
 const Visitas = lazyConReintento(() => import("./estadisticas_web/View"));
 const BannersPromociones = lazyConReintento(() => import('./bannerspromociones/BannersPromociones'));
+const CalendarioEfectos = lazyConReintento(() => import('./efectos/CalendarioEfectos'));
 const PanelDePedidos = lazyConReintento(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
 const Movimientos = lazyConReintento(() => import('./movimientos/Movimientos'));
 const PedidosInternos = lazyConReintento(() => import('./pedidosinternos/PedidosInternos'));
@@ -523,6 +524,7 @@ function PanelAdmin({ sesion }) {
               {activeTab === "movimientos" && <Movimientos />}
               {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
               {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
+              {activeTab === "banners-promociones" && esAdmin && <CalendarioEfectos />}
               {activeTab === "banners-promociones" && (
                 <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
               )}
