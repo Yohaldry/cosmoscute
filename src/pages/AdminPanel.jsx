@@ -5,7 +5,7 @@ import { db } from "../firebase";
 import { subirImagen, optimizarImg, IMAGEN_POR_DEFECTO } from "../lib/cloudinary";
 import { notificar, confirmar } from "../components/ui/Notificaciones";
 import Logo from "../components/ui/Logo";
-import { CieloEstrellado, Planeta, Luna } from "../components/ui/Cosmos";
+import { CieloEstrellado } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
   LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, Wallet, ShieldCheck, Crown,
@@ -40,7 +40,6 @@ const PESTANAS = [
   { id: "inventario-general", titulo: "Inventario general", corto: "Inventario", icono: ClipboardList, tono: "bg-lavanda-100 text-lavanda-600" },
   { id: "movimientos", titulo: "Historial de movimientos", corto: "Historial", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
-  { id: "pedidos-internos", titulo: "Pedidos internos y combos", corto: "Internos", icono: Gift, tono: "bg-lavanda-200 text-lavanda-600" },
   { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
@@ -108,6 +107,9 @@ function PanelAdmin({ sesion }) {
     }
   });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [creandoPedido, setCreandoPedido] = useState(false);
+  const [vistaInventario, setVistaInventario] = useState("productos");
+  const [abrirNuevoCombo, setAbrirNuevoCombo] = useState(false);
   const [productos, setProductos] = useState([]);
   const [inventario, setInventario] = useState([]);
   const [categorias, setCategorias] = useState([]);
@@ -491,7 +493,21 @@ function PanelAdmin({ sesion }) {
                 </div>
               )}
               {activeTab === "inventario-general" && (
+                <div className="flex shrink-0 gap-1 border-b border-tinta-50 bg-papel px-3 pt-2">
+                  {[["productos", "Productos", Package], ["combos", "Combos", Gift]].map(([id, texto, Icono]) => (
+                    <button key={id} onClick={() => { setVistaInventario(id); setAbrirNuevoCombo(false); }}
+                      className={`flex items-center gap-1.5 rounded-t-2xl border-2 border-b-0 px-4 py-2 text-sm font-bold transition ${vistaInventario === id ? "border-tinta/10 bg-white text-lavanda-600" : "border-transparent text-tinta-300 hover:text-tinta-500"}`}>
+                      <Icono className="h-4 w-4" /> {texto}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {activeTab === "inventario-general" && vistaInventario === "combos" && (
+                <PedidosInternos key={abrirNuevoCombo ? "nuevo" : "lista"} inventario={inventario} modo="combos" abrirNuevoCombo={abrirNuevoCombo} />
+              )}
+              {activeTab === "inventario-general" && vistaInventario === "productos" && (
                 <InventarioGeneral
+                  onNuevoCombo={esAdmin ? () => { setVistaInventario("combos"); setAbrirNuevoCombo(true); } : undefined}
                   inventario={inventario}
                   productosBingo={productos}
                   categorias={categorias}
@@ -503,16 +519,15 @@ function PanelAdmin({ sesion }) {
                 />
               )}
               {activeTab === "movimientos" && <Movimientos />}
-              {activeTab === "caja" && esAdmin && <Caja inventario={inventario} />}
-              {activeTab === "pedidos-internos" && (
-                <PedidosInternos inventario={inventario} categorias={categorias} />
-              )}
+              {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
               {activeTab === "banners-promociones" && (
                 <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
               )}
-              {activeTab === "pedidos" && (
-                <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
-              )}
+              {activeTab === "pedidos" && (creandoPedido ? (
+                <PedidosInternos inventario={inventario} modo="pedido" onVolver={() => setCreandoPedido(false)} onCreado={() => setCreandoPedido(false)} />
+              ) : (
+                <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} onCrearPedido={() => setCreandoPedido(true)} />
+              ))}
               {activeTab === "equipo" && esAdmin && <Equipo />}
               {activeTab === "estadisticas" && esAdmin && (
                 <div className="flex flex-1 flex-col overflow-hidden p-2">

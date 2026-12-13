@@ -29,7 +29,7 @@ function EtiquetaOrigen({ pedido }) {
 const OCULTO = '🔒 Oculto';
 const ocultarContacto = (p) => ({ ...p, telefono: p.telefono ? OCULTO : '', correo: p.correo ? OCULTO : '', direccion: p.direccion ? OCULTO : '' });
 
-export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
+export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido }) => {
   // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
   const { esAdmin } = useSesionActual();
   const [pedidos, setPedidos] = useState([]);
@@ -402,6 +402,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert }) => {
           </h2>
           <p className="text-xs sm:text-[11px] text-tinta-300 ml-1">Gestiona el flujo de estados de tus clientes de forma sincronizada ✨</p>
         </div>
+        {onCrearPedido && (
+          <button onClick={onCrearPedido} className="btn-primario shrink-0 py-2 text-sm">＋ Crear pedido nuevo</button>
+        )}
         
         <div className="relative">
           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-rose-400">🔍</span>

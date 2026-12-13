@@ -34,6 +34,7 @@ export function AvisoStock({ producto, className = "" }) {
 }
 
 export default function InventarioGeneral({
+  onNuevoCombo,
   inventario,
   productosBingo,
   categorias,
@@ -242,6 +243,9 @@ export default function InventarioGeneral({
           >
             <span className="text-base font-extrabold">+</span> Nuevo producto
           </button>
+          )}
+          {onNuevoCombo && (
+            <button onClick={onNuevoCombo} className="btn-secundario py-2.5 text-sm">🎁 Nuevo combo</button>
           )}
           <div className="text-xs font-bold text-tinta-300">
             {(inventario || []).length} productos

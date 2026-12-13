@@ -128,13 +128,13 @@ function FormularioCombo({ combo, inventario, onClose }) {
 }
 
 /* ─────────────────────────── Vista principal ─────────────────────────── */
-export default function PedidosInternos({ inventario = [] }) {
+export default function PedidosInternos({ inventario = [], modo = 'pedido', onVolver, onCreado, abrirNuevoCombo = false }) {
   // Los empleados pueden crear pedidos y usar combos, pero no crear, editar ni borrar combos ni ver costos
   const { esAdmin } = useSesionActual();
-  const [vista, setVista] = useState('pedido');
+  const vista = modo;
   const [combos, setCombos] = useState([]);
   const [cargandoCombos, setCargandoCombos] = useState(true);
-  const [comboEditando, setComboEditando] = useState(null); // null | {} | combo
+  const [comboEditando, setComboEditando] = useState(() => (abrirNuevoCombo ? {} : null)); // null | {} | combo
 
   // Carrito interno
   const [lineas, setLineas] = useState([]); // { clave, tipo, id, nombre, precio, cantidad, codigo?, componentes? }
@@ -222,6 +222,7 @@ export default function PedidosInternos({ inventario = [] }) {
     try {
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido);
       notificar.exito(`¡Pedido interno ${numero} creado! Lo encuentras en Pedidos › Recibidos 🪐`);
+      onCreado?.();
       setLineas([]);
       setCliente(FORM_CLIENTE);
       setTipoEntrega('envio');
@@ -248,16 +249,12 @@ export default function PedidosInternos({ inventario = [] }) {
       {/* Encabezado */}
       <div className="relative shrink-0 overflow-hidden bg-galaxia px-4 py-5 text-white sm:px-6">
         <span className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-lavanda-400/30 blur-2xl" />
-        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · interno</p>
-        <h2 className="mt-1 font-display text-2xl font-bold">Pedidos internos y combos</h2>
-        <p className="text-sm text-lavanda-100/80">Crea pedidos a nombre de la tienda y arma combos con productos del inventario.</p>
-        <div className="mt-4 inline-flex rounded-2xl bg-white/10 p-1 backdrop-blur">
-          {[['pedido', 'Nuevo pedido', ShoppingBag], ['combos', `Combos (${combos.length})`, Gift]].map(([id, texto, Icono]) => (
-            <button key={id} onClick={() => setVista(id)} className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${vista === id ? 'bg-white text-lavanda-600 shadow' : 'text-white/80 hover:text-white'}`}>
-              <Icono className="h-4 w-4" /> {texto}
-            </button>
-          ))}
-        </div>
+        {onVolver && (
+          <button onClick={onVolver} className="relative mb-2 inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20">← Volver a pedidos</button>
+        )}
+        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · {vista === 'combos' ? 'inventario' : 'pedidos'}</p>
+        <h2 className="mt-1 flex items-center gap-2 font-display text-2xl font-bold">{vista === 'combos' ? <><Gift className="h-6 w-6" /> Combos ({combos.length})</> : <><ShoppingBag className="h-6 w-6" /> Crear pedido nuevo</>}</h2>
+        <p className="text-sm text-lavanda-100/80">{vista === 'combos' ? 'Arma combos con productos del inventario y véndelos con su propio precio.' : 'Crea un pedido a nombre de la tienda (WhatsApp, venta en persona, regalos…).'}</p>
       </div>
 
       {vista === 'combos' ? (
@@ -288,7 +285,6 @@ export default function PedidosInternos({ inventario = [] }) {
                         <p className="text-[11px] text-tinta-300">{unidades} unidades · {inactivo ? 'Inactivo' : 'Activo'}</p>
                       </div>
                       <MenuPuntos acciones={[
-                        { texto: 'Agregar al pedido', icono: ShoppingBag, onClick: () => { agregarCombo(c); setVista('pedido'); } },
                         ...(esAdmin ? [
                           { texto: 'Editar', icono: Pencil, onClick: () => setComboEditando(c) },
                           { texto: inactivo ? 'Activar' : 'Desactivar', icono: Package, onClick: () => alternarCombo(c) },

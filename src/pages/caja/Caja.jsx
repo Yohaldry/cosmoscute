@@ -14,7 +14,10 @@ import {
   calcularArqueo, flujoMensual, ventasPorProducto, pesos, num, fechaMs, totalCompra, normalizarCuenta,
   SIN_CUENTA, ESTADOS_COMPRA, subtotalPedido,
 } from '../../lib/finanzas';
-import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
+import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, revertirCompraDelInventario, itemsDeCompra, resumenCompra, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
+import FormularioProducto from '../inventario/FormularioProducto';
+import ModalAutorizacion from '../../components/ui/Autorizacion';
+import { useSesionActual } from '../../lib/auth';
 
 /* ─────────────────────────── utilidades de vista ─────────────────────────── */
 
@@ -145,39 +148,58 @@ function FormularioPagos({ venta, cuentas, onClose }) {
   );
 }
 
-function FormularioCompra({ compra, inventario, cuentas, onClose }) {
+function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) {
   const [f, setF] = useState(() => ({
     fecha: compra?.fecha || hoyISO(),
     proveedor: compra?.proveedor || '',
-    productoId: compra?.productoId || '',
-    producto: compra?.producto || '',
-    codigo: compra?.codigo || '',
-    cantidad: compra?.cantidad ?? 1,
-    costoUnitario: compra?.costoUnitario ?? '',
+    factura: compra?.factura || '',
     medioPago: compra?.medioPago ?? cuentas[cuentas.length - 1] ?? '',
     estado: compra?.estado || 'RECIBIDO',
     nota: compra?.nota || '',
   }));
+  // Varios productos en una sola factura
+  const [items, setItems] = useState(() => itemsDeCompra(compra).map((it, i) => ({ ...it, clave: `${i}-${it.productoId || it.producto}` })));
+  const [libre, setLibre] = useState('');
+  const [creandoProducto, setCreandoProducto] = useState(false);
   const [actualizarCosto, setActualizarCosto] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const bloqueado = Boolean(compra?.stockCargado);
-  const total = num(f.cantidad) * num(f.costoUnitario);
-  const producto = inventario.find((p) => p.id === f.productoId);
+  const total = items.reduce((a, it) => a + num(it.cantidad) * num(it.costoUnitario), 0);
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+  const porId = useMemo(() => new Map(inventario.map((p) => [p.id, p])), [inventario]);
+
+  const agregar = (p) => {
+    if (items.some((it) => it.productoId === p.id)) return notificar.info(`${p.nombre} ya está en la compra: cambia la cantidad.`);
+    setItems((l) => [...l, { clave: `${Date.now()}`, productoId: p.id, producto: p.nombre, codigo: p.codigo || '', cantidad: 1, costoUnitario: num(p.costo) || '', cargado: false }]);
+  };
+  const agregarLibre = () => {
+    if (!libre.trim()) return;
+    setItems((l) => [...l, { clave: `${Date.now()}`, productoId: null, producto: libre.trim(), codigo: '', cantidad: 1, costoUnitario: '', cargado: false }]);
+    setLibre('');
+  };
+  const cambiarItem = (clave, campo, valor) => setItems((l) => l.map((it) => (it.clave === clave ? { ...it, [campo]: valor } : it)));
+  const quitarItem = (clave) => setItems((l) => l.filter((it) => it.clave !== clave));
 
   const guardar = async (e) => {
     e.preventDefault();
-    if (!f.producto.trim()) return notificar.aviso('Elige el producto del inventario o escribe qué se compró.');
-    if (!(num(f.cantidad) > 0) && !compra?.ajuste) return notificar.aviso('La cantidad debe ser mayor a 0.');
+    if (!items.length) return notificar.aviso('Agrega al menos un producto a la compra.');
+    if (items.some((it) => !(num(it.cantidad) > 0))) return notificar.aviso('Todas las cantidades deben ser mayores a 0.');
     setGuardando(true);
+    const lista = items.map(({ clave: _c, ...it }) => ({
+      productoId: it.productoId || null, producto: it.producto, codigo: it.codigo || '',
+      cantidad: num(it.cantidad), costoUnitario: num(it.costoUnitario), cargado: Boolean(it.cargado),
+    }));
     const datos = {
       fecha: f.fecha || null,
       proveedor: f.proveedor.trim().toUpperCase(),
-      productoId: f.productoId || null,
-      producto: f.producto.trim(),
-      codigo: f.codigo || '',
-      cantidad: num(f.cantidad),
-      costoUnitario: num(f.costoUnitario),
+      factura: f.factura.trim().toUpperCase(),
+      items: lista,
+      // Resumen en la raíz (compatibilidad con reportes y búsquedas)
+      producto: lista.length === 1 ? lista[0].producto : `${lista[0].producto} + ${lista.length - 1} más`,
+      productoId: lista.length === 1 ? lista[0].productoId : null,
+      codigo: lista.map((it) => it.codigo).filter(Boolean).join(' '),
+      cantidad: lista.reduce((a, it) => a + it.cantidad, 0),
+      costoUnitario: lista.length === 1 ? lista[0].costoUnitario : 0,
       total: Math.round(total),
       medioPago: normalizarCuenta(f.medioPago),
       estado: f.estado,
@@ -188,9 +210,9 @@ function FormularioCompra({ compra, inventario, cuentas, onClose }) {
       let id = compra?.id;
       if (id) await updateDoc(doc(db, COL_COMPRAS, id), datos);
       else id = (await addDoc(collection(db, COL_COMPRAS), { ...datos, stockCargado: false, creado: serverTimestamp() })).id;
-      if (datos.estado === 'RECIBIDO' && datos.productoId && !bloqueado) {
-        await cargarCompraAlInventario({ ...datos, id, stockCargado: false }, { actualizarCosto });
-        notificar.exito(`Compra guardada y +${datos.cantidad} al inventario 📦`);
+      if (datos.estado === 'RECIBIDO' && !bloqueado && lista.some((it) => it.productoId)) {
+        const n = await cargarCompraAlInventario({ ...datos, id, stockCargado: false }, { actualizarCosto });
+        notificar.exito(`Compra guardada y ${n} producto${n === 1 ? '' : 's'} sumado${n === 1 ? '' : 's'} al inventario 📦`);
       } else {
         notificar.exito('Compra guardada ✨');
       }
@@ -204,48 +226,97 @@ function FormularioCompra({ compra, inventario, cuentas, onClose }) {
   };
 
   return (
-    <HojaModal titulo={compra?.id ? 'Editar compra' : 'Nueva compra'} subtitulo="Mercancía comprada a proveedores" icono={ShoppingCart} onClose={onClose} ancho="sm:max-w-xl"
-      pie={<button form="form-compra" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : `Guardar compra · ${pesos(total)}`}</button>}>
+    <HojaModal titulo={compra?.id ? 'Editar compra' : 'Nueva compra'} subtitulo="Una factura puede tener varios productos" icono={ShoppingCart} onClose={onClose} ancho="sm:max-w-2xl"
+      pie={(
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="btn-suave flex-1">Cancelar</button>
+          <button form="form-compra" type="submit" disabled={guardando} className="btn-primario flex-[2] py-3">{guardando ? 'Guardando…' : `Guardar compra · ${pesos(total)}`}</button>
+        </div>
+      )}>
       <form id="form-compra" onSubmit={guardar} className="space-y-4 p-5">
-        <Campo etiqueta="Producto *">
-          {bloqueado ? (
-            <p className="rounded-2xl bg-tinta-50 px-4 py-3 text-sm font-bold text-tinta">{f.producto} <span className="font-mono text-xs text-lavanda-500">{f.codigo}</span><span className="block text-[11px] font-normal text-tinta-300">Ya entró al inventario: el producto y la cantidad no se pueden cambiar.</span></p>
-          ) : f.productoId ? (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-lavanda-200 bg-lavanda-50 px-4 py-2.5">
-              <span className="min-w-0"><span className="block truncate text-sm font-bold text-tinta">{f.producto}</span><span className="font-mono text-[11px] text-lavanda-500">{f.codigo} · Stock {num(producto?.udisponibles)}</span></span>
-              <button type="button" onClick={() => setF({ ...f, productoId: '', producto: '', codigo: '' })} className="grid h-8 w-8 place-items-center rounded-xl hover:bg-white" aria-label="Cambiar producto"><X className="h-4 w-4" /></button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <BuscadorInventario inventario={inventario} onElegir={(p) => setF({ ...f, productoId: p.id, producto: p.nombre, codigo: p.codigo || '', costoUnitario: f.costoUnitario || p.costo || '' })} />
-              <input value={f.producto} onChange={set('producto')} placeholder="…o escribe qué se compró (no entra al inventario)" className="campo text-sm" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Campo etiqueta="Proveedor"><input value={f.proveedor} onChange={set('proveedor')} placeholder="Ej. TEMU, MORITA" className="campo uppercase placeholder:normal-case" /></Campo>
+          <Campo etiqueta="N° de factura"><input value={f.factura} onChange={set('factura')} placeholder="Opcional" className="campo uppercase placeholder:normal-case" /></Campo>
+          <Campo etiqueta="Fecha" className="col-span-2 sm:col-span-1"><input type="date" value={f.fecha || ''} onChange={set('fecha')} className="campo" /></Campo>
+        </div>
+
+        {/* Productos de la factura */}
+        <div className="rounded-3xl border-2 border-lavanda-100 bg-lavanda-50/30 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm font-bold text-tinta">Productos ({items.length})</p>
+            {!bloqueado && (
+              <button type="button" onClick={() => setCreandoProducto(true)} className="btn-secundario px-3 py-1.5 text-xs"><Plus className="h-3.5 w-3.5" /> Crear producto nuevo</button>
+            )}
+          </div>
+          {items.length === 0 && <p className="rounded-2xl border border-dashed border-lavanda-200 bg-white py-4 text-center text-xs text-tinta-300">Busca los productos del inventario o crea uno nuevo.</p>}
+          <ul className="space-y-2">
+            {items.map((it) => {
+              const p = it.productoId ? porId.get(it.productoId) : null;
+              const fijo = bloqueado || it.cargado;
+              return (
+                <li key={it.clave} className="rounded-2xl border border-tinta-50 bg-white p-2.5">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-tinta">{it.producto}</p>
+                      <p className="text-[11px] text-tinta-300">
+                        {it.productoId ? <><span className="font-mono text-lavanda-500">{it.codigo || '—'}</span> · Stock {num(p?.udisponibles)}</> : 'No entra al inventario'}
+                        {it.cargado && <span className="ml-1 font-bold text-menta-600">· 📦 Ya en inventario</span>}
+                      </p>
+                    </div>
+                    {!fijo && <button type="button" onClick={() => quitarItem(it.clave)} className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-tinta-300 hover:bg-red-50 hover:text-red-500" aria-label={`Quitar ${it.producto}`}><X className="h-4 w-4" /></button>}
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <label className="text-[10px] font-bold uppercase text-tinta-300">Cantidad
+                      <input type="number" min="1" value={it.cantidad} disabled={fijo} onChange={(e) => cambiarItem(it.clave, 'cantidad', e.target.value)} className="campo mt-0.5 py-2 text-sm disabled:opacity-60" />
+                    </label>
+                    <label className="text-[10px] font-bold uppercase text-tinta-300">Costo c/u
+                      <input type="number" min="0" value={it.costoUnitario} onChange={(e) => cambiarItem(it.clave, 'costoUnitario', e.target.value)} className="campo mt-0.5 py-2 text-sm" />
+                    </label>
+                    <div className="text-[10px] font-bold uppercase text-tinta-300">Subtotal
+                      <p className="mt-0.5 rounded-2xl bg-tinta-50 px-3 py-2 text-sm font-extrabold normal-case text-tinta">{pesos(num(it.cantidad) * num(it.costoUnitario))}</p>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {!bloqueado && (
+            <div className="mt-3 space-y-2">
+              <BuscadorInventario inventario={inventario} onElegir={agregar} placeholder="Agregar producto del inventario…" />
+              <div className="flex gap-2">
+                <input value={libre} onChange={(e) => setLibre(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregarLibre(); } }} placeholder="…o algo que no va al inventario (bolsas, cintas)" className="campo flex-1 text-sm" />
+                <button type="button" onClick={agregarLibre} className="btn-suave px-3 text-sm"><Plus className="h-4 w-4" /></button>
+              </div>
             </div>
           )}
-        </Campo>
-        <div className="grid grid-cols-2 gap-3">
-          <Campo etiqueta="Fecha"><input type="date" value={f.fecha || ''} onChange={set('fecha')} className="campo" /></Campo>
-          <Campo etiqueta="Proveedor"><input value={f.proveedor} onChange={set('proveedor')} placeholder="Ej. TEMU, MORITA" className="campo uppercase placeholder:normal-case" /></Campo>
-          <Campo etiqueta="Cantidad"><input type="number" min="0" value={f.cantidad} onChange={set('cantidad')} disabled={bloqueado} className="campo disabled:opacity-60" /></Campo>
-          <Campo etiqueta="Costo unitario"><input type="number" value={f.costoUnitario} onChange={set('costoUnitario')} placeholder="Ej. 2233" className="campo" /></Campo>
+          {bloqueado && <p className="mt-2 text-[11px] text-tinta-300">Esta compra ya entró al inventario: los productos y cantidades no se pueden cambiar.</p>}
+          <p className="mt-3 flex items-center justify-between border-t border-lavanda-100 pt-2 text-sm font-bold text-tinta">Total de la factura <span className="font-display text-lg">{pesos(total)}</span></p>
         </div>
+
         <Campo etiqueta="¿Con qué cuenta se pagó?"><SelectorCuenta cuentas={cuentas} valor={f.medioPago} onCambiar={set('medioPago')} opcional /></Campo>
         <Campo etiqueta="Estado">
-          <div className="grid grid-cols-3 gap-2">
-            {ESTADOS_COMPRA.map((e) => (
+          <div className="grid grid-cols-2 gap-2">
+            {ESTADOS_COMPRA.filter((e) => e !== 'CANCELADO').map((e) => (
               <button key={e} type="button" disabled={bloqueado && e !== 'RECIBIDO'} onClick={() => setF({ ...f, estado: e })}
-                className={`rounded-2xl border-2 py-2.5 text-xs font-bold transition disabled:opacity-40 ${f.estado === e ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500'}`}>{e}</button>
+                className={`rounded-2xl border-2 py-2.5 text-xs font-bold transition disabled:opacity-40 ${f.estado === e ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500'}`}>{e === 'RECIBIDO' ? 'Recibida' : 'Pendiente por llegar'}</button>
             ))}
           </div>
         </Campo>
-        {f.estado === 'RECIBIDO' && f.productoId && !bloqueado && (
+        {f.estado === 'RECIBIDO' && !bloqueado && items.some((it) => it.productoId) && (
           <label className="flex items-start gap-3 rounded-2xl bg-menta-50 p-3 text-sm text-tinta-700">
             <input type="checkbox" checked={actualizarCosto} onChange={(e) => setActualizarCosto(e.target.checked)} className="mt-0.5 h-4 w-4 accent-lavanda-500" />
-            <span><strong>Se sumarán {num(f.cantidad)} unidades al inventario.</strong><br /><span className="text-xs">Actualizar también el costo del producto a {pesos(f.costoUnitario)}</span></span>
+            <span><strong>Al guardar, las unidades se suman al inventario.</strong><br /><span className="text-xs">Actualizar también el costo de cada producto con el costo de esta compra</span></span>
           </label>
         )}
         {f.estado === 'PENDIENTE' && <p className="rounded-2xl bg-durazno-50 p-3 text-xs text-tinta-700">El dinero ya salió de la cuenta. Cuando llegue la mercancía, márcala como <strong>recibida</strong> y el stock se sumará solo.</p>}
         <Campo etiqueta="Nota (opcional)"><input value={f.nota} onChange={set('nota')} className="campo" /></Campo>
       </form>
+
+      {creandoProducto && (
+        <FormularioProducto categorias={categorias} inventario={inventario} conStock={false} zIndex="z-[60]"
+          onClose={() => setCreandoProducto(false)}
+          onGuardado={(id, p) => agregar({ ...p, id })} />
+      )}
     </HojaModal>
   );
 }
@@ -433,7 +504,9 @@ const PESTANAS = [
   { id: 'movimientos', texto: 'Traslados', icono: ArrowLeftRight },
 ];
 
-export default function Caja({ inventario = [] }) {
+export default function Caja({ inventario = [], categorias = [] }) {
+  const { esAdmin, perfil, usuario } = useSesionActual();
+  const [autorizando, setAutorizando] = useState(null); // compra a cancelar con clave
   const [pestana, setPestana] = useState('resumen');
   const [periodo, setPeriodo] = useState('mes');
   const [pedidos, setPedidos] = useState([]);
@@ -470,17 +543,33 @@ export default function Caja({ inventario = [] }) {
   const cerrar = () => setModal(null);
 
   const marcarRecibida = async (c) => {
-    const ok = await confirmar({ titulo: '¿Llegó la mercancía?', mensaje: c.productoId ? `Se sumarán ${c.cantidad} unidades de "${c.producto}" al inventario.` : 'La compra quedará como recibida (no está ligada a un producto del inventario).', textoConfirmar: 'Sí, recibida' });
+    const conInventario = itemsDeCompra(c).filter((it) => it.productoId && !it.cargado);
+    const ok = await confirmar({ titulo: '¿Llegó la mercancía?', mensaje: conInventario.length ? `Se sumarán al inventario: ${conInventario.map((it) => `${it.cantidad} × ${it.producto}`).join(', ')}.` : 'La compra quedará como recibida (no tiene productos del inventario).', textoConfirmar: 'Sí, recibida' });
     if (!ok) return;
     try {
       await updateDoc(doc(db, COL_COMPRAS, c.id), { estado: 'RECIBIDO' });
-      if (c.productoId) await cargarCompraAlInventario({ ...c, estado: 'RECIBIDO' });
-      notificar.exito(c.productoId ? `+${c.cantidad} unidades al inventario 📦` : 'Compra recibida');
+      if (conInventario.length) await cargarCompraAlInventario({ ...c, estado: 'RECIBIDO' });
+      notificar.exito(conInventario.length ? 'Mercancía sumada al inventario 📦' : 'Compra recibida');
     } catch (e) { console.error(e); notificar.error('No se pudo actualizar la compra.'); }
   };
+  // Cancelar una compra: con sesión de administrador no pide clave (queda "cancelada por el admin");
+  // cualquier otra persona necesita la clave de autorización. Si ya había entrado al inventario,
+  // las unidades se descuentan para que no se desvíe mercancía.
+  const ejecutarCancelacion = async (c, { autorizadoPor, motivo }) => {
+    try {
+      if (c.stockCargado) await revertirCompraDelInventario(c, motivo);
+      await updateDoc(doc(db, COL_COMPRAS, c.id), {
+        estado: 'CANCELADO', canceladoPor: autorizadoPor, motivoCancelacion: motivo,
+        canceladoPorUsuario: usuario?.email || '', fechaCancelacion: serverTimestamp(),
+      });
+      notificar.exito(c.stockCargado ? 'Compra cancelada y unidades descontadas del inventario' : 'Compra cancelada');
+      setAutorizando(null);
+    } catch (e) { console.error(e); notificar.error('No se pudo cancelar.'); }
+  };
   const cancelarCompra = async (c) => {
-    const ok = await confirmar({ titulo: '¿Cancelar la compra?', mensaje: `Dejará de contar como egreso (${pesos(totalCompra(c))}).${c.stockCargado ? ' Ojo: el stock que ya se sumó no se descuenta; hazlo con un descargo si hace falta.' : ''}`, textoConfirmar: 'Sí, cancelar', peligro: true });
-    if (ok) await updateDoc(doc(db, COL_COMPRAS, c.id), { estado: 'CANCELADO' }).catch(() => notificar.error('No se pudo cancelar.'));
+    if (!esAdmin) return setAutorizando(c);
+    const ok = await confirmar({ titulo: '¿Cancelar la compra?', mensaje: `Dejará de contar como egreso (${pesos(totalCompra(c))}).${c.stockCargado ? ' Las unidades que ya entraron al inventario se descontarán.' : ''} Quedará registrada como cancelada por ${perfil?.nombre || 'el administrador'}.`, textoConfirmar: 'Sí, cancelar', peligro: true });
+    if (ok) await ejecutarCancelacion(c, { autorizadoPor: `${perfil?.nombre || 'Administrador'} (admin)`, motivo: 'Cancelada por el administrador' });
   };
   const eliminar = async (coleccion, item, texto) => {
     const ok = await confirmar({ titulo: '¿Eliminar registro?', mensaje: `${texto} se borrará y los saldos se recalcularán.`, textoConfirmar: 'Sí, eliminar', peligro: true });
@@ -492,7 +581,7 @@ export default function Caja({ inventario = [] }) {
   const ventasFiltradas = arqueo.ventas.filter((v) =>
     (filtro === 'todos' || v.pagos.some((p) => p.medio === filtro)) &&
     (!q || `${v.pedido.numero || ''} ${v.cliente} ${(v.pedido.productos || []).map((l) => l?.name || l).join(' ')}`.toLowerCase().includes(q)));
-  const comprasFiltradas = compras.filter((c) => (filtro === 'todos' || c.estado === filtro) && (!q || `${c.producto} ${c.proveedor} ${c.codigo}`.toLowerCase().includes(q)));
+  const comprasFiltradas = compras.filter((c) => (filtro === 'todos' || c.estado === filtro) && (!q || `${c.factura || ''} ${itemsDeCompra(c).map((it) => `${it.producto} ${it.codigo}`).join(' ')} ${c.proveedor}`.toLowerCase().includes(q)));
   const gastosFiltrados = gastos.filter((g) => (filtro === 'todos' || String(g.categoria).toUpperCase() === filtro) && (!q || `${g.concepto} ${g.proveedor}`.toLowerCase().includes(q)));
 
   const botonNuevo = {
@@ -716,9 +805,13 @@ export default function Caja({ inventario = [] }) {
                     <div className="flex items-start gap-3">
                       <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${c.estado === 'RECIBIDO' ? 'bg-menta-50 text-menta-600' : c.estado === 'PENDIENTE' ? 'bg-durazno-50 text-durazno-500' : 'bg-tinta-50 text-tinta-300'}`}>{c.estado === 'RECIBIDO' ? <PackageCheck className="h-5 w-5" /> : c.estado === 'PENDIENTE' ? <Truck className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-bold text-tinta">{c.producto}</p>
-                        <p className="text-[11px] text-tinta-300">{c.codigo && <span className="font-mono text-lavanda-500">{c.codigo} · </span>}{fechaCorta(fechaMs(c.fecha))}{c.proveedor && ` · ${c.proveedor}`}</p>
-                        <p className="mt-1 text-xs text-tinta-500">{num(c.cantidad)} × {pesos(c.costoUnitario)}</p>
+                        <p className="truncate font-bold text-tinta">{resumenCompra(c)}</p>
+                        <p className="text-[11px] text-tinta-300">{c.factura && <span className="font-mono text-lavanda-500">Fact. {c.factura} · </span>}{fechaCorta(fechaMs(c.fecha))}{c.proveedor && ` · ${c.proveedor}`}</p>
+                        <ul className="mt-1 space-y-0.5 text-xs text-tinta-500">
+                          {itemsDeCompra(c).slice(0, 4).map((it, i) => <li key={i} className="truncate">{num(it.cantidad)} × {it.producto} <span className="text-tinta-300">· {pesos(it.costoUnitario)}</span></li>)}
+                          {itemsDeCompra(c).length > 4 && <li className="text-tinta-300">+ {itemsDeCompra(c).length - 4} productos más</li>}
+                        </ul>
+                        {c.estado === 'CANCELADO' && c.canceladoPor && <p className="mt-1 text-[11px] font-bold text-red-500">Cancelada · autorizó {c.canceladoPor}{c.motivoCancelacion ? ` · ${c.motivoCancelacion}` : ''}</p>}
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         <p className={`font-display text-lg font-bold ${totalCompra(c) < 0 ? 'text-menta-600' : 'text-tinta'}`}>{pesos(totalCompra(c))}</p>
@@ -726,8 +819,8 @@ export default function Caja({ inventario = [] }) {
                           c.estado === 'PENDIENTE' && { texto: 'Marcar recibida', icono: PackageCheck, tono: 'bg-menta-50 text-menta-600', onClick: () => marcarRecibida(c) },
                           { texto: 'Editar', icono: Pencil, onClick: () => setModal({ tipo: 'compra', dato: c }) },
                           c.estado !== 'CANCELADO' && { texto: 'Cancelar compra', icono: XCircle, onClick: () => cancelarCompra(c) },
-                          { separador: true },
-                          { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_COMPRAS, c, 'La compra') },
+                          esAdmin && !c.stockCargado && { separador: true },
+                          esAdmin && !c.stockCargado && { texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_COMPRAS, c, 'La compra') },
                         ]} />
                       </div>
                     </div>
@@ -802,7 +895,12 @@ export default function Caja({ inventario = [] }) {
       </div>
 
       {modal?.tipo === 'pagos' && <FormularioPagos venta={modal.dato} cuentas={cuentas} onClose={cerrar} />}
-      {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} categorias={categorias} cuentas={cuentas} onClose={cerrar} />}
+      {autorizando && (
+        <ModalAutorizacion titulo="Cancelar compra" textoConfirmar="Cancelar compra"
+          mensaje={<>Compra de <strong>{resumenCompra(autorizando)}</strong> por <strong>{pesos(totalCompra(autorizando))}</strong>.{autorizando.stockCargado ? ' Las unidades que ya entraron al inventario se descontarán.' : ''}</>}
+          onConfirmar={(datos) => ejecutarCancelacion(autorizando, datos)} onClose={() => setAutorizando(null)} />
+      )}
       {modal?.tipo === 'gasto' && <FormularioGasto gasto={modal.dato} cuentas={cuentas} categorias={categoriasGasto} onClose={cerrar} />}
       {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} onClose={cerrar} />}
       {modal?.tipo === 'config' && <FormularioConfig config={config} onClose={cerrar} />}
