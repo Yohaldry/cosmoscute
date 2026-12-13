@@ -1,9 +1,10 @@
 import {useState, useEffect, Suspense} from 'react';
 import { lazyConReintento } from '../lib/actualizacion';
 import { Link, useNavigate } from 'react-router-dom';
+import BannerTrabaja from '../components/socios/BannerTrabaja';
 import {
   Sparkles, ArrowRight, Truck, ShieldCheck, Gift, Radio, Scissors, Palette, Layers,
-  Plus, Star, Rocket, MessageCircle, Target, Eye, Compass, PenLine,
+  Plus, Star, Rocket, MessageCircle, Target, Eye, Compass,
 } from 'lucide-react';
 import { obtenerCategorias, leerCache } from '../firebaseTienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
@@ -410,6 +411,7 @@ export default function PaginaPrincipal() {
       <Categorias categorias={cats} cargando={cargandoCats} />
       <Combos combos={combos} />
       <Destacados productos={destacados} cargando={cargandoDestacados} />
+      <BannerTrabaja />
       <BannerBingo onBingo={abrirBingo} />
       <PapeleriaCreativa />
       <Esencia />

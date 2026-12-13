@@ -1,0 +1,100 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { Plus, Search, Store } from 'lucide-react';
+import { useCart } from '../cartcontent/CartContext';
+import { leerTiendaDrop } from '../../lib/socios';
+import { obtenerCatalogo, formatearPrecio } from '../../lib/tienda';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import { EsqueletoProductos } from '../tienda/TarjetaProducto';
+
+const unidades = (p) => Number(p.udisponibles ?? p.stock ?? 0) || 0;
+
+/** Catálogo público de un dropshipper: sus productos con sus precios. Despacha Cosmos Cute. */
+export default function TiendaDrop() {
+  const { slug } = useParams();
+  const { addToCart } = useCart();
+  const [tienda, setTienda] = useState(undefined);
+  const [catalogo, setCatalogo] = useState([]);
+  const [texto, setTexto] = useState('');
+
+  useEffect(() => {
+    Promise.all([leerTiendaDrop(slug), obtenerCatalogo()])
+      .then(([t, c]) => { setTienda(t && t.activa !== false ? t : null); setCatalogo(c); })
+      .catch(() => setTienda(null));
+  }, [slug]);
+
+  const productos = useMemo(() => {
+    if (!tienda) return [];
+    const q = texto.trim().toLowerCase();
+    return catalogo
+      .filter((p) => Number(tienda.productos?.[p.id]) > 0)
+      .filter((p) => !q || `${p.nombre} ${p.categoria}`.toLowerCase().includes(q))
+      .map((p) => ({ ...p, precioDrop: Number(tienda.productos[p.id]) }))
+      .sort((a, b) => (unidades(b) > 0) - (unidades(a) > 0) || a.nombre.localeCompare(b.nombre));
+  }, [tienda, catalogo, texto]);
+
+  if (tienda === undefined) return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6"><div className="esqueleto mb-6 h-32" /><EsqueletoProductos /></div>;
+  if (tienda === null) {
+    return (
+      <div className="mx-auto max-w-md px-6 py-20 text-center">
+        <p className="text-5xl">🔭</p>
+        <h1 className="mt-3 font-display text-2xl font-bold text-tinta">Esta tienda no existe</h1>
+        <p className="mt-1 text-sm text-tinta-500">Revisa el enlace o visita la tienda principal.</p>
+        <Link to="/" className="btn-primario mt-5">Ir a Cosmos Cute</Link>
+      </div>
+    );
+  }
+
+  const agregar = (p) => addToCart({
+    id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
+    precio: p.precioDrop,
+    tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre },
+  });
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6">
+      <div className="bg-galaxia relative mb-6 overflow-hidden rounded-4xl border-2 border-tinta p-6 text-white shadow-sticker">
+        <div className="flex items-center gap-4">
+          {tienda.foto ? <img src={optimizarImg(tienda.foto, 200)} alt="" className="h-16 w-16 rounded-full border-2 border-white object-cover" /> : <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-white bg-white/15"><Store className="h-7 w-7" /></span>}
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-widest text-lavanda-200">Tienda aliada de Cosmos Cute</p>
+            <h1 className="truncate font-display text-2xl font-bold sm:text-3xl">{tienda.nombre}</h1>
+            {tienda.descripcion && <p className="mt-1 line-clamp-2 text-sm text-white/80">{tienda.descripcion}</p>}
+          </div>
+        </div>
+      </div>
+
+      <label className="relative mb-5 block max-w-md">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar en esta tienda…" className="campo rounded-full py-2.5 pl-10" />
+      </label>
+
+      {productos.length === 0 ? (
+        <p className="rounded-3xl border-2 border-dashed border-tinta-100 p-10 text-center text-sm text-tinta-300">Esta tienda aún no tiene productos.</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+          {productos.map((p) => {
+            const agotado = unidades(p) <= 0;
+            return (
+              <article key={p.id} className="flex flex-col rounded-3xl border-2 border-tinta-50 bg-white p-2.5 transition hover:-translate-y-0.5 hover:shadow-papel">
+                <div className="relative aspect-square overflow-hidden rounded-2xl bg-lavanda-50">
+                  <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 400)} alt={p.nombre} loading="lazy" className={`h-full w-full object-cover ${agotado ? 'opacity-50 grayscale' : ''}`} />
+                  {agotado && <span className="absolute left-2 top-2 rounded-full bg-chicle-500 px-2 py-0.5 text-[10px] font-black uppercase text-white">Agotado</span>}
+                </div>
+                <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-lavanda-500">{p.categoria}</p>
+                <h3 className="line-clamp-2 flex-1 font-display text-sm font-semibold leading-snug text-tinta">{p.nombre}</h3>
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="font-display text-lg font-bold text-tinta">{formatearPrecio(p.precioDrop)}</span>
+                  <button onClick={() => agregar(p)} disabled={agotado} className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-lavanda-500 text-white shadow-sticker-sm transition active:translate-y-0.5 disabled:opacity-40" aria-label={`Agregar ${p.nombre} al carrito`}>
+                    <Plus className="h-5 w-5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-8 text-center text-xs text-tinta-300">Pedidos despachados por Cosmos Cute 🪐 · Pagos y entregas coordinados por WhatsApp</p>
+    </div>
+  );
+}

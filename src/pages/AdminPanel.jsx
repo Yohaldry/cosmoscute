@@ -8,7 +8,7 @@ import Logo from "../components/ui/Logo";
 import { CieloEstrellado } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, Wallet, ShieldCheck, Crown,
+  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, Wallet, ShieldCheck, Crown, Handshake,
 } from "lucide-react";
 import { useSesionPanel, SesionContext, seccionPermitida, puedeRol } from "../lib/auth";
 import PantallaAcceso from "./acceso/PantallaAcceso";
@@ -24,6 +24,7 @@ const PedidosInternos = lazyConReintento(() => import('./pedidosinternos/Pedidos
 const Caja = lazyConReintento(() => import('./caja/Caja'));
 const MigrarImagenes = lazyConReintento(() => import("./MigrarImagenes"));
 const Equipo = lazyConReintento(() => import('./equipo/Equipo'));
+const Socios = lazyConReintento(() => import('./socios/Socios'));
 
 const CargandoPestana = () => (
   <div className="flex flex-1 flex-col gap-3 p-4">
@@ -40,6 +41,7 @@ const PESTANAS = [
   { id: "inventario-general", titulo: "Inventario general", corto: "Inventario", icono: ClipboardList, tono: "bg-lavanda-100 text-lavanda-600" },
   { id: "movimientos", titulo: "Historial de movimientos", corto: "Historial", icono: ArrowLeftRight, tono: "bg-menta-100 text-menta-600" },
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
+  { id: "socios", titulo: "Mayoristas y dropshipping", corto: "Socios", icono: Handshake, tono: "bg-durazno-100 text-durazno-500" },
   { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
   { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
@@ -520,6 +522,7 @@ function PanelAdmin({ sesion }) {
               )}
               {activeTab === "movimientos" && <Movimientos />}
               {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
+              {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
               {activeTab === "banners-promociones" && (
                 <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
               )}

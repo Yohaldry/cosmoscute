@@ -7,6 +7,8 @@ rules_version = '2';
 // - Tienda pública (sin sesión): lee catálogo y banners, crea pedidos y registra visitas/presencia.
 // - Equipo (cualquier cuenta habilitada en "usuarios"): trabaja con inventario, pedidos, bingo y banners.
 // - Administrador: además caja, estadísticas, combos, cuentas del equipo y sesiones.
+// - Clientes con cuenta: su perfil y sus pedidos. Mayoristas y dropshippers (aprobados por el admin):
+//   precios especiales; el dropshipper además su tienda (/t/…), sus ventas y sus pagos.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -18,6 +20,13 @@ service cloud.firestore {
         && perfil().activo == true;
     }
     function esAdmin() { return esEquipo() && perfil().rol == 'admin'; }
+
+    // Clientes de la tienda (cuentas en la colección "clientes"); el rol de socio solo lo da el admin
+    function cliente() { return get(/databases/$(database)/documents/clientes/$(request.auth.uid)).data; }
+    function esClienteRegistrado() { return conSesion() && exists(/databases/$(database)/documents/clientes/$(request.auth.uid)); }
+    function esMayorista() { return esClienteRegistrado() && cliente().get('mayorista', false) == true; }
+    function esDropshipper() { return esClienteRegistrado() && cliente().get('dropshipper', false) == true; }
+    function esDueno(uid) { return conSesion() && request.auth.uid == uid; }
 
     /* ───────── Catálogo: público para leer ───────── */
     match /inventario/{id} {
@@ -49,8 +58,14 @@ service cloud.firestore {
 
     /* ───────── Pedidos: el cliente solo puede crear ───────── */
     match /pedidos/{id} {
-      allow create: if true;
-      allow read, update: if esEquipo();
+      // Cualquiera puede pedir; si el pedido dice de qué cliente es, tiene que ser el que tiene la sesión
+      allow create: if (request.resource.data.get('clienteUid', null) == null || esDueno(request.resource.data.clienteUid))
+                    && (request.resource.data.get('origen', '') != 'mayorista' || esMayorista());
+      allow read: if (conSesion() && resource.data.clienteUid == request.auth.uid)
+                  || (conSesion() && resource.data.mayoristaUid == request.auth.uid)
+                  || (conSesion() && resource.data.dropshipperUid == request.auth.uid)
+                  || esEquipo();
+      allow update: if esEquipo();
       allow delete: if esAdmin();
     }
     match /historial_movimientos/{id} {
@@ -90,6 +105,49 @@ service cloud.firestore {
     match /caja_compras/{id} { allow read, write: if esAdmin(); }
     match /caja_gastos/{id}  { allow read, write: if esAdmin(); }
     match /caja_ajustes/{id} { allow read, write: if esAdmin(); }
+
+    /* ───────── Clientes, mayoristas y dropshipping ───────── */
+    match /clientes/{uid} {
+      allow read: if esDueno(uid) || esAdmin();
+      allow create: if esDueno(uid) && !request.resource.data.keys().hasAny(['mayorista', 'dropshipper']);
+      allow update: if (esDueno(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mayorista', 'dropshipper']))
+                    || esAdmin();
+      allow delete: if esAdmin();
+    }
+    // Índice para entrar con el celular: el documento se llama con la huella del número
+    match /accesos/{id} {
+      allow get: if true;
+      allow list: if esAdmin();
+      allow create: if conSesion() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if (conSesion() && resource.data.uid == request.auth.uid) || esAdmin();
+    }
+    match /solicitudes/{id} {
+      allow read: if esAdmin() || (conSesion() && id in [request.auth.uid + '_mayorista', request.auth.uid + '_dropshipping']);
+      allow create: if conSesion() && id == request.auth.uid + '_' + request.resource.data.tipo
+                    && request.resource.data.uid == request.auth.uid && request.resource.data.estado == 'pendiente';
+      allow update: if esAdmin()
+                    || (conSesion() && resource.data.uid == request.auth.uid && resource.data.estado == 'rechazada'
+                        && request.resource.data.uid == request.auth.uid && request.resource.data.estado == 'pendiente');
+      allow delete: if esAdmin();
+    }
+    match /precios_socios/{id} {
+      allow read: if esMayorista() || esDropshipper() || esEquipo();
+      allow write: if esAdmin();
+    }
+    match /config_socios/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+    match /tiendas_drop/{slug} {
+      allow read: if true;
+      allow create: if esDropshipper() && request.resource.data.uid == request.auth.uid;
+      allow update: if (esDropshipper() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid) || esAdmin();
+      allow delete: if esAdmin();
+    }
+    match /pagos_drop/{id} {
+      allow read: if esAdmin() || (conSesion() && resource.data.uid == request.auth.uid);
+      allow write: if esAdmin();
+    }
 
     /* ───────── Equipo y sesiones ───────── */
     match /usuarios/{uid} {

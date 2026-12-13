@@ -1,13 +1,16 @@
 import {Suspense, useEffect, useState} from 'react';
 import { lazyConReintento } from '../../lib/actualizacion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart } from 'lucide-react';
+import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart, Menu } from 'lucide-react';
+import { useSesionCliente } from '../cliente/SesionCliente';
+import { Avatar } from '../cliente/PerfilCliente';
 import Logo from '../ui/Logo';
 import { CieloEstrellado, Planeta, Luna } from '../ui/Cosmos';
 import { useCart } from '../cartcontent/CartContext';
 import { REDES, enlaceWhatsApp } from '../../lib/tienda';
 
 const CartDrawer = lazyConReintento(() => import('../cartcontent/CartDrawer'));
+const MenuCliente = lazyConReintento(() => import('../cliente/MenuCliente'));
 
 const ENLACES = [
   { to: '/', texto: 'Inicio', end: true },
@@ -18,7 +21,7 @@ const ENLACES = [
 
 /* Barra de anuncios que se desplaza */
 function Cinta() {
-  const mensajes = ['🪐 Bienvenid@ al universo Cosmos Cute', '✏️ Papelería cute para todos los días', '🚀 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🌙 Bingo galáctico en vivo', '💜 Compra 100% segura'];
+  const mensajes = ['🪐 Bienvenid@ al universo Cosmos Cute', '✏️ Papelería cute para todos los días', '🚀 Envíos a todo el país', '🎁 Regalitos sorpresa en tus pedidos', '🌙 Bingo galáctico en vivo', '🤝 ¿Quieres vender Cosmos? Trabaja con nosotros', '💜 Compra 100% segura'];
   const lista = [...mensajes, ...mensajes];
   return (
     <div className="bg-galaxia overflow-hidden text-white">
@@ -44,6 +47,32 @@ function BotonCarrito({ className = '' }) {
         </span>
       )}
     </button>
+  );
+}
+
+/* Hamburguesa de la cuenta del cliente: el menú se descarga la primera vez que se abre */
+function BotonCuenta() {
+  const { usuario, perfil } = useSesionCliente();
+  const [abierto, setAbierto] = useState(false);
+  const [usado, setUsado] = useState(false);
+  const abrir = () => { setUsado(true); setAbierto(true); };
+  // Solo los socios (mayoristas y dropshippers) tienen cuenta: los clientes compran sin registrarse
+  if (!usuario) return null;
+  return (
+    <>
+      <button onClick={abrir} aria-label="Abrir menú de mi cuenta"
+        className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-tinta bg-white px-2.5 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0 sm:pr-1.5">
+        <Menu className="h-5 w-5" />
+        {usuario
+          ? <Avatar perfil={perfil} className="absolute -bottom-1.5 -right-1.5 h-6 w-6 sm:static sm:h-7 sm:w-7" texto="text-[9px]" />
+          : null}
+      </button>
+      {usado && (
+        <Suspense fallback={null}>
+          <MenuCliente abierto={abierto} onClose={() => setAbierto(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -110,6 +139,7 @@ function Encabezado() {
             <MessageCircle className="h-4 w-4" /> Escríbenos
           </a>
           <BotonCarrito className="hidden sm:grid" />
+          <BotonCuenta />
         </div>
       </div>
       <div className="h-1 w-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400" />
@@ -169,6 +199,7 @@ function PieDePagina() {
           <ul className="mt-3 space-y-2 text-sm text-white/75">
             {ENLACES.map((e) => <li key={e.to}><Link className="transition hover:text-white" to={e.to}>{e.texto}</Link></li>)}
             <li><Link className="transition hover:text-white" to="/buscar">Buscar productos</Link></li>
+            <li><Link className="font-semibold text-limon-200 transition hover:text-white" to="/trabaja-con-nosotros">🤝 Trabaja con nosotros</Link></li>
           </ul>
         </div>
         <div>

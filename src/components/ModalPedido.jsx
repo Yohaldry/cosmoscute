@@ -4,6 +4,8 @@ import emailjs from '@emailjs/browser';
 import { collection, addDoc, doc, runTransaction } from 'firebase/firestore/lite';
 import { crearPedidoNumerado } from '../lib/numeroPedido';
 import { db } from '../firebaseTienda';
+import { useSesionCliente } from './cliente/SesionCliente';
+import { direccionElegida } from '../lib/clientes';
 import { X, Rocket, Minus, Plus, PartyPopper, AlertCircle } from 'lucide-react';
 
 const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
@@ -21,6 +23,21 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
   const [errorValidacion, setErrorValidacion] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
+  // Si es una socia con sesión se llenan sus datos; cualquiera puede comprar sin cuenta
+  const { usuario, perfil } = useSesionCliente();
+  useEffect(() => {
+    if (!isOpen || !perfil) return;
+    const d = direccionElegida(perfil) || {};
+    setFormData((f) => ({
+      ...f,
+      nombreApellido: `${perfil.nombre} ${perfil.apellido}`.trim(),
+      email: perfil.correo || '',
+      whatsapp: perfil.telefono || '',
+      direccion: d.direccion || '',
+      barrio: d.barrio || '',
+      ciudad: d.ciudad || '',
+    }));
+  }, [isOpen, perfil]);
 
   useEffect(() => {
     if (isOpen) {
@@ -140,7 +157,9 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
         precio: precioTotal,
         estado: "recibido",
         productos: ["BINGO GALACTICO"],
-        fechaCreacion: new Date()
+        fechaCreacion: new Date(),
+        clienteUid: usuario?.uid || null,
+        clienteFoto: perfil?.foto || '',
       });
       templateParams.order_id = numero || orderId;
       templateParams.numero_pedido = numero;

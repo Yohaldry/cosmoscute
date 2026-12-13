@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import CampoDireccion from '../ui/CampoDireccion';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
 import { useCart } from './CartContext';
+import { useSesionCliente } from '../cliente/SesionCliente';
+import { direccionElegida } from '../../lib/clientes';
 import { db } from '../../firebaseTienda';
 import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { crearPedidoNumerado } from '../../lib/numeroPedido';
@@ -48,7 +50,32 @@ function Pasos({ paso }) {
 }
 
 export default function CartDrawer() {
-  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, totalItems, productsPrice, isCartOpen, setIsCartOpen } = useCart();
+  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
+  // Si quien compra es una socia con sesión, se llenan sus datos; si no, se compra sin cuenta como siempre
+  const { usuario, perfil } = useSesionCliente();
+  const [direccionIndice, setDireccionIndice] = useState(0);
+
+  // Llena el formulario con los datos del perfil y la dirección elegida
+  const llenarDesdePerfil = (p, indice = p?.direccionPrincipal ?? 0) => {
+    const d = direccionElegida(p, indice) || {};
+    setDireccionIndice(indice);
+    setFormData((f) => ({
+      ...f,
+      nombre: p.nombre || f.nombre,
+      apellido: p.apellido || f.apellido,
+      telefono: p.telefono || f.telefono,
+      correo: p.correo || f.correo,
+      direccion: d.direccion || '',
+      barrio: d.barrio || '',
+      ciudad: d.ciudad || '',
+      quienrecibe: f.quienrecibe || 'TITULAR',
+    }));
+  };
+
+  const continuarCompra = () => {
+    if (perfil && !formData.nombre) llenarDesdePerfil(perfil);
+    setShowCheckoutForm(true);
+  };
 
   // Tipo de entrega ('envio' o 'tienda')
   const [tipoEntrega, setTipoEntrega] = useState('envio');
@@ -131,14 +158,18 @@ export default function CartDrawer() {
         // id del inventario para descontar el producto exacto (los combos de la portada no lo tienen)
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
+        ...(item.codigo ? { codigo: item.codigo } : {}),
         quantity: item.quantity || 1,
         price: item.price || 0
       })),
       cantidadPartidas: totalItems,
       precio: totalPrice,
       estado: 'recibido',
-      origen: 'web',
-      estadoventa: 'venta'
+      origen: tiendaDrop ? 'dropshipping' : 'web',
+      estadoventa: 'venta',
+      clienteUid: usuario?.uid || null,
+      clienteFoto: perfil?.foto || '',
+      ...(tiendaDrop ? { dropshipperUid: tiendaDrop.uid, dropshipper: tiendaDrop } : {}),
     };
 
     try {
@@ -275,7 +306,8 @@ export default function CartDrawer() {
                   <div className="flex justify-between text-tinta-500"><dt>{tipoEntrega === 'envio' ? 'Envío' : 'Recoger en tienda'}</dt><dd className="font-bold">{shippingCost ? formatearPrecio(shippingCost) : 'Gratis'}</dd></div>
                   <div className="flex items-end justify-between border-t border-dashed border-tinta-100 pt-2"><dt className="font-display font-semibold text-tinta">Total</dt><dd className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</dd></div>
                 </dl>
-                <button type="button" onClick={() => setShowCheckoutForm(true)} className="btn-primario w-full py-3.5 text-base">
+                {tiendaDrop && <p className="text-center text-xs text-tinta-300">Compras en la tienda de <strong className="text-tinta">{tiendaDrop.nombre}</strong> · despacha Cosmos Cute 🪐</p>}
+                <button type="button" onClick={continuarCompra} className="btn-primario w-full py-3.5 text-base">
                   Continuar <ArrowRight className="h-4 w-4" />
                 </button>
               </footer>
@@ -297,6 +329,20 @@ export default function CartDrawer() {
               <Campo etiqueta="Correo electrónico *" type="email" name="correo" required placeholder="tucorreo@gmail.com" value={formData.correo} onChange={handleInputChange} autoComplete="email" />
               {tipoEntrega === 'envio' ? (
                 <>
+                  {(perfil?.direcciones || []).length > 1 && (
+                    <div>
+                      <span className="etiqueta">¿A cuál dirección lo enviamos?</span>
+                      <div className="grid grid-cols-2 gap-2" role="radiogroup">
+                        {perfil.direcciones.map((d, i) => (
+                          <button key={i} type="button" role="radio" aria-checked={direccionIndice === i} onClick={() => llenarDesdePerfil(perfil, i)}
+                            className={`rounded-2xl border-2 p-2.5 text-left transition ${direccionIndice === i ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white'}`}>
+                            <span className="block font-display text-sm font-semibold text-tinta">📍 {d.alias || `Dirección ${i + 1}`}</span>
+                            <span className="line-clamp-2 text-xs text-tinta-500">{d.direccion}, {d.barrio}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <CampoDireccion etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange} ciudad={formData.ciudad} onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   <div className="grid grid-cols-2 gap-3">
                     <Campo etiqueta="Barrio *" name="barrio" required placeholder="Ej. Rosales" value={formData.barrio} onChange={handleInputChange} />

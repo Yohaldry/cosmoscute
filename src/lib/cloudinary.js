@@ -47,3 +47,27 @@ export function optimizarImg(url, ancho = 600) {
   if (/^(?:[a-z]{1,3}_[^/]+,?)+\//.test(resto) && !/^v\d+\//.test(resto)) return url;
   return `${base}/upload/f_auto,q_auto,c_limit,w_${ancho}/${resto}`;
 }
+
+// Reduce la foto antes de subirla (máx. 900 px) para que cargue rápido en la tienda
+export function comprimirImagen(archivo, MAXIMO = 900) {
+  return new Promise((resolve, reject) => {
+    const lector = new FileReader();
+    lector.onerror = reject;
+    lector.onload = (e) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const MAX = MAXIMO;
+        let { width: w, height: h } = img;
+        if (w > MAX || h > MAX) { const f = MAX / Math.max(w, h); w = Math.round(w * f); h = Math.round(h * f); }
+        const lienzo = document.createElement('canvas');
+        lienzo.width = w; lienzo.height = h;
+        lienzo.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(lienzo.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = e.target.result;
+    };
+    lector.readAsDataURL(archivo);
+  });
+}
+

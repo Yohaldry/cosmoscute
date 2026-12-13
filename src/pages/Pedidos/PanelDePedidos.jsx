@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import CampoDireccion from '../../components/ui/CampoDireccion';
-import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
 import { useConfigCaja } from '../../lib/caja';
@@ -11,17 +11,31 @@ import { numeroDePedido, formatoNumero } from '../../lib/numeroPedido';
 import { runTransaction } from 'firebase/firestore';
 
 // De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
-export const origenPedido = (p) => (p?.origen === 'interno' ? 'interno' : p?.estadoventa === 'bingo' ? 'bingo' : 'web');
+export const origenPedido = (p) => {
+  if (p?.origen === 'interno' || p?.origen === 'mayorista' || p?.origen === 'dropshipping') return p.origen;
+  if (p?.estadoventa === 'bingo' || (p?.productos || []).some((x) => typeof x === 'string' && x.includes('BINGO'))) return 'bingo';
+  return 'web';
+};
 const ORIGENES = {
   web: { texto: 'Web', icono: '🌐', clase: 'bg-cielo-100 text-cielo-400 border-cielo-200' },
   interno: { texto: 'Interno', icono: '🪐', clase: 'bg-lavanda-100 text-lavanda-600 border-lavanda-200' },
   bingo: { texto: 'Bingo', icono: '🎮', clase: 'bg-chicle-100 text-chicle-600 border-chicle-200' },
+  mayorista: { texto: 'Mayorista', icono: '📦', clase: 'bg-durazno-100 text-durazno-500 border-durazno-200' },
+  dropshipping: { texto: 'Dropshipping', icono: '🚀', clase: 'bg-menta-100 text-menta-600 border-menta-200' },
+};
+const AYUDA_ORIGEN = {
+  interno: 'Pedido creado por Cosmos desde el admin',
+  web: 'Pedido hecho por un cliente en la página web',
+  bingo: 'Pedido del bingo',
+  mayorista: 'Pedido de un mayorista (precios al por mayor)',
+  dropshipping: 'Venta hecha desde la tienda de un dropshipper',
 };
 function EtiquetaOrigen({ pedido }) {
-  const o = ORIGENES[origenPedido(pedido)];
+  const origen = origenPedido(pedido);
+  const o = ORIGENES[origen];
   return (
-    <span className={`ml-1 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase ${o.clase}`} title={o.texto === 'Interno' ? 'Pedido creado por Cosmos desde el admin' : o.texto === 'Web' ? 'Pedido hecho por un cliente en la página web' : 'Pedido del bingo'}>
-      <span aria-hidden="true">{o.icono}</span>{o.texto}
+    <span className={`ml-1 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 align-middle text-[9px] font-extrabold uppercase ${o.clase}`} title={AYUDA_ORIGEN[origen]}>
+      <span aria-hidden="true">{o.icono}</span>{o.texto}{origen === 'dropshipping' && pedido.dropshipper?.nombre ? ` · ${pedido.dropshipper.nombre}` : ''}
     </span>
   );
 }
@@ -115,6 +129,19 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             tx.update(doc(db, "pedidos", p.firebaseId), { numero: formatoNumero(n), consecutivo: n, numeroPendiente: false });
           }).catch(() => {});
         });
+
+        // Ventas de dropshipping: se guarda la ganancia del dropshipper con los precios base de ese momento
+        const sinGanancia = listaPedidos.filter((p) => p.origen === 'dropshipping' && typeof p.gananciaDrop !== 'number' && p.estado !== 'cancelado');
+        if (sinGanancia.length) {
+          getDocs(collection(db, "precios_socios")).then((snap) => {
+            const precios = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+            sinGanancia.forEach((p) => {
+              const productos = (p.productos || []).map((it) => (typeof it === 'object' && it.precioBase === undefined ? { ...it, precioBase: Number(precios[it.inventarioId]?.dropshipping) || 0 } : it));
+              const gananciaDrop = productos.reduce((s, it) => s + Math.max(0, (Number(it.price) || 0) - (Number(it.precioBase) || 0)) * (Number(it.quantity) || 1), 0);
+              updateDoc(doc(db, "pedidos", p.firebaseId), { productos, gananciaDrop }).catch(() => {});
+            });
+          }).catch(() => {});
+        }
       },
       (error) => {
         console.error("Error al escuchar pedidos en tiempo real:", error);
@@ -422,7 +449,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       {/* Filtro por origen del pedido */}
       <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
         <span className="text-[11px] font-bold text-tinta-300">Origen:</span>
-        {[["todos", "Todos", "✨"], ["web", "Web", "🌐"], ["interno", "Internos", "🪐"], ["bingo", "Bingo", "🎮"]].map(([id, texto, icono]) => (
+        {[["todos", "Todos", "✨"], ["web", "Web", "🌐"], ["interno", "Internos", "🪐"], ["bingo", "Bingo", "🎮"], ["mayorista", "Mayoristas", "📦"], ["dropshipping", "Dropshipping", "🚀"]].map(([id, texto, icono]) => (
           <button key={id} onClick={() => setFiltroOrigen(id)}
             className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition ${filtroOrigen === id ? "border-lavanda-500 bg-lavanda-500 text-white" : "border-tinta-100 bg-white text-tinta-500 hover:border-lavanda-300"}`}>
             {icono} {texto} <span className="opacity-70">{pedidos.filter(p => id === "todos" || origenPedido(p) === id).length}</span>

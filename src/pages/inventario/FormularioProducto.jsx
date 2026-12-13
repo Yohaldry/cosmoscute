@@ -7,7 +7,7 @@ import { Package, Camera, X, Sparkles } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar } from '../../components/ui/Notificaciones';
-import { asegurarUrlImagen, optimizarImg } from '../../lib/cloudinary';
+import { asegurarUrlImagen, optimizarImg, comprimirImagen } from '../../lib/cloudinary';
 import { reservarCodigo } from '../../lib/inventario';
 
 const num = (v) => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0;
@@ -19,34 +19,11 @@ export const margenDe = (costo, precio) => (num(precio) > 0 ? Math.round(((num(p
 /** Precio final con el descuento aplicado. */
 export const precioConDescuento = (precio, porcentaje) => Math.round(num(precio) * (1 - Math.min(90, Math.max(0, num(porcentaje))) / 100));
 
-// Reduce la foto antes de subirla (máx. 900 px) para que cargue rápido en la tienda
-function comprimir(archivo) {
-  return new Promise((resolve, reject) => {
-    const lector = new FileReader();
-    lector.onerror = reject;
-    lector.onload = (e) => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        const MAX = 900;
-        let { width: w, height: h } = img;
-        if (w > MAX || h > MAX) { const f = MAX / Math.max(w, h); w = Math.round(w * f); h = Math.round(h * f); }
-        const lienzo = document.createElement('canvas');
-        lienzo.width = w; lienzo.height = h;
-        lienzo.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(lienzo.toDataURL('image/jpeg', 0.8));
-      };
-      img.src = e.target.result;
-    };
-    lector.readAsDataURL(archivo);
-  });
-}
-
 function Foto({ etiqueta, valor, onCambiar, obligatoria }) {
   const elegir = async (e) => {
     const archivo = e.target.files?.[0];
     if (!archivo) return;
-    try { onCambiar(await comprimir(archivo)); } catch { notificar.error('No se pudo leer la foto'); }
+    try { onCambiar(await comprimirImagen(archivo)); } catch { notificar.error('No se pudo leer la foto'); }
   };
   return (
     <div>
