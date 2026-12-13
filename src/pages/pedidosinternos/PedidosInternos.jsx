@@ -1,4 +1,5 @@
 import { useSesionActual } from '../../lib/auth';
+import CampoDireccion from '../../components/ui/CampoDireccion';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction } from 'firebase/firestore';
 import { crearPedidoNumerado } from '../../lib/numeroPedido';
@@ -395,7 +396,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
               </div>
               {tipoEntrega === 'envio' && (
                 <>
-                  <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Dirección *" name="direccion" required placeholder="Ej. Calle 23 #23-09" />
+                  <CampoDireccion etiqueta="Dirección *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={cliente.direccion} onChange={cambiarCliente} ciudad={cliente.ciudad} onElegir={(d) => setCliente((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   <div className="grid grid-cols-2 gap-3">
                     <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Barrio" name="barrio" placeholder="Ej. Rosales" />
                     <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Ciudad" name="ciudad" placeholder="Ej. Cúcuta" />

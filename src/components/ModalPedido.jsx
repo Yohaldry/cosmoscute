@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import CampoDireccion from './ui/CampoDireccion';
 import emailjs from '@emailjs/browser';
 import { collection, addDoc, doc, runTransaction } from 'firebase/firestore/lite';
 import { crearPedidoNumerado } from '../lib/numeroPedido';
@@ -230,7 +231,7 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
                   {campo('Nombre y apellido *', 'nombreApellido', { placeholder: 'Ej. Laura Pérez', autoComplete: 'name', full: true })}
                   {campo('Correo (para confirmación) *', 'email', { type: 'email', placeholder: 'tucorreo@gmail.com', autoComplete: 'email' })}
                   {campo('WhatsApp *', 'whatsapp', { type: 'tel', inputMode: 'numeric', placeholder: '3001234567', autoComplete: 'tel' })}
-                  {campo('Dirección de entrega *', 'direccion', { placeholder: 'Ej. Calle 23 #23-09', full: true })}
+                  <CampoDireccion className="sm:col-span-2" mayusculas={false} etiqueta="Dirección de entrega *" name="direccion" placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleChange} ciudad={formData.ciudad} onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   {campo('Barrio *', 'barrio', { placeholder: 'Ej. Rosales' })}
                   {campo('Ciudad *', 'ciudad', { placeholder: 'Ej. Cúcuta' })}
                   <div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
@@ -942,12 +943,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                   </div>
                   <div>
                     <label className="block text-tinta-300 text-xs">Dirección:</label>
-                    <input 
-                      type="text" 
-                      value={formEditar.direccion} 
+                    <CampoDireccion mayusculas={false} value={formEditar.direccion} ciudad={formEditar.ciudad}
                       onChange={(e) => setFormEditar({ ...formEditar, direccion: e.target.value })}
-                      className="w-full bg-white border border-amber-200 rounded-lg p-1.5 font-bold text-tinta"
-                    />
+                      onElegir={(d) => setFormEditar((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   </div>
                   <div>
                     <label className="block text-tinta-300 text-xs">Barrio:</label>

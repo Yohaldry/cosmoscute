@@ -23,7 +23,8 @@ service cloud.firestore {
     match /inventario/{id} {
       allow read: if true;
       allow update: if esEquipo();            // cargos, descargos y ventas
-      allow create, delete: if esAdmin();
+      allow create: if esAdmin();
+      allow delete: if esEquipo();            // con unidades, el panel exige la clave de autorización
     }
     match /categorias/{id} {
       allow read: if true;
@@ -55,6 +56,13 @@ service cloud.firestore {
     match /historial_movimientos/{id} {
       allow read, create: if esEquipo();
       allow update, delete: if esAdmin();
+    }
+    // Consecutivo de pedidos (V-0001…): cualquiera puede leerlo y sumarle exactamente 1 al crear un pedido
+    match /contadores_codigos/pedidos {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['ultimo']) && request.resource.data.ultimo == 1;
+      allow update: if request.resource.data.keys().hasOnly(['ultimo']) && request.resource.data.ultimo == resource.data.ultimo + 1
+                    || esAdmin();
     }
     match /contadores_codigos/{id} {
       allow read, write: if esAdmin();
