@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import CampoDireccion from '../ui/CampoDireccion';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
 import { useCart } from './CartContext';
@@ -194,6 +195,20 @@ export default function CartDrawer() {
     setIsCartOpen(false);
   };
 
+  const navigate = useNavigate();
+  // Ruta de la vista de detalle de un producto del carrito (los combos no tienen).
+  const rutaDe = (item) => {
+    if (String(item.id).startsWith('combo-')) return null;
+    if (item.tiendaDrop?.slug) return `/t/${item.tiendaDrop.slug}`;
+    return `/producto/${item.id}`;
+  };
+  const verProducto = (item) => {
+    const ruta = rutaDe(item);
+    if (!ruta) return;
+    handleClose();
+    navigate(ruta);
+  };
+
   function handleClose() {
     if (successAlert) return handleCloseSuccess();
     setShowCheckoutForm(false);
@@ -260,10 +275,14 @@ export default function CartDrawer() {
                 <ul className="space-y-3">
                   {cartItems.map((item) => (
                     <li key={item.id} className="flex gap-3 rounded-3xl border border-tinta-100 bg-white p-2.5 animate-fade-up">
-                      <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 shrink-0 rounded-2xl bg-lavanda-50 object-cover" />
+                      <button type="button" onClick={() => verProducto(item)} disabled={!rutaDe(item)} className="shrink-0 rounded-2xl transition active:scale-95 disabled:cursor-default disabled:active:scale-100" aria-label={`Ver ${item.nombre || item.name}`}>
+                        <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 rounded-2xl bg-lavanda-50 object-cover" />
+                      </button>
                       <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{item.nombre || item.name}</h4>
+                          <button type="button" onClick={() => verProducto(item)} disabled={!rutaDe(item)} className="text-left disabled:cursor-default">
+                            <h4 className="line-clamp-2 text-sm font-bold leading-snug text-tinta hover:text-lavanda-700">{item.nombre || item.name}</h4>
+                          </button>
                           <button type="button" onClick={() => deleteItem(item.id)} className="-mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-tinta-300 transition hover:bg-chicle-50 hover:text-chicle-600" aria-label="Quitar del carrito">
                             <Trash2 className="h-4 w-4" />
                           </button>
