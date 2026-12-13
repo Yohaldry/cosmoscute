@@ -172,3 +172,21 @@ export async function descontarCombosPedido(pedido) {
 }
 
 export const pedidoTieneCombos = (pedido) => (pedido?.productos || []).some(esLineaCombo);
+
+/**
+ * Devuelve al inventario las unidades que un pedido de la tienda dejó apartadas
+ * (campo `reservado`). Se llama cuando el pedido se cobra (el stock real se descuenta
+ * en ese momento) o cuando se cancela.
+ */
+export async function liberarReservas(reservas = {}) {
+  const ids = Object.keys(reservas || {});
+  if (!ids.length) return;
+  await runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(ids.map((id) => tx.get(doc(db, 'inventario', id))));
+    snaps.forEach((s, i) => {
+      if (!s.exists()) return;
+      const actual = num(s.data().reservado);
+      tx.update(s.ref, { reservado: Math.max(0, actual - num(reservas[ids[i]])) });
+    });
+  });
+}

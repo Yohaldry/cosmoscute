@@ -6,10 +6,10 @@ import { useCart } from './CartContext';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { direccionElegida } from '../../lib/clientes';
 import { db } from '../../firebaseTienda';
-import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
-import { crearPedidoNumerado } from '../../lib/numeroPedido';
+import { collection, addDoc, doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
+import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { formatearPrecio } from '../../lib/tienda';
+import { formatearPrecio, disponiblesDe } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
 import emailjs from '@emailjs/browser';
 
@@ -51,7 +51,22 @@ function Pasos({ paso }) {
 }
 
 export default function CartDrawer() {
-  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
+  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
+
+  // Productos del inventario (los combos no tienen stock propio)
+  const esDeInventario = (item) => typeof item.id === 'string' && !item.id.startsWith('combo-');
+  const sinStock = (item) => Number.isFinite(item.maximo) && item.quantity > item.maximo;
+  const hayFaltantes = cartItems.some(sinStock);
+
+  // Al abrir el carrito se consulta el stock real: otro cliente pudo llevarse las últimas unidades
+  const idsCarrito = cartItems.filter(esDeInventario).map((i) => i.id).sort().join(',');
+  useEffect(() => {
+    if (!isCartOpen || !idsCarrito) return;
+    let activo = true;
+    Promise.all(idsCarrito.split(',').map((id) => getDoc(doc(db, 'inventario', id)).then((s) => [id, s.exists() ? disponiblesDe(s.data()) : 0]).catch(() => null)))
+      .then((pares) => { if (activo) actualizarTopes(Object.fromEntries(pares.filter(Boolean))); });
+    return () => { activo = false; };
+  }, [isCartOpen, idsCarrito, actualizarTopes]);
   // Si quien compra es una socia con sesión, se llenan sus datos; si no, se compra sin cuenta como siempre
   const { usuario, perfil } = useSesionCliente();
   const [direccionIndice, setDireccionIndice] = useState(0);
@@ -74,6 +89,10 @@ export default function CartDrawer() {
   };
 
   const continuarCompra = () => {
+    if (hayFaltantes) {
+      notificar.error('Algunos productos ya no tienen las unidades que pediste. Ajusta las cantidades para continuar.', { titulo: 'Revisa tu carrito' });
+      return;
+    }
     if (perfil && !formData.nombre) llenarDesdePerfil(perfil);
     setShowCheckoutForm(true);
   };
@@ -174,13 +193,21 @@ export default function CartDrawer() {
     };
 
     try {
-      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden);
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden, { reservar: true });
       await enviarCorreoCliente({ ...nuevaOrden, numero });
       vaciarCarrito();
       setFormData(initialFormData);
       setTipoEntrega('envio');
       setSuccessAlert(true);
     } catch (error) {
+      if (error instanceof ErrorAgotado) {
+        // Otro cliente alcanzó a llevarse las unidades: se ajusta el carrito y se avisa
+        actualizarTopes(Object.fromEntries(error.faltantes.map((f) => [f.id, f.disponibles])));
+        setShowCheckoutForm(false);
+        const lista = error.faltantes.map((f) => (f.disponibles ? `${f.nombre} (solo ${f.disponibles === 1 ? 'queda 1' : `quedan ${f.disponibles}`})` : `${f.nombre} (agotado)`)).join(', ');
+        notificar.error(`Mientras comprabas se acabaron unidades: ${lista}. Ajusta tu carrito para continuar.`, { titulo: 'Producto agotado' });
+        return;
+      }
       console.error('Error al procesar el pedido:', error);
       notificar.error('No pudimos procesar tu pedido. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
@@ -274,7 +301,7 @@ export default function CartDrawer() {
               ) : (
                 <ul className="space-y-3">
                   {cartItems.map((item) => (
-                    <li key={item.id} className="flex gap-3 rounded-3xl border border-tinta-100 bg-white p-2.5 animate-fade-up">
+                    <li key={item.id} className={`flex gap-3 rounded-3xl border bg-white p-2.5 animate-fade-up ${sinStock(item) ? 'border-chicle-300 bg-chicle-50/40' : 'border-tinta-100'}`}>
                       <button type="button" onClick={() => verProducto(item)} disabled={!rutaDe(item)} className="shrink-0 rounded-2xl transition active:scale-95 disabled:cursor-default disabled:active:scale-100" aria-label={`Ver ${item.nombre || item.name}`}>
                         <img src={optimizarImg(item.img || item.image || IMAGEN_POR_DEFECTO, 160)} loading="lazy" alt={item.nombre || item.name} className="h-20 w-20 rounded-2xl bg-lavanda-50 object-cover" />
                       </button>
@@ -288,11 +315,16 @@ export default function CartDrawer() {
                           </button>
                         </div>
                         <p className="text-xs text-tinta-300">{formatearPrecio(item.price)} c/u</p>
+                        {sinStock(item) && (
+                          <p className="mt-0.5 text-xs font-bold text-chicle-600">
+                            {item.maximo <= 0 ? '😿 Agotado: quítalo para continuar' : `Solo ${item.maximo === 1 ? 'queda 1' : `quedan ${item.maximo}`}: baja la cantidad`}
+                          </p>
+                        )}
                         <div className="mt-auto flex items-center justify-between pt-1.5">
                           <div className="flex items-center rounded-xl border border-tinta-100 bg-papel">
                             <button type="button" onClick={() => removeFromCart(item.id)} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90" aria-label="Menos"><Minus className="h-3.5 w-3.5" /></button>
                             <span className="w-6 text-center text-sm font-black text-tinta">{item.quantity}</span>
-                            <button type="button" onClick={() => addToCart(item, { silencioso: true })} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90" aria-label="Más"><Plus className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => addToCart(item, { silencioso: true })} disabled={Number.isFinite(item.maximo) && item.quantity >= item.maximo} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90 disabled:opacity-30" aria-label="Más"><Plus className="h-3.5 w-3.5" /></button>
                           </div>
                           <span className="font-display text-base font-bold text-tinta">{formatearPrecio(item.price * item.quantity)}</span>
                         </div>

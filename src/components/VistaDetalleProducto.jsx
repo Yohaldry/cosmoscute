@@ -6,7 +6,7 @@ import { useCart } from './cartcontent/CartContext';
 import { db, consultaCacheada } from '../firebaseTienda';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore/lite';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
-import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria } from '../lib/tienda';
+import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria, disponiblesDe, agotadosAlFinal } from '../lib/tienda';
 import TarjetaProducto from './tienda/TarjetaProducto';
 
 const imagenesDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof v === 'string' && v.startsWith('http') && arr.indexOf(v) === i);
@@ -49,7 +49,7 @@ export default function VistaDetalleProducto() {
       const snap = await getDocs(query(collection(db, 'inventario'), where('categoria', '==', categoria)));
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     })
-      .then((lista) => { if (activo) setRelacionados(lista.filter((p) => p.id !== id && estaActivo(p)).slice(0, 4)); })
+      .then((lista) => { if (activo) setRelacionados(agotadosAlFinal(lista.filter((p) => p.id !== id && estaActivo(p))).slice(0, 4)); })
       .catch(() => {});
     return () => { activo = false; };
   }, [categoria, id]);
@@ -83,9 +83,11 @@ export default function VistaDetalleProducto() {
   const { precio, precioAntes, porcentaje } = precioProducto(producto);
   const fotos = imagenesDe(producto);
   const fotoPrincipal = fotos[fotoActiva] || fotos[0] || IMAGEN_POR_DEFECTO;
-  const stock = Number(producto.udisponibles);
+  const stock = disponiblesDe(producto);
+  const agotado = stock <= 0;
 
   const agregar = () => {
+    if (agotado) return;
     addToCart(paraCarrito(producto), { cantidad });
     setIsAdded(true);
     setTimeout(() => setIsAdded(false), 1800);
@@ -109,7 +111,8 @@ export default function VistaDetalleProducto() {
             <span className="washi washi-chicle -top-3 left-8 -rotate-6" />
             <span className="washi washi-menta -top-3 right-8 rotate-6" />
             <div className="relative aspect-square overflow-hidden rounded-3xl bg-chicle-50">
-              <img key={fotoPrincipal} src={optimizarImg(fotoPrincipal, 900)} alt={producto.nombre} className="h-full w-full object-cover animate-fade-in" decoding="async" fetchpriority="high" />
+              <img key={fotoPrincipal} src={optimizarImg(fotoPrincipal, 900)} alt={producto.nombre} className={`h-full w-full object-cover animate-fade-in ${agotado ? 'opacity-60 grayscale' : ''}`} decoding="async" fetchpriority="high" />
+              {agotado && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 -rotate-6 bg-tinta/85 py-3 text-center font-display text-2xl font-bold uppercase tracking-widest text-white">Agotado</span>}
               {porcentaje > 0 && (
                 <span className="absolute left-4 top-4 rotate-[-6deg] rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 font-display text-lg font-bold text-tinta shadow-sticker-sm">-{porcentaje}%</span>
               )}
@@ -149,14 +152,21 @@ export default function VistaDetalleProducto() {
             </p>
           )}
 
+          {agotado && (
+            <p className="mt-4 rounded-2xl border border-tinta-100 bg-tinta-50 px-4 py-3 text-sm font-semibold text-tinta-500">
+              😿 Este producto está agotado por ahora. Escríbenos por WhatsApp y te avisamos cuando vuelva.
+            </p>
+          )}
+
           {/* Cantidad + agregar */}
+          {!agotado && (
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <div className="flex items-center justify-between rounded-2xl border-2 border-tinta-100 bg-white p-1.5 sm:w-40">
               <button onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="grid h-11 w-11 place-items-center rounded-xl text-tinta transition hover:bg-tinta-50 active:scale-90" aria-label="Menos">
                 <Minus className="h-4 w-4" />
               </button>
               <span className="font-display text-xl font-bold text-tinta" aria-live="polite">{cantidad}</span>
-              <button onClick={() => setCantidad((c) => Math.min(10, c + 1))} className="grid h-11 w-11 place-items-center rounded-xl text-tinta transition hover:bg-tinta-50 active:scale-90" aria-label="Más">
+              <button onClick={() => setCantidad((c) => Math.min(10, stock, c + 1))} className="grid h-11 w-11 place-items-center rounded-xl text-tinta transition hover:bg-tinta-50 active:scale-90" aria-label="Más">
                 <Plus className="h-4 w-4" />
               </button>
             </div>
@@ -164,6 +174,7 @@ export default function VistaDetalleProducto() {
               {isAdded ? <><Check className="h-5 w-5 animate-pop" /> ¡Agregado al carrito!</> : <><ShoppingBag className="h-5 w-5" /> Agregar · {formatearPrecio(precio * cantidad)}</>}
             </button>
           </div>
+          )}
           <a href={enlaceWhatsApp(`¡Hola! Tengo una pregunta sobre: ${producto.nombre} ✨`)} target="_blank" rel="noopener noreferrer" className="btn-fantasma mt-2 self-start">
             <MessageCircle className="h-4 w-4" /> Preguntar por WhatsApp
           </a>

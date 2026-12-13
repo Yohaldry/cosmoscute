@@ -1,5 +1,5 @@
 // Datos y utilidades compartidas de la tienda pública.
-import { collection, getDocs, query, where, limit } from 'firebase/firestore/lite';
+import { collection, getDocs, query, where } from 'firebase/firestore/lite';
 import { db, consultaCacheada } from '../firebaseTienda';
 
 export const WHATSAPP_NUMERO = '573026158662';
@@ -40,6 +40,16 @@ export function precioProducto(p) {
   return { precio: rebajado, precioAntes: precio, porcentaje };
 }
 
+/** Unidades que se pueden vender: las del inventario menos las apartadas por pedidos sin cobrar. */
+export const disponiblesDe = (p) =>
+  Math.max(0, Math.floor((Number(p?.udisponibles ?? p?.stock ?? 0) || 0) - (Number(p?.reservado) || 0)));
+
+export const estaAgotado = (p) => disponiblesDe(p) <= 0;
+
+/** Ordena dejando los agotados de últimos (mantiene el orden de los demás). */
+export const agotadosAlFinal = (lista) =>
+  lista.map((p, i) => [p, i]).sort((a, b) => estaAgotado(a[0]) - estaAgotado(b[0]) || a[1] - b[1]).map(([p]) => p);
+
 /** Producto listo para el carrito, con el precio final ya aplicado. */
 export const paraCarrito = (p) => ({ ...p, precio: precioProducto(p).precio, price: undefined });
 
@@ -48,13 +58,13 @@ const mapear = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 /** Catálogo completo de productos activos (una vez por sesión). */
 export const obtenerCatalogo = () =>
   consultaCacheada('catalogo', async () =>
-    mapear(await getDocs(collection(db, 'inventario'))).filter(estaActivo)
+    agotadosAlFinal(mapear(await getDocs(collection(db, 'inventario'))).filter(estaActivo))
   );
 
 /** Productos destacados para la página principal. */
 export const obtenerDestacados = () =>
   consultaCacheada('destacados', async () =>
-    mapear(await getDocs(query(collection(db, 'inventario'), where('estado', '==', true), limit(12))))
+    agotadosAlFinal(mapear(await getDocs(query(collection(db, 'inventario'), where('estado', '==', true)))))
   );
 
 /** Combos y banners activos. */

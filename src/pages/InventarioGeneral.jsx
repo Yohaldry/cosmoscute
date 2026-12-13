@@ -28,9 +28,14 @@ function PrecioFinal({ item }) {
 /** Aviso según las unidades: agotado, pocas unidades o nada. */
 export function AvisoStock({ producto, className = "" }) {
   const u = unidadesDe(producto);
+  // Unidades apartadas por pedidos de la tienda que aún no se cobran
+  const apartadas = Math.max(0, Number(producto?.reservado) || 0);
+  const libres = u - apartadas;
+  const chipApartadas = apartadas > 0 && <span className={`inline-flex items-center gap-1 rounded-full bg-lavanda-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-lavanda-700 ${className}`} title="Apartadas por pedidos de la tienda sin cobrar">🔒 {apartadas} apartada{apartadas === 1 ? '' : 's'}</span>;
   if (u <= 0) return <span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado · Sold out</span>;
-  if (u <= POCAS_UNIDADES) return <span className={`inline-flex items-center gap-1 rounded-full bg-limon-200 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-tinta ${className}`}>⚠️ Pocas unidades</span>;
-  return null;
+  if (libres <= 0) return <>{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado en la web</span></>;
+  if (libres <= POCAS_UNIDADES) return <>{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-limon-200 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-tinta ${className}`}>⚠️ Pocas unidades</span></>;
+  return chipApartadas || null;
 }
 
 export default function InventarioGeneral({

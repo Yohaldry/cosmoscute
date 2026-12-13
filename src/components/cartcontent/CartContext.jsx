@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { notificar, confirmar } from '../ui/Notificaciones';
+import { disponiblesDe } from '../../lib/tienda';
 
 const CartContext = createContext();
 const CLAVE_CARRITO = 'cosmos_carrito_v1';
@@ -55,12 +56,34 @@ export function CartProvider({ children }) {
       ...(product.tiendaDrop ? { tiendaDrop: product.tiendaDrop } : {}),
     };
 
+    // Tope de unidades: lo que hay disponible en inventario (los combos no tienen tope)
+    const yaEnCarrito = vaciar ? null : cartItems.find((item) => item.id === productoNormalizado.id);
+    const maximo = product.udisponibles !== undefined || product.stock !== undefined
+      ? disponiblesDe(product)
+      : (Number.isFinite(product.maximo) ? product.maximo : yaEnCarrito?.maximo);
+    if (Number.isFinite(maximo)) {
+      productoNormalizado.maximo = maximo;
+      const tendria = (yaEnCarrito?.quantity || 0) + cantidad;
+      if (maximo <= 0) {
+        notificar.error(`${nombreFinal} está agotado 😿`, { titulo: 'Agotado' });
+        return;
+      }
+      if (tendria > maximo) {
+        if ((yaEnCarrito?.quantity || 0) >= maximo) {
+          notificar.error(`Solo ${maximo === 1 ? 'queda 1 unidad' : `quedan ${maximo} unidades`} de ${nombreFinal}`, { titulo: 'Sin más unidades' });
+          return;
+        }
+        cantidad = maximo - (yaEnCarrito?.quantity || 0);
+        notificar.info(`Solo ${maximo === 1 ? 'queda 1 unidad' : `quedan ${maximo} unidades`} de ${nombreFinal}`);
+      }
+    }
+
     setCartItems(anterior => {
       const prev = vaciar ? [] : anterior;
       const existing = prev.find(item => item.id === productoNormalizado.id);
       if (existing) {
         return prev.map(item =>
-          item.id === productoNormalizado.id ? { ...item, quantity: item.quantity + cantidad } : item
+          item.id === productoNormalizado.id ? { ...item, quantity: item.quantity + cantidad, ...(Number.isFinite(productoNormalizado.maximo) ? { maximo: productoNormalizado.maximo } : {}) } : item
         );
       }
       return [...prev, { ...productoNormalizado, quantity: cantidad }];
@@ -68,7 +91,7 @@ export function CartProvider({ children }) {
 
     setPulsoCarrito((n) => n + 1);
     if (!silencioso) notificar.exito(`${nombreFinal} ya está en tu carrito 🛍️`, { titulo: '¡Agregado!' });
-  }, [cartItems.length, tiendaDelCarrito]);
+  }, [cartItems, tiendaDelCarrito]);
 
   const removeFromCart = useCallback((id) => {
     setCartItems(prev => {
@@ -87,6 +110,19 @@ export function CartProvider({ children }) {
 
   const vaciarCarrito = useCallback(() => setCartItems([]), []);
 
+  // Actualiza el tope de unidades de cada producto con el stock real: { id: disponibles }
+  const actualizarTopes = useCallback((topes) => {
+    setCartItems((prev) => {
+      let cambio = false;
+      const nuevos = prev.map((item) => {
+        if (!(item.id in topes) || item.maximo === topes[item.id]) return item;
+        cambio = true;
+        return { ...item, maximo: topes[item.id] };
+      });
+      return cambio ? nuevos : prev;
+    });
+  }, []);
+
   const valor = useMemo(() => {
     const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
     const productsPrice = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
@@ -96,6 +132,7 @@ export function CartProvider({ children }) {
       removeFromCart,
       deleteItem,
       vaciarCarrito,
+      actualizarTopes,
       totalItems,
       productsPrice,
       shippingCost: 0,
@@ -105,7 +142,7 @@ export function CartProvider({ children }) {
       setIsCartOpen,
       pulsoCarrito,
     };
-  }, [cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, isCartOpen, pulsoCarrito]);
+  }, [cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, isCartOpen, pulsoCarrito]);
 
   return <CartContext.Provider value={valor}>{children}</CartContext.Provider>;
 }
