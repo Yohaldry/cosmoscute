@@ -1,13 +1,16 @@
 import {Suspense, useEffect, useState} from 'react';
 import { lazyConReintento } from '../../lib/actualizacion';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart } from 'lucide-react';
+import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart, Menu } from 'lucide-react';
+import { useSesionCliente } from '../cliente/SesionCliente';
+import { Avatar } from '../cliente/PerfilCliente';
 import Logo from '../ui/Logo';
 import { CieloEstrellado, Planeta, Luna } from '../ui/Cosmos';
 import { useCart } from '../cartcontent/CartContext';
 import { REDES, enlaceWhatsApp } from '../../lib/tienda';
 
 const CartDrawer = lazyConReintento(() => import('../cartcontent/CartDrawer'));
+const MenuCliente = lazyConReintento(() => import('../cliente/MenuCliente'));
 
 const ENLACES = [
   { to: '/', texto: 'Inicio', end: true },
@@ -44,6 +47,28 @@ function BotonCarrito({ className = '' }) {
         </span>
       )}
     </button>
+  );
+}
+
+/* Hamburguesa de la cuenta del cliente: el menú se descarga la primera vez que se abre */
+function BotonCuenta() {
+  const { usuario, perfil } = useSesionCliente();
+  const [abierto, setAbierto] = useState(false);
+  const [usado, setUsado] = useState(false);
+  const abrir = () => { setUsado(true); setAbierto(true); };
+  return (
+    <>
+      <button onClick={abrir} aria-label="Abrir menú de mi cuenta"
+        className="flex h-11 items-center gap-1.5 rounded-2xl border-2 border-tinta bg-white pl-2.5 pr-1.5 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0">
+        <Menu className="h-5 w-5" />
+        {usuario ? <Avatar perfil={perfil} className="h-7 w-7" texto="text-[10px]" /> : <span className="pr-1 font-display text-xs font-semibold">Entrar</span>}
+      </button>
+      {usado && (
+        <Suspense fallback={null}>
+          <MenuCliente abierto={abierto} onClose={() => setAbierto(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -110,6 +135,7 @@ function Encabezado() {
             <MessageCircle className="h-4 w-4" /> Escríbenos
           </a>
           <BotonCarrito className="hidden sm:grid" />
+          <BotonCuenta />
         </div>
       </div>
       <div className="h-1 w-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400" />

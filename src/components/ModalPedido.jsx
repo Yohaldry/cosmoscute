@@ -4,6 +4,8 @@ import emailjs from '@emailjs/browser';
 import { collection, addDoc, doc, runTransaction } from 'firebase/firestore/lite';
 import { crearPedidoNumerado } from '../lib/numeroPedido';
 import { db } from '../firebaseTienda';
+import { useSesionCliente } from './cliente/SesionCliente';
+import { direccionElegida } from '../lib/clientes';
 import { X, Rocket, Minus, Plus, PartyPopper, AlertCircle } from 'lucide-react';
 
 const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
@@ -21,6 +23,32 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
   const [errorValidacion, setErrorValidacion] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
+  const { usuario, perfil, requerirCompra } = useSesionCliente();
+  const [listo, setListo] = useState(false);
+
+  // Antes de comprar la partida: sesión iniciada y perfil completo; luego se llenan sus datos
+  useEffect(() => {
+    if (!isOpen) { setListo(false); return undefined; }
+    let vigente = true;
+    requerirCompra({ motivo: 'Para comprar tu partida de bingo inicia sesión o crea tu cuenta.' }).then((p) => {
+      if (!vigente) return;
+      if (!p) { onClose(); return; }
+      const d = direccionElegida(p) || {};
+      setFormData((f) => ({
+        ...f,
+        nombreApellido: `${p.nombre} ${p.apellido}`.trim(),
+        email: p.correo || '',
+        whatsapp: p.telefono || '',
+        direccion: d.direccion || '',
+        barrio: d.barrio || '',
+        ciudad: d.ciudad || '',
+        quienRecibe: f.quienRecibe || 'TITULAR',
+      }));
+      setListo(true);
+    });
+    return () => { vigente = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -41,7 +69,7 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !listo) return null;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -140,7 +168,9 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
         precio: precioTotal,
         estado: "recibido",
         productos: ["BINGO GALACTICO"],
-        fechaCreacion: new Date()
+        fechaCreacion: new Date(),
+        clienteUid: usuario?.uid || null,
+        clienteFoto: perfil?.foto || '',
       });
       templateParams.order_id = numero || orderId;
       templateParams.numero_pedido = numero;

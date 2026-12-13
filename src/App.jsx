@@ -5,6 +5,7 @@ import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
 import Notificaciones from './components/ui/Notificaciones';
 import { CartProvider } from './components/cartcontent/CartContext';
+import { SesionClienteProvider } from './components/cliente/SesionCliente';
 import useContadorVisitas, { detectarFuente } from './pages/estadisticas_web/useContadorVisitas';
 import { usePresenciaTienda } from './lib/presencia';
 
@@ -14,6 +15,10 @@ const VistaCategoria = lazy(() => import('./components/VistaCategoria'));
 const VistaDetalleProducto = lazy(() => import('./components/VistaDetalleProducto'));
 const Buscar = lazy(() => import('./components/Buscar'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+const MisPedidos = lazy(() => import('./components/cliente/MisPedidos'));
+const PanelMayorista = lazy(() => import('./components/socios/PanelMayorista'));
+const PanelDropshipping = lazy(() => import('./components/socios/PanelDropshipping'));
+const TiendaDrop = lazy(() => import('./components/socios/TiendaDrop'));
 
 function CargandoAdmin() {
   return (
@@ -61,6 +66,7 @@ export default function App() {
   return (
     <Router>
       <CartProvider>
+      <SesionClienteProvider>
         <ContadorVisitas />
         <Notificaciones />
         <SiFalla>
@@ -72,6 +78,10 @@ export default function App() {
             <Route path="/categoria/:nombreCategoria" element={<VistaCategoria />} />
             <Route path="/producto/:id" element={<VistaDetalleProducto />} />
             <Route path="/buscar" element={<Buscar />} />
+            <Route path="/cuenta/pedidos" element={<MisPedidos />} />
+            <Route path="/mayorista" element={<PanelMayorista />} />
+            <Route path="/dropshipping" element={<PanelDropshipping />} />
+            <Route path="/t/:slug" element={<TiendaDrop />} />
             <Route path="*" element={<PaginaPrincipal />} />
           </Route>
 
@@ -79,6 +89,7 @@ export default function App() {
           <Route path="/admin" element={<Suspense fallback={<CargandoAdmin />}><AdminPanel /></Suspense>} />
         </Routes>
         </SiFalla>
+      </SesionClienteProvider>
       </CartProvider>
     </Router>
   );

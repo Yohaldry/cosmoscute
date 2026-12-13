@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { notificar } from '../ui/Notificaciones';
+import { notificar, confirmar } from '../ui/Notificaciones';
 
 const CartContext = createContext();
 const CLAVE_CARRITO = 'cosmos_carrito_v1';
@@ -25,7 +25,20 @@ export function CartProvider({ children }) {
   }, [cartItems]);
 
   // Añadir producto o combo con sus datos normalizados
-  const addToCart = useCallback((product, { silencioso = false, cantidad = 1 } = {}) => {
+  // Un carrito solo lleva productos de una tienda: Cosmos o el catálogo de un dropshipper
+  const tiendaDelCarrito = cartItems[0]?.tiendaDrop?.slug || null;
+  const addToCart = useCallback(async (product, { silencioso = false, cantidad = 1 } = {}) => {
+    const tiendaNueva = product.tiendaDrop?.slug || null;
+    let vaciar = false;
+    if (cartItems.length && tiendaNueva !== tiendaDelCarrito) {
+      const ok = await confirmar({
+        titulo: 'Tu carrito es de otra tienda',
+        mensaje: tiendaNueva ? `Para comprar en la tienda de ${product.tiendaDrop.nombre} hay que vaciar el carrito actual.` : 'Para comprar en Cosmos Cute hay que vaciar el carrito de la otra tienda.',
+        textoConfirmar: 'Vaciar y agregar',
+      });
+      if (!ok) return;
+      vaciar = true;
+    }
     // Priorizamos 'precio', luego 'price' y por último 'costo' para que tome el valor correcto de venta
     const precioFinal = Number(product.precio ?? product.price ?? product.costo ?? 0);
     const nombreFinal = product.nombre || product.title || product.titulo || product.name || 'Producto';
@@ -38,10 +51,12 @@ export function CartProvider({ children }) {
       price: precioFinal,
       image: imagenFinal,
       img: imagenFinal,
-      descripcion: product.descripcion || ''
+      descripcion: product.descripcion || '',
+      ...(product.tiendaDrop ? { tiendaDrop: product.tiendaDrop } : {}),
     };
 
-    setCartItems(prev => {
+    setCartItems(anterior => {
+      const prev = vaciar ? [] : anterior;
       const existing = prev.find(item => item.id === productoNormalizado.id);
       if (existing) {
         return prev.map(item =>
@@ -53,7 +68,7 @@ export function CartProvider({ children }) {
 
     setPulsoCarrito((n) => n + 1);
     if (!silencioso) notificar.exito(`${nombreFinal} ya está en tu carrito 🛍️`, { titulo: '¡Agregado!' });
-  }, []);
+  }, [cartItems.length, tiendaDelCarrito]);
 
   const removeFromCart = useCallback((id) => {
     setCartItems(prev => {
@@ -85,6 +100,7 @@ export function CartProvider({ children }) {
       productsPrice,
       shippingCost: 0,
       totalPrice: productsPrice,
+      tiendaDrop: cartItems[0]?.tiendaDrop || null,
       isCartOpen,
       setIsCartOpen,
       pulsoCarrito,

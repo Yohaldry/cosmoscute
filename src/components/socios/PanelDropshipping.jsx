@@ -1,0 +1,242 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save } from 'lucide-react';
+import { useSesionCliente } from '../cliente/SesionCliente';
+import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
+import { notificar } from '../ui/Notificaciones';
+import { useCatalogoSocio, Pestanas, Terminos, unidadesDe } from './comun';
+import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, POR_RECIBIR, fechaDe } from '../../lib/socios';
+import { guardarPerfil } from '../../lib/clientes';
+import { formatearPrecio, precioProducto } from '../../lib/tienda';
+import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+
+const enlaceTienda = (slug) => `${window.location.origin}/t/${slug}`;
+
+/** Primer paso: elegir el nombre y el link de la tienda. */
+function CrearTienda({ perfil, uid, onCreada }) {
+  const [nombre, setNombre] = useState(`Tienda de ${perfil.nombre ? perfil.nombre.charAt(0) + perfil.nombre.slice(1).toLowerCase() : ''}`.trim());
+  const [slug, setSlug] = useState(limpiarSlug(nombre));
+  const [tocado, setTocado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+
+  const crear = async (e) => {
+    e.preventDefault();
+    const s = limpiarSlug(slug);
+    if (s.length < 3) return notificar.aviso('El link debe tener al menos 3 letras.');
+    setGuardando(true);
+    try {
+      if (await leerTiendaDrop(s)) { notificar.aviso('Ese link ya lo tiene otra tienda. Prueba con otro.'); return; }
+      await guardarTiendaDrop(s, { uid, slug: s, nombre: nombre.trim(), descripcion: '', foto: perfil.foto || '', productos: {}, activa: true });
+      await guardarPerfil(uid, perfil, { tiendaSlug: s });
+      notificar.exito('¡Tu tienda quedó creada! Ahora elige tus productos y tus precios. 🚀');
+      onCreada(s);
+    } catch {
+      notificar.error('No se pudo crear la tienda. Inténtalo de nuevo.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <form onSubmit={crear} className="space-y-4 rounded-3xl border-2 border-lavanda-200 bg-white p-5">
+      <p className="font-display text-lg font-bold text-tinta">Crea tu tienda 🚀</p>
+      <label className="block"><span className="etiqueta">Nombre de tu tienda</span>
+        <input value={nombre} onChange={(e) => { setNombre(e.target.value); if (!tocado) setSlug(limpiarSlug(e.target.value)); }} className="campo" required maxLength={40} />
+      </label>
+      <label className="block"><span className="etiqueta">Tu link</span>
+        <div className="flex items-center rounded-2xl border-2 border-tinta-100 bg-papel pl-3 text-sm text-tinta-500">
+          <span className="shrink-0">{window.location.host}/t/</span>
+          <input value={slug} onChange={(e) => { setTocado(true); setSlug(limpiarSlug(e.target.value)); }} className="min-w-0 flex-1 bg-transparent py-3 pr-3 font-bold text-tinta outline-none" required />
+        </div>
+      </label>
+      <button disabled={guardando} className="btn-primario w-full py-3">{guardando ? 'Creando…' : 'Crear mi tienda'}</button>
+    </form>
+  );
+}
+
+function MiTienda({ slug, catalogo }) {
+  const { productos, cargando } = catalogo;
+  const [tienda, setTienda] = useState(null);
+  const [precios, setPrecios] = useState({}); // { id: precio } (vacío = no está en la tienda)
+  const [texto, setTexto] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [cambios, setCambios] = useState(false);
+
+  useEffect(() => {
+    leerTiendaDrop(slug).then((t) => { setTienda(t); setPrecios(Object.fromEntries(Object.entries(t?.productos || {}).map(([k, v]) => [k, String(v)]))); });
+  }, [slug]);
+
+  const errores = useMemo(() => productos.filter((p) => precios[p.id] && Number(precios[p.id]) < p.precioSocio).map((p) => p.id), [productos, precios]);
+  const enTienda = Object.values(precios).filter((v) => Number(v) > 0).length;
+
+  const cambiarPrecio = (id, v) => { setCambios(true); setPrecios((x) => ({ ...x, [id]: v.replace(/\D/g, '') })); };
+  const alternar = (p) => { setCambios(true); setPrecios((x) => ({ ...x, [p.id]: x[p.id] ? '' : String(Math.max(p.precioSocio, precioProducto(p).precio)) })); };
+
+  const guardar = async () => {
+    if (errores.length) return notificar.aviso('Hay productos con un precio menor al mínimo de Cosmos. Corrígelos antes de guardar.');
+    setGuardando(true);
+    try {
+      const mapa = Object.fromEntries(Object.entries(precios).filter(([id, v]) => Number(v) > 0 && productos.some((p) => p.id === id)).map(([id, v]) => [id, Number(v)]));
+      await guardarTiendaDrop(slug, { productos: mapa, nombre: tienda.nombre, descripcion: tienda.descripcion || '' });
+      setCambios(false);
+      notificar.exito('Tu tienda quedó actualizada ✨');
+    } catch {
+      notificar.error('No se pudo guardar. Inténtalo de nuevo.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(enlaceTienda(slug)); notificar.exito('Link copiado 📋'); } catch { notificar.info(enlaceTienda(slug)); }
+  };
+  const compartir = () => {
+    const url = enlaceTienda(slug);
+    if (navigator.share) navigator.share({ title: tienda?.nombre, text: '¡Mira mi tienda! 🪐', url }).catch(() => {});
+    else window.open(`https://wa.me/?text=${encodeURIComponent(`¡Mira mi tienda! 🪐 ${url}`)}`, '_blank');
+  };
+
+  if (!tienda || cargando) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="esqueleto h-20" />)}</div>;
+  const lista = productos.filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()));
+
+  return (
+    <>
+      <div className="mb-5 space-y-3 rounded-3xl border-2 border-tinta bg-white p-4 shadow-sticker-sm">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block"><span className="etiqueta">Nombre de la tienda</span><input value={tienda.nombre} onChange={(e) => { setCambios(true); setTienda({ ...tienda, nombre: e.target.value }); }} className="campo" maxLength={40} /></label>
+          <label className="block"><span className="etiqueta">Descripción corta</span><input value={tienda.descripcion || ''} onChange={(e) => { setCambios(true); setTienda({ ...tienda, descripcion: e.target.value }); }} className="campo" maxLength={120} placeholder="Ej. Papelería cute con envío a todo Cúcuta" /></label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-lavanda-50 p-3">
+          <Store className="h-4 w-4 shrink-0 text-lavanda-500" />
+          <span className="min-w-0 flex-1 truncate text-sm font-bold text-lavanda-700">{enlaceTienda(slug)}</span>
+          <button onClick={copiar} className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-tinta shadow-sm"><Copy className="h-3.5 w-3.5" /> Copiar</button>
+          <button onClick={compartir} className="inline-flex items-center gap-1 rounded-xl bg-lavanda-500 px-3 py-1.5 text-xs font-bold text-white"><Share2 className="h-3.5 w-3.5" /> Compartir</button>
+        </div>
+      </div>
+
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-sm text-tinta-500"><strong className="text-tinta">{enTienda}</strong> productos en tu tienda</p>
+        <label className="relative max-w-xs flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+          <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2 pl-9 text-sm" />
+        </label>
+      </div>
+
+      <ul className="space-y-2 pb-24">
+        {lista.map((p) => {
+          const valor = precios[p.id] || '';
+          const activo = Number(valor) > 0;
+          const ganancia = activo ? Number(valor) - p.precioSocio : 0;
+          const malo = errores.includes(p.id);
+          return (
+            <li key={p.id} className={`rounded-3xl border-2 bg-white p-3 ${malo ? 'border-chicle-300' : activo ? 'border-lavanda-300' : 'border-tinta-50'}`}>
+              <div className="flex items-center gap-3">
+                <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 120)} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p>
+                  <p className="text-[11px] text-tinta-300">Precio Cosmos (mínimo): <strong className="text-tinta">{formatearPrecio(p.precioSocio)}</strong> · Web {formatearPrecio(precioProducto(p).precio)} · {unidadesDe(p) ? `${unidadesDe(p)} disp.` : 'Agotado'}</p>
+                </div>
+                <button onClick={() => alternar(p)} role="switch" aria-checked={activo} aria-label={`Mostrar ${p.nombre} en mi tienda`}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition ${activo ? 'bg-lavanda-500' : 'bg-tinta-100'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${activo ? 'left-6' : 'left-1'}`} />
+                </button>
+              </div>
+              {activo && (
+                <div className="mt-2 flex items-center gap-3 border-t border-dashed border-tinta-100 pt-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-tinta-500">Tu precio
+                    <input value={valor} onChange={(e) => cambiarPrecio(p.id, e.target.value)} inputMode="numeric" className={`campo w-28 py-1.5 text-sm ${malo ? 'border-chicle-400' : ''}`} />
+                  </label>
+                  <span className={`text-xs font-bold ${malo ? 'text-chicle-600' : 'text-menta-600'}`}>{malo ? `Mínimo ${formatearPrecio(p.precioSocio)}` : `Ganas ${formatearPrecio(ganancia)} por unidad`}</span>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {cambios && (
+        <div className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-3xl sm:bottom-4">
+          <button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 shadow-flotante"><Save className="h-4 w-4" /> {guardando ? 'Guardando…' : 'Guardar cambios de mi tienda'}</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Billetera({ uid, precios }) {
+  const [pedidos, setPedidos] = useState(null);
+  const [pagos, setPagos] = useState([]);
+  useEffect(() => {
+    Promise.all([leerPedidosDe('dropshipperUid', uid), leerPagosDrop(uid).catch(() => [])]).then(([p, g]) => { setPedidos(p); setPagos(g); }).catch(() => setPedidos([]));
+  }, [uid]);
+  if (!pedidos) return <div className="esqueleto h-40" />;
+
+  const conGanancia = pedidos.map((p) => ({ ...p, _g: gananciaPedido(p, precios) }));
+  const pendiente = conGanancia.filter((p) => POR_RECIBIR.includes(p.estado)).reduce((s, p) => s + p._g.monto, 0);
+  const ganado = conGanancia.filter((p) => p.estado === 'enviado').reduce((s, p) => s + p._g.monto, 0);
+  const pagado = pagos.reduce((s, x) => s + (Number(x.monto) || 0), 0);
+  const disponible = ganado - pagado;
+
+  return (
+    <>
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        <div className="bg-galaxia rounded-3xl border-2 border-tinta p-4 text-white shadow-sticker sm:col-span-1">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-lavanda-200"><Wallet className="h-4 w-4" /> Saldo disponible</p>
+          <p className="mt-1 font-display text-3xl font-bold">{formatearPrecio(disponible)}</p>
+          <p className="text-[11px] text-white/70">Ganancias de pedidos finalizados y pagados, menos lo que Cosmos ya te pagó.</p>
+        </div>
+        <div className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-durazno-500"><Clock className="h-4 w-4" /> Pendiente</p>
+          <p className="mt-1 font-display text-2xl font-bold text-tinta">{formatearPrecio(pendiente)}</p>
+          <p className="text-[11px] text-tinta-300">Pedidos que aún no se han finalizado.</p>
+        </div>
+        <div className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-menta-600"><CheckCircle2 className="h-4 w-4" /> Ya recibido</p>
+          <p className="mt-1 font-display text-2xl font-bold text-tinta">{formatearPrecio(pagado)}</p>
+          <p className="text-[11px] text-tinta-300">Total que Cosmos te ha pagado.</p>
+        </div>
+      </div>
+
+      {pagos.length > 0 && (
+        <div className="mb-5 rounded-3xl border-2 border-tinta-50 bg-white p-4">
+          <p className="mb-2 font-display font-bold text-tinta">Pagos recibidos</p>
+          <ul className="divide-y divide-tinta-50 text-sm">
+            {pagos.sort((a, b) => fechaDe({ fechaCreacion: b.fecha }) - fechaDe({ fechaCreacion: a.fecha })).map((x) => (
+              <li key={x.id} className="flex justify-between py-2"><span>{x.fecha?.seconds ? new Date(x.fecha.seconds * 1000).toLocaleDateString('es-CO') : ''} · {x.medio || 'Pago'}</span><strong>{formatearPrecio(x.monto)}</strong></li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <p className="mb-2 font-display font-bold text-tinta">Ventas de tu tienda</p>
+      <ListaPedidos pedidos={conGanancia} vacio="Aún no hay ventas. ¡Comparte tu link! 🚀"
+        extra={(p) => (
+          <p className={`mt-2 rounded-2xl px-3 py-2 text-sm font-bold ${p.estado === 'enviado' ? 'bg-menta-50 text-menta-600' : p.estado === 'cancelado' ? 'bg-chicle-50 text-chicle-600 line-through' : 'bg-limon-50 text-durazno-500'}`}>
+            Tu ganancia: {formatearPrecio(p._g.monto)}{p._g.estimada ? ' (estimada)' : ''}
+          </p>
+        )} />
+    </>
+  );
+}
+
+function Contenido() {
+  const { usuario, perfil, recargarPerfil } = useSesionCliente();
+  const catalogo = useCatalogoSocio('dropshipping');
+  const [vista, setVista] = useState('tienda');
+  const slug = perfil?.tiendaSlug;
+  return (
+    <>
+      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      {vista === 'tienda' && (slug ? <MiTienda slug={slug} catalogo={catalogo} /> : <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} />)}
+      {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} />}
+      {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosDropshipping} />}
+    </>
+  );
+}
+
+export default function PanelDropshipping() {
+  return (
+    <PaginaCuenta titulo="Panel dropshipping" subtitulo="Tu catálogo, tus precios, tus ganancias" icono={Rocket} requiere={(s) => s.esDropshipper}>
+      <Contenido />
+    </PaginaCuenta>
+  );
+}
