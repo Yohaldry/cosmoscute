@@ -30,7 +30,7 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
   useEffect(() => {
     if (!isOpen) { setListo(false); return undefined; }
     let vigente = true;
-    requerirCompra({ motivo: 'Para comprar tu partida de bingo inicia sesión o crea tu cuenta.' }).then((p) => {
+    requerirCompra({ motivo: 'Para comprar tu partida, entra o crea tu cuenta' }).then((p) => {
       if (!vigente) return;
       if (!p) { onClose(); return; }
       const d = direccionElegida(p) || {};

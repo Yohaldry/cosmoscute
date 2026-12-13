@@ -62,7 +62,7 @@ export function SesionClienteProvider({ children }) {
   }, [abrirAcceso]);
 
   /** Antes de comprar: sesión iniciada y perfil con lo mínimo. Devuelve el perfil o null. */
-  const requerirCompra = useCallback(async ({ conDireccion = true, motivo = 'Para finalizar tu compra inicia sesión o crea tu cuenta.' } = {}) => {
+  const requerirCompra = useCallback(async ({ conDireccion = true, motivo = 'Para comprar, entra o crea tu cuenta' } = {}) => {
     if (!(await asegurarSesion(motivo))) return null;
     let p = perfilRef.current || (await cargarPerfil(usuarioRef.current?.uid));
     const falta = faltantesCompra(p, { conDireccion });

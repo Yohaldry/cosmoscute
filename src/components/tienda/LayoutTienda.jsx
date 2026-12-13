@@ -59,9 +59,11 @@ function BotonCuenta() {
   return (
     <>
       <button onClick={abrir} aria-label="Abrir menú de mi cuenta"
-        className="flex h-11 items-center gap-1.5 rounded-2xl border-2 border-tinta bg-white pl-2.5 pr-1.5 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0">
+        className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-tinta bg-white px-2.5 text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0 sm:pr-1.5">
         <Menu className="h-5 w-5" />
-        {usuario ? <Avatar perfil={perfil} className="h-7 w-7" texto="text-[10px]" /> : <span className="pr-1 font-display text-xs font-semibold">Entrar</span>}
+        {usuario
+          ? <Avatar perfil={perfil} className="absolute -bottom-1.5 -right-1.5 h-6 w-6 sm:static sm:h-7 sm:w-7" texto="text-[9px]" />
+          : <span className="hidden pr-1 font-display text-xs font-semibold sm:inline">Entrar</span>}
       </button>
       {usado && (
         <Suspense fallback={null}>
