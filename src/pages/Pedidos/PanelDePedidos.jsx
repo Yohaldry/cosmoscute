@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos } from '../../lib/inventario';
+import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas } from '../../lib/inventario';
 import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
@@ -240,6 +240,18 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         const n = await descontarProductosPedido(pedido, inventario);
         marcas.inventarioDescontado = true;
         if (n) mensaje = "¡Estado actualizado y stock descontado del inventario!";
+      }
+
+      // Unidades apartadas al crear el pedido en la tienda: se liberan al cobrarlo
+      // (el stock real ya se descontó) o al cancelarlo (vuelven a estar a la venta).
+      const descontado = pedidoData.inventarioDescontado || marcas.inventarioDescontado;
+      if (pedidoData.reservas && !pedidoData.reservaLiberada && (descontado || nuevoEstado === "cancelado")) {
+        try {
+          await liberarReservas(pedidoData.reservas);
+          marcas.reservaLiberada = true;
+        } catch (e) {
+          console.error("No se pudieron liberar las unidades apartadas:", e);
+        }
       }
 
       // Combos: al enviar el pedido se descuenta cada producto del combo con su parte del valor

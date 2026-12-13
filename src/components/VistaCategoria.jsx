@@ -5,7 +5,7 @@ import { ArrowLeft, Search, Rocket, SlidersHorizontal } from 'lucide-react';
 import { db, consultaCacheada, leerCache } from '../firebaseTienda';
 import { collection, query, where, getDocs } from 'firebase/firestore/lite';
 import TarjetaProducto, { EsqueletoProductos } from './tienda/TarjetaProducto';
-import { estaActivo, precioProducto, emojiCategoria } from '../lib/tienda';
+import { estaActivo, precioProducto, emojiCategoria, agotadosAlFinal } from '../lib/tienda';
 
 // El modal (y EmailJS) se descarga solo cuando se abre
 const ModalPedido = lazyConReintento(() => import('./ModalPedido'));
@@ -67,7 +67,7 @@ export default function VistaCategoria() {
     if (orden === 'menor') lista.sort((a, b) => precioProducto(a).precio - precioProducto(b).precio);
     if (orden === 'mayor') lista.sort((a, b) => precioProducto(b).precio - precioProducto(a).precio);
     if (orden === 'nombre') lista.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
-    return lista;
+    return agotadosAlFinal(lista);
   }, [productos, searchTerm, orden]);
 
   return (

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Package, Search, Minus, Plus, Truck, Store, ShoppingCart } from 'lucide-react';
 import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { db } from '../../firebaseTienda';
-import { crearPedidoNumerado } from '../../lib/numeroPedido';
+import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import HojaModal from '../ui/HojaModal';
@@ -48,10 +48,14 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         clienteUid: uid,
         mayoristaUid: uid,
         clienteFoto: perfil.foto || '',
-      });
+      }, { reservar: true });
       notificar.exito(`Pedido ${numero || ''} enviado. Te contactaremos por WhatsApp para el pago y el envío 📦`, { titulo: '¡Pedido mayorista recibido!' });
       onHecho();
-    } catch {
+    } catch (error) {
+      if (error instanceof ErrorAgotado) {
+        notificar.error(`Ya no hay unidades suficientes de: ${error.faltantes.map((f) => `${f.nombre} (${f.disponibles} disp.)`).join(', ')}. Ajusta tu pedido.`, { titulo: 'Producto agotado' });
+        return;
+      }
       notificar.error('No se pudo enviar el pedido. Inténtalo de nuevo.');
     } finally {
       setEnviando(false);

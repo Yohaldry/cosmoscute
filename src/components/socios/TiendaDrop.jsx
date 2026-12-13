@@ -3,11 +3,11 @@ import { useParams, Link } from 'react-router-dom';
 import { Plus, Search, Store } from 'lucide-react';
 import { useCart } from '../cartcontent/CartContext';
 import { leerTiendaDrop } from '../../lib/socios';
-import { obtenerCatalogo, formatearPrecio } from '../../lib/tienda';
+import { obtenerCatalogo, formatearPrecio, disponiblesDe } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { EsqueletoProductos } from '../tienda/TarjetaProducto';
 
-const unidades = (p) => Number(p.udisponibles ?? p.stock ?? 0) || 0;
+const unidades = (p) => disponiblesDe(p);
 
 /** Catálogo público de un dropshipper: sus productos con sus precios. Despacha Cosmos Cute. */
 export default function TiendaDrop() {
@@ -48,6 +48,7 @@ export default function TiendaDrop() {
   const agregar = (p) => addToCart({
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
+    udisponibles: p.udisponibles, reservado: p.reservado,
     tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre },
   });
 

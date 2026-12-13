@@ -8,25 +8,68 @@ export const formatoNumero = (n) => `${PREFIJO_PEDIDO}${String(n).padStart(4, '0
 /** Número visible del pedido (los antiguos sin número muestran su id corto). */
 export const numeroDePedido = (p) => p?.numero || `#${String(p?.id || p?.firebaseId || '').slice(-4)}`;
 
+/** Error cuando algún producto ya no tiene unidades suficientes. */
+export class ErrorAgotado extends Error {
+  constructor(faltantes) {
+    super('agotado');
+    this.faltantes = faltantes; // [{ id, nombre, disponibles }]
+  }
+}
+
+/** Unidades por producto del inventario que lleva el pedido: { inventarioId: cantidad }. */
+export function reservasDe(productos = []) {
+  const reservas = {};
+  for (const p of productos) {
+    if (!p?.inventarioId) continue;
+    reservas[p.inventarioId] = (reservas[p.inventarioId] || 0) + Math.max(1, Math.round(Number(p.quantity) || 1));
+  }
+  return reservas;
+}
+
 /**
  * Crea el pedido reservando el siguiente número en una sola operación.
+ * Con `reservar`, en la misma operación aparta las unidades de cada producto
+ * (campo `reservado` del inventario). Si algún producto ya no alcanza, no crea
+ * nada y lanza ErrorAgotado: así dos clientes no pueden llevarse la misma unidad.
  * @param sdk { runTransaction, doc, collection, addDoc } del SDK que use quien llama
  * @returns { id, numero }
  */
-export async function crearPedidoNumerado(db, sdk, datos) {
+export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } = {}) {
   const { runTransaction, doc, collection, addDoc } = sdk;
   const refContador = doc(db, 'contadores_codigos', 'pedidos');
   const refPedido = doc(collection(db, 'pedidos'));
+  const reservas = reservar ? reservasDe(datos.productos) : {};
+  const ids = Object.keys(reservas);
   try {
     const n = await runTransaction(db, async (tx) => {
       const snap = await tx.get(refContador);
+      const productos = await Promise.all(ids.map((id) => tx.get(doc(db, 'inventario', id))));
+      const faltantes = [];
+      const nuevos = productos.map((ps, i) => {
+        const datosP = ps.exists() ? ps.data() : {};
+        const stock = Number(datosP.udisponibles ?? datosP.stock ?? 0) || 0;
+        const reservado = Number(datosP.reservado) || 0;
+        const disponibles = Math.max(0, stock - reservado);
+        if (!ps.exists() || reservas[ids[i]] > disponibles) {
+          faltantes.push({ id: ids[i], nombre: datosP.nombre || 'Producto', disponibles: ps.exists() ? disponibles : 0 });
+        }
+        return reservado + reservas[ids[i]];
+      });
+      if (faltantes.length) throw new ErrorAgotado(faltantes);
       const siguiente = (snap.exists() ? Number(snap.data().ultimo) || 0 : 0) + 1;
       tx.set(refContador, { ultimo: siguiente });
-      tx.set(refPedido, { ...datos, numero: formatoNumero(siguiente), consecutivo: siguiente });
+      tx.set(refPedido, {
+        ...datos,
+        numero: formatoNumero(siguiente),
+        consecutivo: siguiente,
+        ...(ids.length ? { reservas } : {}),
+      });
+      ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { reservado: nuevos[i], reservaPedido: refPedido.id }));
       return siguiente;
     });
     return { id: refPedido.id, numero: formatoNumero(n) };
   } catch (error) {
+    if (error instanceof ErrorAgotado) throw error;
     // Si no se pudo reservar el número (p. ej. sin conexión estable), el pedido no se pierde:
     // se guarda sin número y el panel le asigna uno después.
     console.error('No se pudo reservar el número del pedido:', error);

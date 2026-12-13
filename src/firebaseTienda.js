@@ -8,18 +8,26 @@ export const db = getFirestore(app);
 // Caché en memoria por sesión: volver a una vista ya visitada no repite la consulta.
 const cache = new Map();
 const resueltos = new Map();
+const cargadoEn = new Map();
+// Pasado este tiempo se vuelve a consultar (el stock cambia cuando otros compran).
+const VIGENCIA_MS = 2 * 60 * 1000;
 
 /**
  * Ejecuta `consulta` una sola vez por `clave` durante la sesión y reutiliza el resultado.
  * Si falla, se borra de la caché para poder reintentar.
  */
 export function consultaCacheada(clave, consulta) {
+  if (cache.has(clave) && cargadoEn.has(clave) && Date.now() - cargadoEn.get(clave) > VIGENCIA_MS) {
+    cache.delete(clave);
+    cargadoEn.delete(clave);
+  }
   if (!cache.has(clave)) {
     // Si la red quedó "dormida" (celular que vuelve de segundo plano) la consulta puede no
     // responder nunca: a los 15 s se da por fallida para poder reintentar.
     const limite = new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('tiempo agotado')), 15000));
     const promesa = Promise.race([consulta(), limite]).then((valor) => {
       resueltos.set(clave, valor);
+      cargadoEn.set(clave, Date.now());
       return valor;
     }).catch((error) => {
       cache.delete(clave);

@@ -29,9 +29,23 @@ service cloud.firestore {
     function esDueno(uid) { return conSesion() && request.auth.uid == uid; }
 
     /* ───────── Catálogo: público para leer ───────── */
+    // La tienda aparta unidades al crear un pedido: solo puede subir "reservado" en lo que
+    // ese mismo pedido (creado en la misma operación) dice llevar, y sin pasar del stock.
+    function reservaValida(id) {
+      let antes = resource.data;
+      let despues = request.resource.data;
+      let pedido = /databases/$(database)/documents/pedidos/$(despues.reservaPedido);
+      return despues.diff(antes).affectedKeys().hasOnly(['reservado', 'reservaPedido'])
+        && despues.reservado is int
+        && despues.reservaPedido is string
+        && despues.reservado <= antes.get('udisponibles', 0)
+        && !exists(pedido)
+        && existsAfter(pedido)
+        && getAfter(pedido).data.reservas[id] == despues.reservado - antes.get('reservado', 0);
+    }
     match /inventario/{id} {
       allow read: if true;
-      allow update: if esEquipo();            // cargos, descargos y ventas
+      allow update: if esEquipo() || reservaValida(id);   // cargos, descargos y ventas; la tienda solo aparta
       allow create: if esAdmin();
       allow delete: if esEquipo();            // con unidades, el panel exige la clave de autorización
     }

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
-import { obtenerCatalogo } from '../../lib/tienda';
+import { obtenerCatalogo, disponiblesDe } from '../../lib/tienda';
 import { leerPreciosSocios, leerConfigSocios } from '../../lib/socios';
 
-export const unidadesDe = (p) => Number(p.udisponibles ?? p.stock ?? 0) || 0;
+export const unidadesDe = (p) => disponiblesDe(p);
 
 /** Catálogo con el precio especial del socio (campo: 'mayorista' | 'dropshipping'); solo productos con precio. */
 export function useCatalogoSocio(campo) {
