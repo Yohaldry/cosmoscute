@@ -3,7 +3,7 @@ import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimest
 import { db } from '../../firebase';
 import {
   Wallet, TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowLeftRight, PieChart, Plus, Search, Pencil, Trash2,
-  CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X,
+  CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X, PiggyBank,
 } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
 import { numeroDePedido } from '../../lib/numeroPedido';
@@ -12,7 +12,7 @@ import BuscadorInventario from '../../components/ui/BuscadorInventario';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import {
   calcularArqueo, flujoMensual, ventasPorProducto, pesos, num, fechaMs, totalCompra, normalizarCuenta,
-  SIN_CUENTA, ESTADOS_COMPRA, subtotalPedido,
+  SIN_CUENTA, ESTADOS_COMPRA, subtotalPedido, LIBRE, historialDistribucion,
 } from '../../lib/finanzas';
 import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, revertirCompraDelInventario, itemsDeCompra, resumenCompra, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
 import FormularioProducto from '../inventario/FormularioProducto';
@@ -91,6 +91,33 @@ function SelectorCuenta({ cuentas, valor, onCambiar, opcional = false }) {
   );
 }
 
+/**
+ * Botones para elegir un bolsillo, con lo que tiene cada uno. `monto` avisa si no alcanza.
+ * Con `libre` aparece también el "Disponible" (la plata que no está en ningún bolsillo).
+ */
+function SelectorBolsillo({ bolsillos = [], valor, onCambiar, monto = 0, libre, excluir }) {
+  const opciones = [
+    ...(libre !== undefined ? [{ nombre: LIBRE, texto: 'Disponible (sin bolsillo)', saldo: libre }] : []),
+    ...bolsillos.map((b) => ({ nombre: String(b.nombre).toUpperCase(), texto: String(b.nombre).toUpperCase(), saldo: b.disponible })),
+  ].filter((o) => o.nombre !== excluir);
+  const elegido = opciones.find((o) => o.nombre === valor);
+  const falta = elegido && monto > 0 && monto > elegido.saldo ? monto - Math.max(0, elegido.saldo) : 0;
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {opciones.map((o) => (
+          <button key={o.nombre} type="button" onClick={() => onCambiar(o.nombre)}
+            className={`rounded-2xl border-2 px-2 py-2 text-left transition ${valor === o.nombre ? 'border-tinta bg-lavanda-50' : 'border-tinta-100 hover:border-lavanda-300'}`}>
+            <span className="block truncate text-[11px] font-bold text-tinta">{o.texto}</span>
+            <span className={`block text-[11px] font-semibold ${o.saldo < 0 ? 'text-rose-500' : 'text-tinta-300'}`}>{pesos(o.saldo)}</span>
+          </button>
+        ))}
+      </div>
+      {falta > 0 && <p className="mt-2 flex items-start gap-1.5 rounded-2xl bg-durazno-50 p-2.5 text-[11px] text-tinta-700"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-durazno-500" /><span>Este bolsillo no alcanza: le faltan {pesos(falta)}. Antes, pasa plata a este bolsillo con <strong>“Mover plata”</strong> en el Arqueo.</span></p>}
+    </div>
+  );
+}
+
 const Campo = ({ etiqueta, children, className = '' }) => (
   <label className={`block ${className}`}><span className="etiqueta">{etiqueta}</span>{children}</label>
 );
@@ -148,7 +175,7 @@ function FormularioPagos({ venta, cuentas, onClose }) {
   );
 }
 
-function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) {
+function FormularioCompra({ compra, inventario, categorias, cuentas, bolsillos = [], onClose }) {
   const [f, setF] = useState(() => ({
     fecha: compra?.fecha || hoyISO(),
     proveedor: compra?.proveedor || '',
@@ -156,6 +183,7 @@ function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) 
     medioPago: compra?.medioPago ?? cuentas[cuentas.length - 1] ?? '',
     estado: compra?.estado || 'PENDIENTE',
     nota: compra?.nota || '',
+    bolsillo: compra?.bolsillo || String(bolsillos.find((b) => b.compras)?.nombre || bolsillos[0]?.nombre || '').toUpperCase(),
   }));
   // Varios productos en una sola factura
   const [items, setItems] = useState(() => itemsDeCompra(compra).map((it, i) => ({ ...it, clave: `${i}-${it.productoId || it.producto}` })));
@@ -202,6 +230,7 @@ function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) 
       costoUnitario: lista.length === 1 ? lista[0].costoUnitario : 0,
       total: Math.round(total),
       medioPago: normalizarCuenta(f.medioPago),
+      bolsillo: f.bolsillo || null,
       estado: f.estado,
       nota: f.nota.trim(),
       actualizado: serverTimestamp(),
@@ -294,6 +323,11 @@ function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) 
         </div>
 
         <Campo etiqueta="¿Con qué cuenta se pagó?"><SelectorCuenta cuentas={cuentas} valor={f.medioPago} onCambiar={set('medioPago')} opcional /></Campo>
+        {bolsillos.length > 0 && (
+          <Campo etiqueta="¿De qué bolsillo sale?">
+            <SelectorBolsillo bolsillos={bolsillos} valor={f.bolsillo} onCambiar={(b) => setF({ ...f, bolsillo: b })} monto={compra?.id && compra.bolsillo === f.bolsillo ? 0 : total} />
+          </Campo>
+        )}
         <Campo etiqueta="Estado">
           <div className="grid grid-cols-2 gap-2">
             {ESTADOS_COMPRA.filter((e) => e !== 'CANCELADO').map((e) => (
@@ -321,7 +355,7 @@ function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) 
   );
 }
 
-function FormularioGasto({ gasto, cuentas, categorias, onClose }) {
+function FormularioGasto({ gasto, cuentas, categorias, bolsillos = [], onClose }) {
   const [f, setF] = useState(() => ({
     fecha: gasto?.fecha || hoyISO(),
     concepto: gasto?.concepto || '',
@@ -361,13 +395,17 @@ function FormularioGasto({ gasto, cuentas, categorias, onClose }) {
           <Campo etiqueta="Valor *"><input type="number" value={f.valor} onChange={set('valor')} placeholder="Ej. 15000" className="campo" /></Campo>
           <Campo etiqueta="Fecha"><input type="date" value={f.fecha || ''} onChange={set('fecha')} className="campo" /></Campo>
         </div>
-        <Campo etiqueta="¿De qué bolsa sale?">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {categorias.map((c) => (
-              <button key={c} type="button" onClick={() => setF({ ...f, categoria: c })}
-                className={`rounded-2xl border-2 px-2 py-2.5 text-[11px] font-bold transition ${f.categoria === c ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500 hover:border-lavanda-300'}`}>{c}</button>
-            ))}
-          </div>
+        <Campo etiqueta="¿De qué bolsillo sale?">
+          {bolsillos.length ? (
+            <SelectorBolsillo bolsillos={bolsillos} valor={f.categoria} onCambiar={(c) => setF({ ...f, categoria: c })} monto={gasto?.id && gasto.categoria === f.categoria ? 0 : num(f.valor)} />
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {categorias.map((c) => (
+                <button key={c} type="button" onClick={() => setF({ ...f, categoria: c })}
+                  className={`rounded-2xl border-2 px-2 py-2.5 text-[11px] font-bold transition ${f.categoria === c ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-tinta-500 hover:border-lavanda-300'}`}>{c}</button>
+              ))}
+            </div>
+          )}
         </Campo>
         <Campo etiqueta="Proveedor (opcional)"><input value={f.proveedor} onChange={set('proveedor')} className="campo uppercase" /></Campo>
         <Campo etiqueta="¿Con qué cuenta se pagó?"><SelectorCuenta cuentas={cuentas} valor={f.medioPago} onCambiar={set('medioPago')} opcional /></Campo>
@@ -426,7 +464,52 @@ function FormularioAjuste({ cuentas, onClose }) {
   );
 }
 
-function FormularioConfig({ config, onClose }) {
+/** Mover plata entre bolsillos, o entre un bolsillo y el disponible (como en el banco). */
+function FormularioBolsillo({ bolsillos, libre, inicial, onClose }) {
+  const primero = String(bolsillos[0]?.nombre || '').toUpperCase();
+  const [f, setF] = useState({ origen: inicial?.origen || LIBRE, destino: inicial?.destino || primero, valor: '', concepto: '', fecha: hoyISO() });
+  const [guardando, setGuardando] = useState(false);
+  const saldoDe = (n) => (n === LIBRE ? libre : bolsillos.find((b) => String(b.nombre).toUpperCase() === n)?.disponible || 0);
+  const texto = (n) => (n === LIBRE ? 'Disponible' : n);
+  const guardar = async (e) => {
+    e.preventDefault();
+    const v = Math.round(num(f.valor));
+    if (!(v > 0)) return notificar.aviso('Escribe cuánto vas a mover.');
+    if (f.origen === f.destino) return notificar.aviso('Elige dos bolsillos diferentes.');
+    if (v > saldoDe(f.origen)) return notificar.aviso(`${texto(f.origen)} solo tiene ${pesos(Math.max(0, saldoDe(f.origen)))}.`);
+    setGuardando(true);
+    try {
+      await addDoc(collection(db, COL_AJUSTES), {
+        tipo: 'bolsillo', origen: f.origen, destino: f.destino, valor: v,
+        concepto: f.concepto.trim() || `${texto(f.origen)} → ${texto(f.destino)}`, fecha: f.fecha, creado: serverTimestamp(),
+      });
+      notificar.exito('Plata movida 🐷');
+      onClose();
+    } catch (err) {
+      console.error(err);
+      notificar.error('No se pudo mover la plata.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <HojaModal titulo="Mover plata" subtitulo="Entre bolsillos o al disponible. El saldo de tus cuentas no cambia." icono={PiggyBank} onClose={onClose}
+      pie={<button form="form-bolsillo" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Moviendo…' : 'Mover plata'}</button>}>
+      <form id="form-bolsillo" onSubmit={guardar} className="space-y-4 p-5">
+        <Campo etiqueta="Sale de"><SelectorBolsillo bolsillos={bolsillos} libre={libre} valor={f.origen} onCambiar={(n) => setF((x) => ({ ...x, origen: n, destino: x.destino === n ? (n === LIBRE ? primero : LIBRE) : x.destino }))} /></Campo>
+        <Campo etiqueta="Llega a"><SelectorBolsillo bolsillos={bolsillos} libre={libre} valor={f.destino} excluir={f.origen} onCambiar={(n) => setF({ ...f, destino: n })} /></Campo>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo etiqueta="Valor *"><input type="number" inputMode="numeric" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} className="campo" /></Campo>
+          <Campo etiqueta="Fecha"><input type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} className="campo" /></Campo>
+        </div>
+        <button type="button" onClick={() => setF({ ...f, valor: String(Math.max(0, Math.round(saldoDe(f.origen)))) })} className="text-xs font-bold text-lavanda-600">Mover todo lo de {texto(f.origen)} ({pesos(Math.max(0, saldoDe(f.origen)))})</button>
+        <Campo etiqueta="Motivo (opcional)"><input value={f.concepto} onChange={(e) => setF({ ...f, concepto: e.target.value })} placeholder="Ej. Separar para la importación" className="campo" /></Campo>
+      </form>
+    </HojaModal>
+  );
+}
+
+function FormularioConfig({ config, bolsillos = [], onClose }) {
   const [distribucion, setDistribucion] = useState(config.distribucion.map((d) => ({ ...d })));
   const [cuentas, setCuentas] = useState([...config.cuentas]);
   const [nuevaCuenta, setNuevaCuenta] = useState('');
@@ -435,13 +518,29 @@ function FormularioConfig({ config, onClose }) {
 
   const guardar = async () => {
     if (Math.abs(total - 100) > 0.01) return notificar.aviso(`Los porcentajes deben sumar 100% (ahora suman ${total}%).`);
-    if (distribucion.some((d) => !String(d.nombre).trim())) return notificar.aviso('Cada bolsa necesita un nombre.');
+    if (distribucion.some((d) => !String(d.nombre).trim())) return notificar.aviso('Cada bolsillo necesita un nombre.');
     if (!cuentas.length) return notificar.aviso('Debe existir al menos una cuenta.');
+    const nueva = distribucion.map((d) => ({ nombre: String(d.nombre).trim().toUpperCase(), porcentaje: num(d.porcentaje), ...(d.compras ? { compras: true } : {}) }));
+    const quedan = new Set(nueva.map((d) => d.nombre));
+    const conPlata = bolsillos.filter((b) => !quedan.has(String(b.nombre).toUpperCase()) && Math.abs(b.disponible) >= 1);
+    if (conPlata.length) {
+      const ok = await confirmar({
+        titulo: '¿Quitar bolsillos con plata?',
+        mensaje: `${conPlata.map((b) => `${b.nombre} (${pesos(b.disponible)})`).join(', ')}: esa plata pasará al disponible sin bolsillo.`,
+        textoConfirmar: 'Sí, quitar',
+      });
+      if (!ok) return;
+    }
+    // Los porcentajes nuevos rigen desde hoy: las ventas anteriores mantienen el reparto que ya tenían
+    const actual = config.distribucion.map((d) => `${String(d.nombre).toUpperCase()}:${num(d.porcentaje)}:${d.compras ? 1 : 0}`).join('|');
+    const cambio = nueva.map((d) => `${d.nombre}:${d.porcentaje}:${d.compras ? 1 : 0}`).join('|') !== actual;
+    const historial = historialDistribucion(config);
     setGuardando(true);
     try {
       await guardarConfigCaja({
         cuentas: cuentas.map(normalizarCuenta),
-        distribucion: distribucion.map((d) => ({ nombre: String(d.nombre).trim().toUpperCase(), porcentaje: num(d.porcentaje), ...(d.compras ? { compras: true } : {}) })),
+        distribucion: nueva,
+        ...(cambio ? { historialDistribucion: [...historial, { desde: Date.now(), distribucion: nueva }] } : {}),
       });
       notificar.exito('Configuración guardada 💜');
       onClose();
@@ -454,26 +553,27 @@ function FormularioConfig({ config, onClose }) {
   };
 
   return (
-    <HojaModal titulo="Configurar caja" subtitulo="Cuentas y reparto de los ingresos" icono={Settings2} onClose={onClose} ancho="sm:max-w-xl"
+    <HojaModal titulo="Configurar caja" subtitulo="Cuentas y bolsillos" icono={Settings2} onClose={onClose} ancho="sm:max-w-xl"
       pie={<button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar configuración'}</button>}>
       <div className="space-y-5 p-5">
         <div>
-          <p className="etiqueta">Distribución de los ingresos</p>
+          <p className="etiqueta">Bolsillos: cómo se reparte cada venta</p>
           <div className="space-y-2">
             {distribucion.map((d, i) => (
               <div key={i} className="flex items-center gap-2">
                 <input value={d.nombre} onChange={(e) => setDistribucion((l) => l.map((x, j) => (j === i ? { ...x, nombre: e.target.value } : x)))} className="campo flex-1 py-2 text-sm uppercase" />
                 <div className="relative w-24"><input type="number" value={d.porcentaje} onChange={(e) => setDistribucion((l) => l.map((x, j) => (j === i ? { ...x, porcentaje: e.target.value } : x)))} className="campo py-2 pr-7 text-sm" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-tinta-300">%</span></div>
-                {d.compras ? <span className="w-8 text-center text-[10px] font-bold text-lavanda-500" title="Las compras de mercancía salen de esta bolsa">🛒</span>
-                  : <button type="button" onClick={() => setDistribucion((l) => l.filter((_, j) => j !== i))} className="grid h-8 w-8 place-items-center rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar bolsa"><Trash2 className="h-4 w-4" /></button>}
+                {d.compras ? <span className="w-8 text-center text-[10px] font-bold text-lavanda-500" title="Las compras de mercancía salen de este bolsillo">🛒</span>
+                  : <button type="button" onClick={() => setDistribucion((l) => l.filter((_, j) => j !== i))} className="grid h-8 w-8 place-items-center rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar bolsillo"><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}
           </div>
           <div className="mt-2 flex items-center justify-between">
-            <button type="button" onClick={() => setDistribucion((l) => [...l, { nombre: '', porcentaje: 0 }])} className="text-sm font-bold text-lavanda-600"><Plus className="inline h-4 w-4" /> Agregar bolsa</button>
+            <button type="button" onClick={() => setDistribucion((l) => [...l, { nombre: '', porcentaje: 0 }])} className="text-sm font-bold text-lavanda-600"><Plus className="inline h-4 w-4" /> Agregar bolsillo</button>
             <span className={`rounded-full px-3 py-1 text-sm font-bold ${Math.abs(total - 100) < 0.01 ? 'bg-menta-50 text-menta-600' : 'bg-durazno-50 text-durazno-500'}`}>Total: {total}%</span>
           </div>
-          <p className="mt-1 text-[11px] text-tinta-300">🛒 Las compras de mercancía siempre salen de la bolsa de reinversión.</p>
+          <p className="mt-1 text-[11px] text-tinta-300">🛒 Las compras salen de este bolsillo, salvo que elijas otro en la compra.</p>
+          <p className="mt-1 text-[11px] text-tinta-300">Si cambias los porcentajes, aplican a las ventas desde hoy. Lo que ya está en cada bolsillo no se mueve.</p>
         </div>
         <div>
           <p className="etiqueta">Cuentas de dinero</p>
@@ -656,36 +756,49 @@ export default function Caja({ inventario = [], categorias = [] }) {
               </div>
             </section>
 
-            {/* Distribución */}
+            {/* Bolsillos (como en el banco) */}
             <section className="rounded-4xl border-2 border-tinta-50 p-4 sm:p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><PieChart className="h-5 w-5 text-lavanda-500" /> Distribución de los ingresos</h3>
-                  <p className="text-xs text-tinta-300">Cada venta se reparte en bolsas. Disponible = lo asignado − lo que ya se usó de esa bolsa.</p>
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><PiggyBank className="h-5 w-5 text-lavanda-500" /> Bolsillos</h3>
+                  <p className="text-xs text-tinta-300">Cada venta cobrada se reparte en los bolsillos con los porcentajes de ese día, y ese reparto ya no cambia. Los gastos y las compras salen del bolsillo que elijas.</p>
                 </div>
-                <span className={`rounded-full px-3 py-1 text-xs font-bold ${arqueo.totalPorcentaje === 100 ? 'bg-menta-50 text-menta-600' : 'bg-durazno-50 text-durazno-500'}`}>{arqueo.totalPorcentaje}%</span>
+                <button type="button" onClick={() => setModal({ tipo: 'bolsillo' })} className="btn-suave shrink-0 text-sm"><ArrowLeftRight className="h-4 w-4" /> Mover plata</button>
               </div>
-              <div className="space-y-3">
+
+              <div className={`mb-3 flex items-center justify-between gap-3 rounded-3xl p-3.5 ${arqueo.libre < -1 ? 'bg-rose-50' : 'bg-gradient-to-r from-menta-50 to-lavanda-50'}`}>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-tinta">Disponible sin bolsillo</p>
+                  <p className="text-[11px] leading-tight text-tinta-500">{arqueo.libre < -1 ? 'Los bolsillos suman más de lo que hay en tus cuentas. Revisa ventas sin medio de pago o compras y gastos sin cuenta.' : 'Lo que hay en tus cuentas y no está guardado en ningún bolsillo.'}</p>
+                </div>
+                <p className={`shrink-0 font-display text-xl font-bold ${arqueo.libre < -1 ? 'text-rose-500' : 'text-menta-600'}`}>{pesos(arqueo.libre)}</p>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {arqueo.distribucion.map((d) => {
-                  const uso = d.asignado > 0 ? Math.min(100, (d.usado / d.asignado) * 100) : 0;
+                  const entro = d.asignado + Math.max(0, d.movido);
+                  const uso = entro > 0 ? Math.min(100, Math.max(0, d.disponible) / entro * 100) : 0;
                   return (
-                    <div key={d.nombre}>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                        <p className="font-bold text-tinta">{d.nombre} <span className="text-xs font-semibold text-tinta-300">{d.porcentaje}%{d.compras ? ' · incluye compras' : ''}</span></p>
-                        <p className={`font-display text-lg font-bold ${d.disponible < 0 ? 'text-rose-500' : 'text-tinta'}`}>{pesos(d.disponible)}</p>
+                    <button type="button" key={d.nombre} onClick={() => setModal({ tipo: 'bolsillo', dato: { origen: String(d.nombre).toUpperCase(), destino: LIBRE } })}
+                      className={`rounded-3xl border-2 p-3 text-left transition hover:border-lavanda-300 ${d.disponible < 0 ? 'border-rose-200 bg-rose-50/40' : 'border-tinta-50'}`}>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-bold text-tinta">🐷 {d.nombre}</p>
+                        <span className="shrink-0 text-[11px] font-semibold text-tinta-300">{d.porcentaje}%{d.compras ? ' · 🛒' : ''}</span>
                       </div>
-                      <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-lavanda-50"><div className={`h-full rounded-full ${d.disponible < 0 ? 'bg-rose-400' : 'bg-gradient-to-r from-lavanda-400 to-chicle-400'}`} style={{ width: `${uso}%` }} /></div>
-                      <p className="mt-0.5 text-[11px] text-tinta-300">Asignado {pesos(d.asignado)} · Usado {pesos(d.usado)}</p>
-                    </div>
+                      <p className={`font-display text-2xl font-bold ${d.disponible < 0 ? 'text-rose-500' : 'text-tinta'}`}>{pesos(d.disponible)}</p>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-lavanda-50"><div className="h-full rounded-full bg-gradient-to-r from-lavanda-400 to-chicle-400" style={{ width: `${uso}%` }} /></div>
+                      <p className="mt-1 text-[11px] leading-tight text-tinta-300">
+                        Ventas +{pesos(d.asignado)}{d.movido ? ` · Movido ${d.movido > 0 ? '+' : ''}${pesos(d.movido)}` : ''} · Salió −{pesos(d.usado)}
+                      </p>
+                      {d.disponible < 0 && <p className="mt-1 text-[11px] font-bold text-rose-500">En rojo: pasa plata a este bolsillo para cubrirlo.</p>}
+                    </button>
                   );
                 })}
               </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-lavanda-50 p-3 text-sm">
-                <span className="font-bold text-tinta">Total disponible en bolsas</span>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-lavanda-50 p-3 text-sm">
+                <span className="font-bold text-tinta">Total en bolsillos</span>
                 <span className="font-display text-lg font-bold text-lavanda-600">{pesos(arqueo.totalDisponible)}</span>
-                {Math.abs(arqueo.totalDisponible - arqueo.saldo) > 1 && (
-                  <p className="w-full text-[11px] text-tinta-500">Diferencia con el saldo en cuentas: {pesos(arqueo.totalDisponible - arqueo.saldo)} (registros sin cuenta asignada o traslados/retiros).</p>
-                )}
+                <p className="w-full text-[11px] text-tinta-500">Bolsillos + disponible = {pesos(arqueo.saldo)}, el saldo real de tus cuentas.</p>
               </div>
             </section>
 
@@ -874,15 +987,15 @@ export default function Caja({ inventario = [], categorias = [] }) {
 
         {pestana === 'movimientos' && (
           <>
-            <p className="text-xs text-tinta-300">Mueve dinero entre cuentas (ej. consignar el efectivo en Nequi), registra un saldo inicial o un retiro. No cuentan como ventas ni como gastos.</p>
+            <p className="text-xs text-tinta-300">Mueve dinero entre cuentas (ej. consignar el efectivo en Nequi), registra un saldo inicial o un retiro, y mira lo que has movido entre bolsillos. No cuentan como ventas ni como gastos.</p>
             {ajustes.length === 0 ? <Vacio emoji="⇄" titulo="Sin movimientos de caja" texto="Aquí verás traslados entre cuentas, entradas y retiros." /> : (
               <ul className="divide-y divide-tinta-50 overflow-hidden rounded-3xl border-2 border-tinta-50">
                 {ajustes.filter((a) => !q || `${a.concepto}`.toLowerCase().includes(q)).map((a) => (
                   <li key={a.id} className="flex items-center gap-3 bg-white p-3">
-                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${a.tipo === 'egreso' ? 'bg-durazno-50 text-durazno-500' : a.tipo === 'ingreso' ? 'bg-menta-50 text-menta-600' : 'bg-lavanda-50 text-lavanda-600'}`}>{a.tipo === 'egreso' ? <TrendingDown className="h-5 w-5" /> : a.tipo === 'ingreso' ? <TrendingUp className="h-5 w-5" /> : <ArrowLeftRight className="h-5 w-5" />}</span>
+                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${a.tipo === 'egreso' ? 'bg-durazno-50 text-durazno-500' : a.tipo === 'ingreso' ? 'bg-menta-50 text-menta-600' : a.tipo === 'bolsillo' ? 'bg-chicle-50 text-chicle-500' : 'bg-lavanda-50 text-lavanda-600'}`}>{a.tipo === 'egreso' ? <TrendingDown className="h-5 w-5" /> : a.tipo === 'ingreso' ? <TrendingUp className="h-5 w-5" /> : a.tipo === 'bolsillo' ? <PiggyBank className="h-5 w-5" /> : <ArrowLeftRight className="h-5 w-5" />}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-tinta">{a.concepto}</p>
-                      <p className="text-[11px] text-tinta-300">{fechaCorta(fechaMs(a.fecha))} · {a.tipo === 'traslado' ? `${a.cuenta} → ${a.cuentaDestino}` : `${a.tipo === 'ingreso' ? 'Entrada a' : 'Retiro de'} ${a.cuenta}`}</p>
+                      <p className="text-[11px] text-tinta-300">{fechaCorta(fechaMs(a.fecha))} · {a.tipo === 'bolsillo' ? `Bolsillos: ${a.origen === LIBRE ? 'Disponible' : a.origen} → ${a.destino === LIBRE ? 'Disponible' : a.destino}` : a.tipo === 'traslado' ? `${a.cuenta} → ${a.cuentaDestino}` : `${a.tipo === 'ingreso' ? 'Entrada a' : 'Retiro de'} ${a.cuenta}`}</p>
                     </div>
                     <p className="font-display text-base font-bold text-tinta">{pesos(a.valor)}</p>
                     <MenuPuntos acciones={[{ texto: 'Eliminar', icono: Trash2, peligro: true, onClick: () => eliminar(COL_AJUSTES, a, 'El movimiento') }]} />
@@ -895,15 +1008,16 @@ export default function Caja({ inventario = [], categorias = [] }) {
       </div>
 
       {modal?.tipo === 'pagos' && <FormularioPagos venta={modal.dato} cuentas={cuentas} onClose={cerrar} />}
-      {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} categorias={categorias} cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} categorias={categorias} cuentas={cuentas} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {autorizando && (
         <ModalAutorizacion titulo="Cancelar compra" textoConfirmar="Cancelar compra"
           mensaje={<>Compra de <strong>{resumenCompra(autorizando)}</strong> por <strong>{pesos(totalCompra(autorizando))}</strong>.{autorizando.stockCargado ? ' Las unidades que ya entraron al inventario se descontarán.' : ''}</>}
           onConfirmar={(datos) => ejecutarCancelacion(autorizando, datos)} onClose={() => setAutorizando(null)} />
       )}
-      {modal?.tipo === 'gasto' && <FormularioGasto gasto={modal.dato} cuentas={cuentas} categorias={categoriasGasto} onClose={cerrar} />}
+      {modal?.tipo === 'gasto' && <FormularioGasto gasto={modal.dato} cuentas={cuentas} categorias={categoriasGasto} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} onClose={cerrar} />}
-      {modal?.tipo === 'config' && <FormularioConfig config={config} onClose={cerrar} />}
+      {modal?.tipo === 'config' && <FormularioConfig config={config} bolsillos={arqueo.distribucion} onClose={cerrar} />}
+      {modal?.tipo === 'bolsillo' && <FormularioBolsillo bolsillos={arqueo.distribucion} libre={arqueo.libre} inicial={modal.dato} onClose={cerrar} />}
     </div>
   );
 }

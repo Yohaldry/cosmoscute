@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import CampoDireccion from '../../components/ui/CampoDireccion';
-import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas } from '../../lib/inventario';
 import { useConfigCaja } from '../../lib/caja';
-import { subtotalPedido, pesos } from '../../lib/finanzas';
+import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
 import { useSesionActual } from '../../lib/auth';
 import { numeroDePedido, formatoNumero } from '../../lib/numeroPedido';
@@ -185,6 +185,29 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     return () => unsubscribe();
   }, []);
 
+  // Una sola vez: las ventas cobradas antes de este cambio quedan con el costo de hoy guardado,
+  // y desde ahí sus números ya no cambian. Solo lo hace la administradora.
+  const costosRevisados = useRef(false);
+  useEffect(() => {
+    if (!esAdmin || costosRevisados.current || !pedidos.length || !inventario.length) return;
+    costosRevisados.current = true;
+    const faltan = pedidos.filter((p) => estaCobrado(p) && !p.costosFijados);
+    if (!faltan.length) return;
+    (async () => {
+      try {
+        for (let i = 0; i < faltan.length; i += 400) {
+          const lote = writeBatch(db);
+          for (const p of faltan.slice(i, i + 400)) {
+            lote.update(doc(db, "pedidos", p.firebaseId), { productos: fijarCostosLineas(p.productos, inventario), costosFijados: true });
+          }
+          await lote.commit();
+        }
+      } catch (e) {
+        console.error("No se pudieron fijar los costos de las ventas anteriores:", e);
+      }
+    })();
+  }, [esAdmin, pedidos, inventario]);
+
   // Cargar inventario en tiempo real para opciones de edición
   useEffect(() => {
     const unsubscribeInv = onSnapshot(
@@ -292,6 +315,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         await descontarCombosPedido(pedido);
         marcas.combosDescontados = true;
         mensaje = "¡Pedido enviado y productos de los combos descontados del inventario!";
+      }
+
+      // Venta cobrada: se guarda el costo de cada producto de este momento, así las
+      // estadísticas de este pedido no cambian aunque después cambie el costo o el precio.
+      if (["pagado", "enviado"].includes(nuevoEstado) && inventario.length) {
+        datosExtra = { ...datosExtra, productos: fijarCostosLineas(datosExtra.productos || pedidoData.productos, inventario) };
+        marcas.costosFijados = true;
       }
 
       await updateDoc(pedidoRef, { estado: nuevoEstado, ...datosExtra, ...marcas });

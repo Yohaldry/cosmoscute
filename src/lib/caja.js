@@ -20,6 +20,7 @@ export function useConfigCaja() {
     setConfig({
       cuentas: d.cuentas?.length ? d.cuentas : CUENTAS_INICIALES,
       distribucion: d.distribucion?.length ? d.distribucion : DISTRIBUCION_INICIAL,
+      historialDistribucion: Array.isArray(d.historialDistribucion) ? d.historialDistribucion : [],
     });
   }, (e) => console.error('Error al cargar la configuración de caja:', e)), []);
   return config;
