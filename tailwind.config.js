@@ -50,6 +50,7 @@ export default {
         xs: '0 1px 3px rgba(0,0,0,0.07)',
       },
       keyframes: {
+        campana: { '0%, 60%, 100%': { transform: 'rotate(0)' }, '10%, 30%': { transform: 'rotate(14deg)' }, '20%, 40%': { transform: 'rotate(-14deg)' }, '50%': { transform: 'rotate(6deg)' } },
         'fade-in': { from: { opacity: 0 }, to: { opacity: 1 } },
         'fade-up': { from: { opacity: 0, transform: 'translateY(14px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
         'zoom-in': { from: { opacity: 0, transform: 'scale(.94)' }, to: { opacity: 1, transform: 'scale(1)' } },
@@ -68,6 +69,7 @@ export default {
         flotar: { '0%,100%': { transform: 'translateY(0) rotate(-4deg)' }, '50%': { transform: 'translateY(-12px) rotate(4deg)' } },
       },
       animation: {
+        campana: 'campana 2s ease-in-out infinite',
         'fade-in': 'fade-in .35s ease-out both',
         'fade-up': 'fade-up .5s cubic-bezier(.2,.8,.2,1) both',
         'zoom-in': 'zoom-in .25s cubic-bezier(.2,.8,.2,1) both',

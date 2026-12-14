@@ -7,7 +7,6 @@ import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
-import { useAvisosSocio, ListaAvisos } from './AvisosSocio';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import { leerPedidosDe, POR_RECIBIR } from '../../lib/socios';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
@@ -198,13 +197,11 @@ function Contenido() {
   const { usuario, perfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('mayorista');
   const [vista, setVista] = useState('catalogo');
-  const nAvisos = useAvisosSocio().avisos.filter((a) => a.pedido._rol === 'mayorista').length;
   return (
     <>
-      <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['avisos', `🔔 Avisos${nAvisos ? ` (${nAvisos})` : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
       {vista === 'catalogo' && <Catalogo catalogo={catalogo} perfil={perfil} uid={usuario.uid} />}
       {vista === 'pedidos' && <Pedidos uid={usuario.uid} />}
-      {vista === 'avisos' && <ListaAvisos rol="mayorista" />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosMayorista} />}
     </>
   );

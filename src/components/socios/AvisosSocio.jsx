@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { notificar } from '../ui/Notificaciones';
-import { leerPedidosDe, guardarAvisosVistos } from '../../lib/socios';
+import { leerPedidosDe, guardarAvisosVistos, fechaDe } from '../../lib/socios';
 import { numeroDePedido } from '../../lib/numeroPedido';
 import { formatearPrecio } from '../../lib/tienda';
 
@@ -10,7 +12,7 @@ import { formatearPrecio } from '../../lib/tienda';
 // pedidos. Se revisa cada minuto con la página abierta. Lo ya visto se guarda en su
 // perfil, así el contador es el mismo en el celular y en el computador.
 
-const AvisosContext = createContext({ avisos: [], sinLeer: 0, marcarLeidos: () => {} });
+export const AvisosContext = createContext({ avisos: [], recientes: [], sinLeer: 0, marcarLeidos: () => {}, activo: false });
 const CADA_MS = 60 * 1000;
 
 function textoAviso(p, rol, nuevo) {
@@ -84,6 +86,18 @@ export function AvisosSocioProvider({ children }) {
     }
   }, [avisos]);
 
+  // Lo más reciente primero, leído o no, como la lista de notificaciones de una red social
+  const recientes = useMemo(() => [...pedidos]
+    .sort((a, b) => fechaDe(b) - fechaDe(a))
+    .slice(0, 30)
+    .map((p) => ({
+      id: `${p.firebaseId}:${p.estado}`,
+      pedido: p,
+      fecha: fechaDe(p),
+      noLeido: !!vistos && vistos[p.firebaseId] !== p.estado,
+      ...textoAviso(p, p._rol, !['pagado', 'enviado', 'cancelado'].includes(p.estado)),
+    })), [pedidos, vistos]);
+
   const marcarLeidos = useCallback(() => {
     if (!uid || !avisos.length) return;
     const nuevos = { ...(vistos || {}), ...Object.fromEntries(pedidos.map((p) => [p.firebaseId, p.estado])) };
@@ -91,36 +105,98 @@ export function AvisosSocioProvider({ children }) {
     guardarAvisosVistos(uid, nuevos).catch(() => {});
   }, [uid, avisos.length, vistos, pedidos]);
 
-  const valor = useMemo(() => ({ avisos, sinLeer: avisos.length, marcarLeidos, revisar }), [avisos, marcarLeidos, revisar]);
+  const activo = !!uid && (esMayorista || esDropshipper);
+  const valor = useMemo(() => ({ avisos, recientes, sinLeer: avisos.length, marcarLeidos, revisar, activo }), [avisos, recientes, marcarLeidos, revisar, activo]);
   return <AvisosContext.Provider value={valor}>{children}</AvisosContext.Provider>;
 }
 
 export const useAvisosSocio = () => useContext(AvisosContext);
 
-/** Globito rojo con el número de avisos sin leer. */
+/** Globito verde con el número de avisos sin leer. */
 export function Contador({ n, className = '' }) {
   if (!n) return null;
-  return <span className={`grid min-w-[1.25rem] place-items-center rounded-full bg-chicle-500 px-1 text-[10px] font-black leading-5 text-white ring-2 ring-white ${className}`} aria-label={`${n} notificaciones nuevas`}>{n > 9 ? '9+' : n}</span>;
+  return <span className={`grid min-w-[1.25rem] place-items-center rounded-full bg-menta-500 px-1 text-[10px] font-black leading-5 text-white ring-2 ring-white ${className}`} aria-label={`${n} notificaciones nuevas`}>{n > 9 ? '9+' : n}</span>;
 }
 
-/** Lista de notificaciones (se marcan como leídas al verlas). */
-export function ListaAvisos({ rol }) {
-  const { avisos, marcarLeidos } = useAvisosSocio();
-  const propios = avisos.filter((a) => !rol || a.pedido._rol === rol);
-  const [mostrados] = useState(propios);
-  useEffect(() => { marcarLeidos(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!mostrados.length) return <p className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center text-sm text-tinta-300">No tienes notificaciones nuevas 🔔</p>;
+function hace(fecha) {
+  if (!fecha || Number.isNaN(fecha.getTime?.())) return '';
+  const min = Math.max(0, Math.round((Date.now() - fecha.getTime()) / 60000));
+  if (min < 1) return 'Ahora';
+  if (min < 60) return `Hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `Hace ${h} h`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `Hace ${d} ${d === 1 ? 'día' : 'días'}`;
+  return fecha.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Campana de notificaciones del encabezado (solo socios). Al abrirla se marcan como
+ * leídas y el número desaparece hasta que llegue algo nuevo.
+ */
+export function CampanaAvisos() {
+  const { recientes, sinLeer, marcarLeidos, activo } = useAvisosSocio();
+  const [abierta, setAbierta] = useState(false);
+  const [resaltar, setResaltar] = useState(() => new Set());
+  const caja = useRef(null);
+  const ir = useNavigate();
+
+  useEffect(() => {
+    if (!abierta) return undefined;
+    const fuera = (e) => { if (caja.current && !caja.current.contains(e.target)) setAbierta(false); };
+    const tecla = (e) => { if (e.key === 'Escape') setAbierta(false); };
+    document.addEventListener('pointerdown', fuera);
+    window.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('pointerdown', fuera); window.removeEventListener('keydown', tecla); };
+  }, [abierta]);
+
+  // Si llegan avisos nuevos con la campana abierta, también se dan por vistos
+  useEffect(() => { if (abierta && sinLeer) { setResaltar((r) => new Set([...r, ...recientes.filter((a) => a.noLeido).map((a) => a.id)])); marcarLeidos(); } }, [abierta, sinLeer, recientes, marcarLeidos]);
+
+  if (!activo) return null;
+
+  const alternar = () => {
+    if (!abierta) setResaltar(new Set(recientes.filter((a) => a.noLeido).map((a) => a.id)));
+    setAbierta((v) => !v);
+  };
+
   return (
-    <ul className="space-y-2">
-      {mostrados.map((a) => (
-        <li key={a.id} className="flex gap-3 rounded-3xl border-2 border-lavanda-200 bg-lavanda-50 p-3 animate-fade-up">
-          <span className="text-2xl" aria-hidden="true">{a.icono}</span>
-          <div className="min-w-0">
-            <p className="font-bold text-tinta">{a.titulo}</p>
-            <p className="text-sm text-tinta-600">{a.texto}</p>
+    <div ref={caja} className="relative">
+      <button type="button" onClick={alternar} aria-label={sinLeer ? `Notificaciones: ${sinLeer} nuevas` : 'Notificaciones'} aria-expanded={abierta}
+        className={`relative grid h-11 w-11 place-items-center rounded-2xl border-2 border-tinta bg-white text-tinta shadow-sticker-sm transition hover:-translate-y-0.5 hover:shadow-sticker active:translate-y-0 ${abierta ? 'bg-lavanda-50' : ''}`}>
+        <Bell className={`h-5 w-5 ${sinLeer ? 'animate-campana origin-top' : ''}`} />
+        <Contador n={sinLeer} className="absolute -right-2 -top-2" />
+      </button>
+
+      {abierta && (
+        <div role="dialog" aria-label="Notificaciones"
+          className="fixed inset-x-3 top-[4.75rem] z-[60] overflow-hidden rounded-3xl border-2 border-tinta bg-white shadow-flotante animate-fade-up sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+0.6rem)] sm:w-96">
+          <div className="flex items-center justify-between border-b border-tinta-50 px-4 py-3">
+            <p className="font-display text-lg font-bold text-tinta">Notificaciones</p>
+            <Bell className="h-4 w-4 text-lavanda-500" />
           </div>
-        </li>
-      ))}
-    </ul>
+          <ul className="scroll-suave max-h-[65vh] overflow-y-auto py-1">
+            {recientes.length === 0 && <li className="px-4 py-10 text-center text-sm text-tinta-300">Aún no tienes notificaciones 🔔</li>}
+            {recientes.map((a) => {
+              const nueva = resaltar.has(a.id);
+              return (
+                <li key={a.id}>
+                  <button type="button" onClick={() => { setAbierta(false); ir(a.pedido._rol === 'mayorista' ? '/mayorista' : '/dropshipping'); }}
+                    className={`flex w-full gap-3 px-3 py-2.5 text-left transition hover:bg-lavanda-50 ${nueva ? 'bg-menta-50/70' : ''}`}>
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-lavanda-100 text-xl" aria-hidden="true">{a.icono}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-tinta">{a.titulo}</span>
+                      <span className="block text-xs leading-snug text-tinta-500">{a.texto}</span>
+                      <span className={`mt-0.5 block text-[11px] font-bold ${nueva ? 'text-menta-600' : 'text-tinta-300'}`}>{hace(a.fecha)}</span>
+                    </span>
+                    {nueva && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-menta-500" aria-label="Nueva" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
