@@ -4,7 +4,6 @@ import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import { notificar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
-import { useAvisosSocio, ListaAvisos } from './AvisosSocio';
 import DatosBancarios, { useDatosBancarios, AvisoDatosBancarios } from './DatosBancarios';
 import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, POR_RECIBIR, fechaDe } from '../../lib/socios';
 import { guardarPerfil } from '../../lib/clientes';
@@ -242,12 +241,11 @@ function Contenido() {
   const catalogo = useCatalogoSocio('dropshipping');
   const [vista, setVista] = useState('tienda');
   const banco = useDatosBancarios(usuario.uid);
-  const nDrop = useAvisosSocio().avisos.filter((a) => a.pedido._rol === 'dropshipping').length;
   const slug = perfil?.tiendaSlug;
   const irABanco = () => setVista('banco');
   return (
     <>
-      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['avisos', `🔔 Avisos${nDrop ? ` (${nDrop})` : ''}`], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.completos ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.completos ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
       {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
         <>
           {!banco.completos && <div className="mb-4"><AvisoDatosBancarios onCompletar={irABanco} /></div>}
@@ -255,7 +253,6 @@ function Contenido() {
         </>
       ) : banco.completos ? <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} /> : <AvisoDatosBancarios onCompletar={irABanco} />)}
       {vista === 'banco' && (banco.cargando ? <div className="esqueleto h-40" /> : <DatosBancarios uid={usuario.uid} perfil={perfil} inicial={banco.datos} onGuardado={() => { banco.recargar(); setVista('tienda'); }} />)}
-      {vista === 'avisos' && <ListaAvisos rol="dropshipping" />}
       {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosDropshipping} />}
     </>

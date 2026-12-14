@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import { X, UserRound, Package, Rocket, LogOut, ChevronRight, Handshake } from 'lucide-react';
 import { useSesionCliente } from './SesionCliente';
 import { Avatar } from './PerfilCliente';
-import { useAvisosSocio, Contador } from '../socios/AvisosSocio';
 
 /** Menú lateral (hamburguesa) de los socios: perfil, paneles y postulaciones. */
 export default function MenuCliente({ abierto: pedido, onClose }) {
@@ -13,8 +12,6 @@ export default function MenuCliente({ abierto: pedido, onClose }) {
   useEffect(() => { const id = requestAnimationFrame(() => requestAnimationFrame(() => setMontado(true))); return () => cancelAnimationFrame(id); }, []);
   const abierto = pedido && montado;
   const { usuario, perfil, abrirPerfil, salir, esMayorista, esDropshipper } = useSesionCliente();
-  const { avisos } = useAvisosSocio();
-  const nAvisos = (rol) => avisos.filter((a) => a.pedido._rol === rol).length;
 
   useEffect(() => {
     if (!abierto) return undefined;
@@ -23,7 +20,7 @@ export default function MenuCliente({ abierto: pedido, onClose }) {
     return () => window.removeEventListener('keydown', tecla);
   }, [abierto, onClose]);
 
-  const Opcion = ({ icono: Icono, titulo, sub, onClick, to, avisos: n = 0 }) => {
+  const Opcion = ({ icono: Icono, titulo, sub, onClick, to }) => {
     const contenido = (
       <>
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-lavanda-100 text-lavanda-600"><Icono className="h-5 w-5" /></span>
@@ -31,7 +28,6 @@ export default function MenuCliente({ abierto: pedido, onClose }) {
           <span className="block font-display text-sm font-semibold text-tinta">{titulo}</span>
           {sub && <span className="block text-xs text-tinta-300">{sub}</span>}
         </span>
-        <Contador n={n} />
         <ChevronRight className="h-4 w-4 text-tinta-300" />
       </>
     );
@@ -61,8 +57,8 @@ export default function MenuCliente({ abierto: pedido, onClose }) {
         </div>
 
         <nav className="scroll-suave flex-1 space-y-1 overflow-y-auto p-3">
-          {esMayorista && <Opcion icono={Package} titulo="Panel mayorista" sub="Precios al por mayor y tus pedidos" to="/mayorista" avisos={nAvisos('mayorista')} />}
-          {esDropshipper && <Opcion icono={Rocket} titulo="Panel dropshipping" sub="Tu tienda, tu link y tu billetera" to="/dropshipping" avisos={nAvisos('dropshipping')} />}
+          {esMayorista && <Opcion icono={Package} titulo="Panel mayorista" sub="Precios al por mayor y tus pedidos" to="/mayorista" />}
+          {esDropshipper && <Opcion icono={Rocket} titulo="Panel dropshipping" sub="Tu tienda, tu link y tu billetera" to="/dropshipping" />}
           <Opcion icono={UserRound} titulo="Mi perfil" sub="Datos, foto y direcciones" onClick={() => { onClose(); abrirPerfil(); }} />
           {(!esMayorista || !esDropshipper) && <Opcion icono={Handshake} titulo="Trabaja con nosotros" sub="Postulaciones a mayorista y dropshipping" to="/trabaja-con-nosotros" />}
         </nav>
