@@ -4,7 +4,7 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
 import Notificaciones from './components/ui/Notificaciones';
-import Nevada from './components/ui/Nevada';
+import EfectosTemporada from './components/ui/EfectosTemporada';
 import { CartProvider } from './components/cartcontent/CartContext';
 import { SesionClienteProvider } from './components/cliente/SesionCliente';
 import { AvisosSocioProvider } from './components/socios/AvisosSocio';
@@ -72,7 +72,7 @@ export default function App() {
       <AvisosSocioProvider>
         <ContadorVisitas />
         <Notificaciones />
-        <Nevada />
+        <EfectosTemporada />
         <SiFalla>
         <Routes>
           {/* Tienda pública: encabezado, menú móvil, pie de página y carrito compartidos */}
