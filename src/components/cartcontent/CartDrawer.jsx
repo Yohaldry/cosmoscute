@@ -226,7 +226,7 @@ export default function CartDrawer() {
   // Ruta de la vista de detalle de un producto del carrito (los combos no tienen).
   const rutaDe = (item) => {
     if (String(item.id).startsWith('combo-')) return null;
-    if (item.tiendaDrop?.slug) return `/t/${item.tiendaDrop.slug}`;
+    if (item.tiendaDrop?.slug) return `/t/${item.tiendaDrop.slug}?p=${encodeURIComponent(item.id)}`;
     return `/producto/${item.id}`;
   };
   const verProducto = (item) => {

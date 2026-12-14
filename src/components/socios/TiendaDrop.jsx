@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { Plus, Search, Store } from 'lucide-react';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { Plus, Minus, Search, Store, ShoppingBag } from 'lucide-react';
+import { FichaProductoSocio } from './comun';
 import { useCart } from '../cartcontent/CartContext';
 import { leerTiendaDrop } from '../../lib/socios';
 import { obtenerCatalogo, formatearPrecio, disponiblesDe } from '../../lib/tienda';
@@ -13,6 +14,8 @@ const unidades = (p) => disponiblesDe(p);
 export default function TiendaDrop() {
   const { slug } = useParams();
   const { addToCart } = useCart();
+  const [params, setParams] = useSearchParams();
+  const [cantidad, setCantidad] = useState(1);
   const [tienda, setTienda] = useState(undefined);
   const [catalogo, setCatalogo] = useState([]);
   const [texto, setTexto] = useState('');
@@ -45,12 +48,16 @@ export default function TiendaDrop() {
     );
   }
 
-  const agregar = (p) => addToCart({
+  const viendo = productos.find((p) => p.id === params.get('p')) || null;
+  const abrir = (p) => { setCantidad(1); setParams({ p: p.id }); };
+  const cerrar = () => setParams({}, { replace: true });
+
+  const agregar = (p, opciones) => addToCart({
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
     udisponibles: p.udisponibles, reservado: p.reservado,
     tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre },
-  });
+  }, opciones);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6">
@@ -78,12 +85,12 @@ export default function TiendaDrop() {
             const agotado = unidades(p) <= 0;
             return (
               <article key={p.id} className="flex flex-col rounded-3xl border-2 border-tinta-50 bg-white p-2.5 transition hover:-translate-y-0.5 hover:shadow-papel">
-                <div className="relative aspect-square overflow-hidden rounded-2xl bg-lavanda-50">
+                <button type="button" onClick={() => abrir(p)} className="relative block aspect-square overflow-hidden rounded-2xl bg-lavanda-50" aria-label={`Ver ${p.nombre}`}>
                   <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 400)} alt={p.nombre} loading="lazy" className={`h-full w-full object-cover ${agotado ? 'opacity-50 grayscale' : ''}`} />
                   {agotado && <span className="absolute left-2 top-2 rounded-full bg-chicle-500 px-2 py-0.5 text-[10px] font-black uppercase text-white">Agotado</span>}
-                </div>
+                </button>
                 <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-lavanda-500">{p.categoria}</p>
-                <h3 className="line-clamp-2 flex-1 font-display text-sm font-semibold leading-snug text-tinta">{p.nombre}</h3>
+                <button type="button" onClick={() => abrir(p)} className="line-clamp-2 flex-1 text-left font-display text-sm font-semibold leading-snug text-tinta hover:text-lavanda-600">{p.nombre}</button>
                 <div className="mt-2 flex items-center justify-between">
                   <span className="font-display text-lg font-bold text-tinta">{formatearPrecio(p.precioDrop)}</span>
                   <button onClick={() => agregar(p)} disabled={agotado} className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-lavanda-500 text-white shadow-sticker-sm transition active:translate-y-0.5 disabled:opacity-40" aria-label={`Agregar ${p.nombre} al carrito`}>
@@ -95,6 +102,22 @@ export default function TiendaDrop() {
           })}
         </div>
       )}
+      {viendo && (() => {
+        const stock = unidades(viendo);
+        return (
+          <FichaProductoSocio producto={viendo} precio={viendo.precioDrop} etiquetaPrecio="Precio" paraCliente onClose={cerrar}
+            pie={stock ? (
+              <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center rounded-xl border-2 border-tinta-100">
+                  <button onClick={() => setCantidad((c) => Math.max(1, c - 1))} disabled={cantidad <= 1} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
+                  <span className="w-9 text-center font-black">{cantidad}</span>
+                  <button onClick={() => setCantidad((c) => Math.min(stock, c + 1))} disabled={cantidad >= stock} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
+                </div>
+                <button onClick={async () => { await agregar(viendo, { cantidad }); cerrar(); }} className="btn-primario flex-1 py-3"><ShoppingBag className="h-4 w-4" /> Agregar · {formatearPrecio(cantidad * viendo.precioDrop)}</button>
+              </div>
+            ) : <p className="text-center text-sm font-bold text-chicle-600">Producto agotado</p>} />
+        );
+      })()}
       <p className="mt-8 text-center text-xs text-tinta-300">Pedidos despachados por Cosmos Cute 🪐 · Pagos y entregas coordinados por WhatsApp</p>
     </div>
   );

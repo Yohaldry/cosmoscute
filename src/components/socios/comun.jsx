@@ -52,7 +52,7 @@ export function Terminos({ texto }) {
 const fotosDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof v === 'string' && v.startsWith('http') && arr.indexOf(v) === i);
 
 /** Ficha ampliada de un producto para el socio: fotos grandes, descripción y precios. */
-export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', onClose, pie }) {
+export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', onClose, pie, precio, paraCliente = false }) {
   const fotos = fotosDe(p);
   const [activa, setActiva] = useState(0);
   const [zoom, setZoom] = useState(false);
@@ -75,9 +75,9 @@ export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', 
           </div>
         )}
         <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-          <p><span className="block text-xs font-bold uppercase text-tinta-300">{etiquetaPrecio}</span><strong className="font-display text-3xl text-lavanda-600">{formatearPrecio(p.precioSocio)}</strong></p>
-          <p className="pb-1 text-sm text-tinta-400">Precio web <span className="line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>
-          <p className={`pb-1 text-sm font-bold ${stock ? 'text-menta-600' : 'text-chicle-600'}`}>{stock ? `${stock} disponibles` : 'Agotado'}</p>
+          <p><span className="block text-xs font-bold uppercase text-tinta-300">{etiquetaPrecio}</span><strong className="font-display text-3xl text-lavanda-600">{formatearPrecio(precio ?? p.precioSocio)}</strong></p>
+          {!paraCliente && <p className="pb-1 text-sm text-tinta-400">Precio web <span className="line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>}
+          <p className={`pb-1 text-sm font-bold ${stock ? 'text-menta-600' : 'text-chicle-600'}`}>{!stock ? 'Agotado' : paraCliente ? (stock <= 3 ? `¡${stock === 1 ? 'Queda 1' : `Quedan ${stock}`}!` : 'Disponible') : `${stock} disponibles`}</p>
         </div>
         {p.descripcion && <p className="whitespace-pre-line rounded-2xl bg-papel p-4 text-sm leading-6 text-tinta-700">{p.descripcion}</p>}
       </div>

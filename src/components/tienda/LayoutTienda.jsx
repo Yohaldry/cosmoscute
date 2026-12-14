@@ -77,7 +77,7 @@ function BotonCuenta() {
   );
 }
 
-function Encabezado() {
+function Encabezado({ modoDrop = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [texto, setTexto] = useState('');
@@ -102,9 +102,14 @@ function Encabezado() {
   return (
     <header className={`sticky top-0 z-40 transition-all duration-300 ${scroll ? 'bg-papel/85 shadow-papel backdrop-blur-xl' : 'bg-papel'}`}>
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:gap-6 lg:py-3">
-        <Link to="/" className="group shrink-0" aria-label="Ir al inicio">
-          <Logo tamano="md" subtitulo="papelería cute · universo" />
-        </Link>
+        {modoDrop
+          ? <div className="shrink-0"><Logo tamano="md" subtitulo="papelería cute · universo" /></div>
+          : (
+            <Link to="/" className="group shrink-0" aria-label="Ir al inicio">
+              <Logo tamano="md" subtitulo="papelería cute · universo" />
+            </Link>
+          )}
+        {modoDrop ? <div className="ml-auto"><BotonCarrito /></div> : (<>
 
         <nav className="ml-2 hidden items-center gap-1 lg:flex">
           {ENLACES.map((e) => (
@@ -143,6 +148,7 @@ function Encabezado() {
           <CampanaAvisos />
           <BotonCuenta />
         </div>
+        </>)}
       </div>
       <div className="h-1 w-full bg-gradient-to-r from-lavanda-300 via-chicle-300 to-lavanda-400" />
     </header>
@@ -150,8 +156,9 @@ function Encabezado() {
 }
 
 /* Barra de navegación inferior para teléfonos */
-function NavegacionMovil() {
+function NavegacionMovil({ modoDrop = false }) {
   const { totalItems, setIsCartOpen, pulsoCarrito } = useCart();
+  if (modoDrop) return null;
   const item = 'flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold font-display transition';
   const clase = ({ isActive }) => `${item} ${isActive ? 'text-lavanda-600' : 'text-tinta-300'}`;
   return (
@@ -172,6 +179,23 @@ function NavegacionMovil() {
         <a href={enlaceWhatsApp()} target="_blank" rel="noopener noreferrer" className={`${item} text-tinta-300`}><MessageCircle className="h-5 w-5" />Ayuda</a>
       </div>
     </nav>
+  );
+}
+
+/* Botón fijo del carrito para la tienda de un dropshipper (en el celular) */
+function CarritoFlotante() {
+  const { totalItems, totalPrice, setIsCartOpen, pulsoCarrito } = useCart();
+  if (!totalItems) return null;
+  return (
+    <button onClick={() => setIsCartOpen(true)} aria-label="Abrir carrito"
+      className="fixed inset-x-4 bottom-4 z-40 flex items-center gap-3 rounded-3xl border-2 border-tinta bg-lavanda-500 px-4 py-3 text-white shadow-flotante sm:hidden">
+      <span key={pulsoCarrito} className="relative grid h-10 w-10 place-items-center rounded-2xl bg-white/20 animate-pop">
+        <ShoppingBag className="h-5 w-5" />
+        <span className="absolute -right-2 -top-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-tinta px-1 text-[11px] font-black">{totalItems}</span>
+      </span>
+      <span className="flex-1 text-left font-display text-base font-bold">Ver carrito</span>
+      {typeof totalPrice === 'number' && <span className="font-display text-base font-bold">${Math.round(totalPrice).toLocaleString('es-CO')}</span>}
+    </button>
   );
 }
 
@@ -240,11 +264,13 @@ export function CargandoTienda() {
 
 export default function LayoutTienda() {
   const { pathname } = useLocation();
+  // El link de un dropshipper protege su venta: sin enlaces que lleven al resto de Cosmos Cute
+  const modoDrop = pathname.startsWith('/t/');
   return (
     <div className="bg-estrellas-lila flex min-h-screen flex-col bg-papel">
       <ScrollArriba />
-      <Cinta />
-      <Encabezado />
+      {!modoDrop && <Cinta />}
+      <Encabezado modoDrop={modoDrop} />
       <main className="flex-1">
         <Suspense fallback={<CargandoTienda />}>
           {/* key: cada vista entra con una transición suave */}
@@ -253,8 +279,9 @@ export default function LayoutTienda() {
           </div>
         </Suspense>
       </main>
-      <PieDePagina />
-      <NavegacionMovil />
+      {!modoDrop && <PieDePagina />}
+      <NavegacionMovil modoDrop={modoDrop} />
+      {modoDrop && <CarritoFlotante />}
       <Suspense fallback={null}>
         <CartDrawer />
       </Suspense>
