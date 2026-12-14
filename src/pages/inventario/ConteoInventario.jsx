@@ -36,8 +36,8 @@ function resumenDe(items) {
 
 function Miniatura({ src, nombre }) {
   return src
-    ? <img src={optimizarImg(src, 96)} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-2xl border border-tinta-50 bg-white object-contain" />
-    : <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-lavanda-50 text-lg" aria-label={nombre}>🪐</span>;
+    ? <img src={optimizarImg(src, 96)} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-xl border border-tinta-50 bg-white object-contain sm:h-12 sm:w-12 sm:rounded-2xl" />
+    : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-lavanda-50 text-lg sm:h-12 sm:w-12 sm:rounded-2xl" aria-label={nombre}>🪐</span>;
 }
 
 function Chip({ children, tono }) {
@@ -49,7 +49,7 @@ function Filtros({ opciones, activo, onCambiar }) {
     <div className="scroll-suave -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
       {opciones.map(([id, texto]) => (
         <button key={id} type="button" onClick={() => onCambiar(id)}
-          className={`shrink-0 rounded-2xl px-3 py-1.5 text-xs font-bold transition ${activo === id ? "bg-lavanda-500 text-white shadow" : "bg-white text-tinta-500 ring-1 ring-tinta-100 hover:bg-lavanda-50"}`}>
+          className={`shrink-0 rounded-2xl px-2.5 py-1 text-[11px] font-bold transition sm:px-3 sm:py-1.5 sm:text-xs ${activo === id ? "bg-lavanda-500 text-white shadow" : "bg-white text-tinta-500 ring-1 ring-tinta-100 hover:bg-lavanda-50"}`}>
           {texto}
         </button>
       ))}
@@ -70,6 +70,9 @@ function ConteoEnCurso({ inventario, onSalir }) {
   const [filtro, setFiltro] = useState("pendientes");
   const [categoria, setCategoria] = useState("todas");
   const [guardando, setGuardando] = useState(false);
+  // Lo que se marca en "Pendientes" se queda a la vista hasta cambiar de filtro (para poder escribir la cantidad)
+  const [aLaVista, setALaVista] = useState(() => new Set());
+  const cambiarFiltro = (f) => { setFiltro(f); setALaVista(new Set()); };
 
   // Se empieza el borrador al abrir la vista
   useEffect(() => {
@@ -84,12 +87,12 @@ function ConteoEnCurso({ inventario, onSalir }) {
     String(a.categoria || "").localeCompare(String(b.categoria || "")) || String(a.nombre || "").localeCompare(String(b.nombre || ""))), [inventario]);
   const categorias = useMemo(() => [...new Set(productos.map((p) => p.categoria || "Sin categoría"))], [productos]);
 
-  const marcar = (p, estado, fisico) => setBorrador((b) => {
+  const marcar = (p, estado, fisico) => { setALaVista((v) => (v.has(p.id) ? v : new Set(v).add(p.id))); setBorrador((b) => {
     const actual = { ...(b?.marcas || {}) };
     if (estado === null) delete actual[p.id];
     else actual[p.id] = { estado, sistema: unidadesDe(p), fisico: estado === "completo" ? unidadesDe(p) : fisico };
     return { ...b, marcas: actual };
-  });
+  }); };
 
   const revisados = Object.keys(marcas).filter((id) => productos.some((p) => p.id === id)).length;
   const completos = Object.values(marcas).filter((m) => m.estado === "completo").length;
@@ -98,7 +101,7 @@ function ConteoEnCurso({ inventario, onSalir }) {
 
   const visibles = productos.filter((p) => {
     const m = marcas[p.id];
-    if (filtro === "pendientes" && m) return false;
+    if (filtro === "pendientes" && m && !aLaVista.has(p.id)) return false;
     if (filtro === "completos" && m?.estado !== "completo") return false;
     if (filtro === "incompletos" && m?.estado !== "incompleto") return false;
     if (categoria !== "todas" && (p.categoria || "Sin categoría") !== categoria) return false;
@@ -150,23 +153,23 @@ function ConteoEnCurso({ inventario, onSalir }) {
   const avance = productos.length ? Math.round((revisados / productos.length) * 100) : 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="space-y-3 border-b border-tinta-50 bg-white p-4">
+    <div className="scroll-suave flex min-h-0 flex-1 flex-col overflow-y-auto bg-papel">
+      <div className="space-y-2 border-b border-tinta-50 bg-white p-3 sm:space-y-3 sm:p-4">
         <div className="flex items-center gap-3">
-          <button onClick={onSalir} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-tinta-50 text-tinta-500 hover:bg-tinta-100" aria-label="Volver al historial"><ArrowLeft className="h-5 w-5" /></button>
+          <button onClick={onSalir} className="grid h-9 w-9 shrink-0 place-items-center rounded-2xl bg-tinta-50 text-tinta-500 hover:bg-tinta-100" aria-label="Volver al historial"><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-display text-lg font-bold text-tinta">{tituloMes(new Date())}</h2>
-            <p className="text-xs text-tinta-300">Empezado {fechaHora(borrador?.inicio ? new Date(borrador.inicio) : new Date())} · se guarda en este dispositivo mientras cuentas</p>
+            <h2 className="truncate font-display text-base font-bold text-tinta sm:text-lg">{tituloMes(new Date())}</h2>
+            <p className="hidden text-xs text-tinta-300 sm:block">Empezado {fechaHora(borrador?.inicio ? new Date(borrador.inicio) : new Date())} · se guarda en este dispositivo mientras cuentas</p>
           </div>
         </div>
         <div>
-          <div className="mb-1 flex justify-between text-xs font-bold text-tinta-500">
+          <div className="mb-1 flex justify-between text-[11px] font-bold text-tinta-500 sm:text-xs">
             <span>{revisados} de {productos.length} revisados</span><span>{avance}%</span>
           </div>
-          <div className="h-2.5 overflow-hidden rounded-full bg-tinta-50">
+          <div className="h-2 overflow-hidden rounded-full bg-tinta-50">
             <div className="h-full rounded-full bg-gradient-to-r from-lavanda-400 to-chicle-400 transition-all" style={{ width: `${avance}%` }} />
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-1.5 flex flex-wrap gap-1">
             <Chip tono="bg-menta-50 text-menta-600"><CheckCircle2 className="h-3.5 w-3.5" /> {completos} completos</Chip>
             <Chip tono="bg-chicle-50 text-chicle-600"><XCircle className="h-3.5 w-3.5" /> {incompletos} incompletos</Chip>
             <Chip tono="bg-tinta-50 text-tinta-500"><CircleDashed className="h-3.5 w-3.5" /> {productos.length - revisados} pendientes</Chip>
@@ -174,13 +177,13 @@ function ConteoEnCurso({ inventario, onSalir }) {
         </div>
         <label className="relative block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
-          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, código o categoría…" className="campo pl-9" />
+          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre, código o categoría…" className="campo py-2 pl-9 text-sm" />
         </label>
-        <Filtros opciones={[["pendientes", "Pendientes"], ["incompletos", "Incompletos"], ["completos", "Completos"], ["todos", "Todos"]]} activo={filtro} onCambiar={setFiltro} />
+        <Filtros opciones={[["pendientes", "Pendientes"], ["incompletos", "Incompletos"], ["completos", "Completos"], ["todos", "Todos"]]} activo={filtro} onCambiar={cambiarFiltro} />
         {categorias.length > 1 && <Filtros opciones={[["todas", "Todas las categorías"], ...categorias.map((c) => [c, c])]} activo={categoria} onCambiar={setCategoria} />}
       </div>
 
-      <ul className="flex-1 space-y-2 p-3 sm:p-4">
+      <ul className="flex-1 space-y-1.5 p-2 sm:space-y-2 sm:p-4">
         {visibles.length === 0 && (
           <li className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center text-sm text-tinta-300">
             {filtro === "pendientes" && revisados === productos.length ? "¡Revisaste todos los productos! 🎉 Ya puedes guardar." : "No hay productos en esta vista."}
@@ -191,39 +194,35 @@ function ConteoEnCurso({ inventario, onSalir }) {
           const sistema = unidadesDe(p);
           const borde = m?.estado === "completo" ? "border-menta-300 bg-menta-50/60" : m?.estado === "incompleto" ? "border-chicle-300 bg-chicle-50/60" : "border-tinta-50 bg-white";
           return (
-            <li key={p.id} className={`rounded-3xl border-2 p-3 transition ${borde}`}>
-              <div className="flex items-center gap-3">
+            <li key={p.id} className={`rounded-2xl border-2 p-2 transition sm:rounded-3xl sm:p-3 ${borde}`}>
+              <div className="flex items-center gap-2 sm:gap-3">
                 <Miniatura src={p.img || p.image} nombre={p.nombre} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold text-tinta">{p.nombre}</p>
-                  <p className="truncate text-[11px] text-tinta-300"><span className="font-mono font-bold text-lavanda-500">{p.codigo || "Sin código"}</span> · {p.categoria || "Sin categoría"}</p>
+                  <p className="truncate text-sm font-bold text-tinta sm:text-base">{p.nombre}</p>
+                  <p className="truncate text-[10px] text-tinta-300 sm:text-[11px]"><span className="font-mono font-bold text-lavanda-500">{p.codigo || "Sin código"}</span> · {p.categoria || "Sin categoría"}</p>
                 </div>
-                <div className="shrink-0 text-center">
-                  <p className="text-[10px] font-bold uppercase text-tinta-300">Sistema</p>
-                  <p className="font-display text-xl font-bold text-tinta">{sistema}</p>
+                <div className="w-11 shrink-0 text-center">
+                  <p className="text-[9px] font-bold uppercase text-tinta-300">Sistema</p>
+                  <p className="font-display text-lg font-bold leading-none text-tinta">{sistema}</p>
                 </div>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => marcar(p, m?.estado === "completo" ? null : "completo")}
-                  className={`flex items-center justify-center gap-1.5 rounded-2xl border-2 py-2.5 text-sm font-bold transition ${m?.estado === "completo" ? "border-menta-500 bg-menta-500 text-white" : "border-menta-200 bg-white text-menta-600 hover:bg-menta-50"}`}>
-                  <CheckCircle2 className="h-4 w-4" /> Completo
+                <button type="button" onClick={() => marcar(p, m?.estado === "completo" ? null : "completo")} aria-label="Completo" title="Completo"
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 transition ${m?.estado === "completo" ? "border-menta-500 bg-menta-500 text-white" : "border-menta-200 bg-white text-menta-600 hover:bg-menta-50"}`}>
+                  <CheckCircle2 className="h-5 w-5" />
                 </button>
-                <button type="button" onClick={() => marcar(p, m?.estado === "incompleto" ? null : "incompleto", "")}
-                  className={`flex items-center justify-center gap-1.5 rounded-2xl border-2 py-2.5 text-sm font-bold transition ${m?.estado === "incompleto" ? "border-chicle-500 bg-chicle-500 text-white" : "border-chicle-200 bg-white text-chicle-600 hover:bg-chicle-50"}`}>
-                  <XCircle className="h-4 w-4" /> Incompleto
+                <button type="button" onClick={() => marcar(p, m?.estado === "incompleto" ? null : "incompleto", "")} aria-label="Incompleto" title="Incompleto"
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 transition ${m?.estado === "incompleto" ? "border-chicle-500 bg-chicle-500 text-white" : "border-chicle-200 bg-white text-chicle-600 hover:bg-chicle-50"}`}>
+                  <XCircle className="h-5 w-5" />
                 </button>
               </div>
               {m?.estado === "incompleto" && (
-                <label className="mt-2 flex items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-chicle-200">
-                  <span className="flex-1 text-sm font-bold text-chicle-600">¿Cuántas hay en físico?</span>
+                <label className="mt-1.5 flex items-center gap-2 rounded-xl bg-white p-1.5 pl-2.5 ring-1 ring-chicle-200">
+                  <span className="flex-1 text-xs font-bold text-chicle-600">¿Cuántas hay en físico?</span>
                   <input type="number" inputMode="numeric" min="0" autoFocus value={m.fisico ?? ""}
                     onChange={(e) => marcar(p, "incompleto", e.target.value === "" ? "" : Math.max(0, Math.floor(Number(e.target.value))))}
-                    className="campo w-24 text-center font-bold" placeholder="0" />
-                  {m.fisico !== "" && m.fisico != null && (
-                    <span className={`w-16 text-right text-xs font-black ${m.fisico - sistema < 0 ? "text-chicle-600" : "text-menta-600"}`}>
-                      {m.fisico - sistema > 0 ? "+" : ""}{m.fisico - sistema}
-                    </span>
-                  )}
+                    className="campo w-20 py-1.5 text-center font-bold" placeholder="0" />
+                  <span className={`w-12 text-right text-xs font-black ${m.fisico === "" || m.fisico == null ? "text-transparent" : m.fisico - sistema < 0 ? "text-chicle-600" : "text-menta-600"}`}>
+                    {m.fisico === "" || m.fisico == null ? "·" : `${m.fisico - sistema > 0 ? "+" : ""}${m.fisico - sistema}`}
+                  </span>
                 </label>
               )}
             </li>
@@ -231,10 +230,10 @@ function ConteoEnCurso({ inventario, onSalir }) {
         })}
       </ul>
 
-      <div className="sticky bottom-0 z-10 flex gap-2 border-t border-tinta-50 bg-white/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
-        <button type="button" onClick={descartar} className="btn bg-tinta-50 px-4 text-tinta-500 hover:bg-tinta-100">Descartar</button>
+      <div className="sticky bottom-0 z-10 flex gap-2 border-t border-tinta-50 bg-white/95 p-2 backdrop-blur sm:p-3">
+        <button type="button" onClick={descartar} className="btn bg-tinta-50 px-3 text-sm text-tinta-500 hover:bg-tinta-100 sm:px-4 sm:text-base">Descartar</button>
         <button type="button" onClick={guardar} disabled={guardando}
-          className="btn flex-1 bg-gradient-to-r from-lavanda-500 to-chicle-500 py-3 text-white shadow disabled:opacity-60">
+          className="btn flex-1 bg-gradient-to-r from-lavanda-500 to-chicle-500 py-2.5 text-sm text-white shadow disabled:opacity-60 sm:py-3 sm:text-base">
           <Save className="h-4 w-4" /> {guardando ? "Guardando…" : `Guardar inventario (${revisados}/${productos.length})`}
         </button>
       </div>
@@ -335,7 +334,7 @@ export default function InventarioDelMes({ inventario }) {
   const hechoEsteMes = (conteos || []).some((c) => { const f = fechaDe(c); return f && f.getMonth() === ahora.getMonth() && f.getFullYear() === ahora.getFullYear(); });
 
   return (
-    <div className="space-y-4 p-3 sm:p-5">
+    <div className="scroll-suave min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-5">
       <div className="bg-galaxia relative overflow-hidden rounded-4xl p-5 text-white shadow-flotante">
         <p className="text-xs font-bold uppercase tracking-wider text-white/70">Control mensual</p>
         <h2 className="mt-1 font-display text-2xl font-bold">📋 Inventario del mes</h2>
