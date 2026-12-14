@@ -7,6 +7,7 @@ import Notificaciones from './components/ui/Notificaciones';
 import Nevada from './components/ui/Nevada';
 import { CartProvider } from './components/cartcontent/CartContext';
 import { SesionClienteProvider } from './components/cliente/SesionCliente';
+import { AvisosSocioProvider } from './components/socios/AvisosSocio';
 import useContadorVisitas, { detectarFuente } from './pages/estadisticas_web/useContadorVisitas';
 import { usePresenciaTienda } from './lib/presencia';
 
@@ -68,6 +69,7 @@ export default function App() {
     <Router>
       <CartProvider>
       <SesionClienteProvider>
+      <AvisosSocioProvider>
         <ContadorVisitas />
         <Notificaciones />
         <Nevada />
@@ -91,6 +93,7 @@ export default function App() {
           <Route path="/admin" element={<Suspense fallback={<CargandoAdmin />}><AdminPanel /></Suspense>} />
         </Routes>
         </SiFalla>
+      </AvisosSocioProvider>
       </SesionClienteProvider>
       </CartProvider>
     </Router>

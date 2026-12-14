@@ -1,13 +1,13 @@
 // Mayoristas y dropshipping: postulaciones, socios (con su historial y pagos), precios especiales y términos.
 import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, doc, updateDoc, setDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store } from 'lucide-react';
+import { collection, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
 import { numeroDePedido } from '../../lib/numeroPedido';
-import { gananciaPedido, ESTADOS_PEDIDO, POR_RECIBIR, fechaDe, MINIMO_MAYORISTA } from '../../lib/sociosComun';
+import { gananciaPedido, ESTADOS_PEDIDO, POR_RECIBIR, fechaDe, MINIMO_MAYORISTA, abrirArchivo } from '../../lib/sociosComun';
 
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
 const num = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
@@ -123,6 +123,11 @@ function FichaSocio({ socio, precios }) {
   const [pedidos, setPedidos] = useState(null);
   const [pagos, setPagos] = useState([]);
   const [pagando, setPagando] = useState(false);
+  const [banco, setBanco] = useState(undefined);
+  useEffect(() => {
+    if (!abierta || !socio.dropshipper) return;
+    getDoc(doc(db, 'datos_bancarios', socio.id)).then((s) => setBanco(s.exists() ? s.data() : null)).catch(() => setBanco(null));
+  }, [abierta, socio.id, socio.dropshipper]);
 
   useEffect(() => {
     if (!abierta) return undefined;
@@ -177,6 +182,21 @@ function FichaSocio({ socio, precios }) {
               <span>Pagado <strong>{pesos(pagado)}</strong></span>
               <span className="font-bold text-lavanda-700">Disponible {pesos(ganado - pagado)}</span>
               <button onClick={() => setPagando(true)} className="btn-primario ml-auto py-1.5 text-xs"><Wallet className="h-3.5 w-3.5" /> Registrar pago</button>
+            </div>
+          )}
+          {socio.dropshipper && (
+            <div className="rounded-2xl border border-tinta-100 p-3 text-sm">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-tinta-300"><Landmark className="h-4 w-4" /> Datos bancarios para sus pagos</p>
+              {banco === undefined ? <div className="esqueleto h-10" /> : !banco ? (
+                <p className="font-semibold text-durazno-500">Aún no los ha registrado. No puede crear ni compartir su tienda hasta hacerlo.</p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span><strong>{banco.banco}</strong> · {banco.tipoCuenta}</span>
+                  <span className="font-mono font-bold">{banco.numero}</span>
+                  <span>{banco.titular} · {banco.tipoDocumento} {banco.documento}</span>
+                  {banco.certificado?.datos && <button onClick={() => abrirArchivo(banco.certificado.datos)} className="btn-fantasma ml-auto py-1 text-xs"><Eye className="h-3.5 w-3.5" /> Ver certificado</button>}
+                </div>
+              )}
             </div>
           )}
           <div>

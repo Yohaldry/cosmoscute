@@ -8,7 +8,7 @@ import Logo from "../components/ui/Logo";
 import { CieloEstrellado } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, Wallet, ShieldCheck, Crown, Handshake,
+  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, ClipboardCheck, Wallet, ShieldCheck, Crown, Handshake,
 } from "lucide-react";
 import { useSesionPanel, SesionContext, seccionPermitida, puedeRol } from "../lib/auth";
 import PantallaAcceso from "./acceso/PantallaAcceso";
@@ -22,6 +22,7 @@ const PanelDePedidos = lazyConReintento(() => import('./Pedidos/PanelDePedidos')
 const Movimientos = lazyConReintento(() => import('./movimientos/Movimientos'));
 const PedidosInternos = lazyConReintento(() => import('./pedidosinternos/PedidosInternos'));
 const Caja = lazyConReintento(() => import('./caja/Caja'));
+const InventarioDelMes = lazyConReintento(() => import('./inventario/ConteoInventario'));
 const MigrarImagenes = lazyConReintento(() => import("./MigrarImagenes"));
 const Equipo = lazyConReintento(() => import('./equipo/Equipo'));
 const Socios = lazyConReintento(() => import('./socios/Socios'));
@@ -495,15 +496,16 @@ function PanelAdmin({ sesion }) {
                 </div>
               )}
               {activeTab === "inventario-general" && (
-                <div className="flex shrink-0 gap-1 border-b border-tinta-50 bg-papel px-3 pt-2">
-                  {[["productos", "Productos", Package], ["combos", "Combos", Gift]].map(([id, texto, Icono]) => (
+                <div className="scroll-suave flex shrink-0 gap-1 overflow-x-auto border-b border-tinta-50 bg-papel px-3 pt-2">
+                  {[["productos", "Productos", Package], ["combos", "Combos", Gift], ["conteo", "Historial de inventario", ClipboardCheck]].map(([id, texto, Icono]) => (
                     <button key={id} onClick={() => { setVistaInventario(id); setAbrirNuevoCombo(false); }}
-                      className={`flex items-center gap-1.5 rounded-t-2xl border-2 border-b-0 px-4 py-2 text-sm font-bold transition ${vistaInventario === id ? "border-tinta/10 bg-white text-lavanda-600" : "border-transparent text-tinta-300 hover:text-tinta-500"}`}>
+                      className={`flex shrink-0 items-center gap-1.5 rounded-t-2xl border-2 border-b-0 px-4 py-2 text-sm font-bold transition ${vistaInventario === id ? "border-tinta/10 bg-white text-lavanda-600" : "border-transparent text-tinta-300 hover:text-tinta-500"}`}>
                       <Icono className="h-4 w-4" /> {texto}
                     </button>
                   ))}
                 </div>
               )}
+              {activeTab === "inventario-general" && vistaInventario === "conteo" && <InventarioDelMes inventario={inventario} />}
               {activeTab === "inventario-general" && vistaInventario === "combos" && (
                 <PedidosInternos key={abrirNuevoCombo ? "nuevo" : "lista"} inventario={inventario} modo="combos" abrirNuevoCombo={abrirNuevoCombo} />
               )}

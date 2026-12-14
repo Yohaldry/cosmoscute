@@ -71,3 +71,24 @@ export async function leerPagosDrop(uid) {
   const snap = await getDocs(query(collection(db, 'pagos_drop'), where('uid', '==', uid)));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
+
+// ───────── Datos bancarios del dropshipper (privados: solo él y el administrador) ─────────
+export const TIPOS_CUENTA = ['Ahorros', 'Corriente', 'Nequi', 'Daviplata'];
+
+export async function leerDatosBancarios(uid) {
+  const s = await getDoc(doc(db, 'datos_bancarios', uid));
+  return s.exists() ? s.data() : null;
+}
+
+export async function guardarDatosBancarios(uid, datos) {
+  await setDoc(doc(db, 'datos_bancarios', uid), { ...datos, uid, actualizado: serverTimestamp() });
+}
+
+/** Los pagos de ganancias exigen cuenta, titular y certificado bancario. */
+export const datosBancariosCompletos = (d) =>
+  !!(d && d.banco?.trim() && d.tipoCuenta && String(d.numero || '').trim() && d.titular?.trim() && String(d.documento || '').trim() && d.certificado?.datos);
+
+/** Guarda qué estado de cada pedido ya vio el socio (para sus notificaciones). */
+export async function guardarAvisosVistos(uid, vistos) {
+  await setDoc(doc(db, 'clientes', uid), { avisosVistos: vistos }, { merge: true });
+}

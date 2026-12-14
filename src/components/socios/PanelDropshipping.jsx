@@ -3,7 +3,9 @@ import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save 
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import { notificar } from '../ui/Notificaciones';
-import { useCatalogoSocio, Pestanas, Terminos, unidadesDe } from './comun';
+import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
+import { useAvisosSocio, ListaAvisos } from './AvisosSocio';
+import DatosBancarios, { useDatosBancarios, AvisoDatosBancarios } from './DatosBancarios';
 import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, POR_RECIBIR, fechaDe } from '../../lib/socios';
 import { guardarPerfil } from '../../lib/clientes';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
@@ -53,26 +55,34 @@ function CrearTienda({ perfil, uid, onCreada }) {
   );
 }
 
-function MiTienda({ slug, catalogo }) {
+function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco }) {
   const { productos, cargando } = catalogo;
   const [tienda, setTienda] = useState(null);
   const [precios, setPrecios] = useState({}); // { id: precio } (vacío = no está en la tienda)
   const [texto, setTexto] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [cambios, setCambios] = useState(false);
+  const [viendo, setViendo] = useState(null);
 
   useEffect(() => {
     leerTiendaDrop(slug).then((t) => { setTienda(t); setPrecios(Object.fromEntries(Object.entries(t?.productos || {}).map(([k, v]) => [k, String(v)]))); });
   }, [slug]);
 
-  const errores = useMemo(() => productos.filter((p) => precios[p.id] && Number(precios[p.id]) < p.precioSocio).map((p) => p.id), [productos, precios]);
-  const enTienda = Object.values(precios).filter((v) => Number(v) > 0).length;
+  // Un producto está en la tienda mientras su interruptor esté prendido, aunque el precio quede vacío al escribirlo
+  const errores = useMemo(() => productos.filter((p) => p.id in precios && (!Number(precios[p.id]) || Number(precios[p.id]) < p.precioSocio)).map((p) => p.id), [productos, precios]);
+  const enTienda = productos.filter((p) => p.id in precios).length;
 
   const cambiarPrecio = (id, v) => { setCambios(true); setPrecios((x) => ({ ...x, [id]: v.replace(/\D/g, '') })); };
-  const alternar = (p) => { setCambios(true); setPrecios((x) => ({ ...x, [p.id]: x[p.id] ? '' : String(Math.max(p.precioSocio, precioProducto(p).precio)) })); };
+  const alternar = (p) => {
+    setCambios(true);
+    setPrecios((x) => {
+      if (p.id in x) { const { [p.id]: _fuera, ...resto } = x; return resto; }
+      return { ...x, [p.id]: String(Math.max(p.precioSocio, precioProducto(p).precio)) };
+    });
+  };
 
   const guardar = async () => {
-    if (errores.length) return notificar.aviso('Hay productos con un precio menor al mínimo de Cosmos. Corrígelos antes de guardar.');
+    if (errores.length) return notificar.aviso('Hay productos sin precio o con un precio menor al mínimo de Cosmos. Corrígelos antes de guardar.');
     setGuardando(true);
     try {
       const mapa = Object.fromEntries(Object.entries(precios).filter(([id, v]) => Number(v) > 0 && productos.some((p) => p.id === id)).map(([id, v]) => [id, Number(v)]));
@@ -105,12 +115,18 @@ function MiTienda({ slug, catalogo }) {
           <label className="block"><span className="etiqueta">Nombre de la tienda</span><input value={tienda.nombre} onChange={(e) => { setCambios(true); setTienda({ ...tienda, nombre: e.target.value }); }} className="campo" maxLength={40} /></label>
           <label className="block"><span className="etiqueta">Descripción corta</span><input value={tienda.descripcion || ''} onChange={(e) => { setCambios(true); setTienda({ ...tienda, descripcion: e.target.value }); }} className="campo" maxLength={120} placeholder="Ej. Papelería cute con envío a todo Cúcuta" /></label>
         </div>
+        {!puedeCompartir ? (
+          <button onClick={onCompletarBanco} className="flex w-full items-center gap-2 rounded-2xl bg-durazno-50 p-3 text-left text-sm font-bold text-durazno-500">
+            <Store className="h-4 w-4 shrink-0" /> Completa tus datos bancarios para ver y compartir el link de tu tienda →
+          </button>
+        ) : (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-lavanda-50 p-3">
           <Store className="h-4 w-4 shrink-0 text-lavanda-500" />
           <span className="min-w-0 flex-1 truncate text-sm font-bold text-lavanda-700">{enlaceTienda(slug)}</span>
           <button onClick={copiar} className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-tinta shadow-sm"><Copy className="h-3.5 w-3.5" /> Copiar</button>
           <button onClick={compartir} className="inline-flex items-center gap-1 rounded-xl bg-lavanda-500 px-3 py-1.5 text-xs font-bold text-white"><Share2 className="h-3.5 w-3.5" /> Compartir</button>
         </div>
+        )}
       </div>
 
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -123,14 +139,16 @@ function MiTienda({ slug, catalogo }) {
 
       <ul className="space-y-2 pb-24">
         {lista.map((p) => {
-          const valor = precios[p.id] || '';
-          const activo = Number(valor) > 0;
+          const valor = precios[p.id] ?? '';
+          const activo = p.id in precios;
           const ganancia = activo ? Number(valor) - p.precioSocio : 0;
           const malo = errores.includes(p.id);
           return (
             <li key={p.id} className={`rounded-3xl border-2 bg-white p-3 ${malo ? 'border-chicle-300' : activo ? 'border-lavanda-300' : 'border-tinta-50'}`}>
               <div className="flex items-center gap-3">
-                <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 120)} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <button onClick={() => setViendo(p)} className="shrink-0 rounded-2xl transition active:scale-95" aria-label={`Ver más de ${p.nombre}`}>
+                  <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 160)} alt="" loading="lazy" className="h-14 w-14 rounded-2xl object-cover" />
+                </button>
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p>
                   <p className="text-[11px] text-tinta-300">Precio Cosmos (mínimo): <strong className="text-tinta">{formatearPrecio(p.precioSocio)}</strong> · Web {formatearPrecio(precioProducto(p).precio)} · {unidadesDe(p) ? `${unidadesDe(p)} disp.` : 'Agotado'}</p>
@@ -145,7 +163,7 @@ function MiTienda({ slug, catalogo }) {
                   <label className="flex items-center gap-2 text-xs font-bold text-tinta-500">Tu precio
                     <input value={valor} onChange={(e) => cambiarPrecio(p.id, e.target.value)} inputMode="numeric" className={`campo w-28 py-1.5 text-sm ${malo ? 'border-chicle-400' : ''}`} />
                   </label>
-                  <span className={`text-xs font-bold ${malo ? 'text-chicle-600' : 'text-menta-600'}`}>{malo ? `Mínimo ${formatearPrecio(p.precioSocio)}` : `Ganas ${formatearPrecio(ganancia)} por unidad`}</span>
+                  <span className={`text-xs font-bold ${malo ? 'text-chicle-600' : 'text-menta-600'}`}>{malo ? (valor ? `Mínimo ${formatearPrecio(p.precioSocio)}` : 'Escribe tu precio') : `Ganas ${formatearPrecio(ganancia)} por unidad`}</span>
                 </div>
               )}
             </li>
@@ -153,6 +171,7 @@ function MiTienda({ slug, catalogo }) {
         })}
       </ul>
 
+      {viendo && <FichaProductoSocio producto={viendo} etiquetaPrecio="Precio Cosmos (mínimo)" onClose={() => setViendo(null)} />}
       {cambios && (
         <div className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-3xl sm:bottom-4">
           <button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 shadow-flotante"><Save className="h-4 w-4" /> {guardando ? 'Guardando…' : 'Guardar cambios de mi tienda'}</button>
@@ -222,11 +241,21 @@ function Contenido() {
   const { usuario, perfil, recargarPerfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('dropshipping');
   const [vista, setVista] = useState('tienda');
+  const banco = useDatosBancarios(usuario.uid);
+  const nDrop = useAvisosSocio().avisos.filter((a) => a.pedido._rol === 'dropshipping').length;
   const slug = perfil?.tiendaSlug;
+  const irABanco = () => setVista('banco');
   return (
     <>
-      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
-      {vista === 'tienda' && (slug ? <MiTienda slug={slug} catalogo={catalogo} /> : <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} />)}
+      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['avisos', `🔔 Avisos${nDrop ? ` (${nDrop})` : ''}`], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.completos ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
+        <>
+          {!banco.completos && <div className="mb-4"><AvisoDatosBancarios onCompletar={irABanco} /></div>}
+          <MiTienda slug={slug} catalogo={catalogo} puedeCompartir={banco.completos} onCompletarBanco={irABanco} />
+        </>
+      ) : banco.completos ? <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} /> : <AvisoDatosBancarios onCompletar={irABanco} />)}
+      {vista === 'banco' && (banco.cargando ? <div className="esqueleto h-40" /> : <DatosBancarios uid={usuario.uid} perfil={perfil} inicial={banco.datos} onGuardado={() => { banco.recargar(); setVista('tienda'); }} />)}
+      {vista === 'avisos' && <ListaAvisos rol="dropshipping" />}
       {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosDropshipping} />}
     </>

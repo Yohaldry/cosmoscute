@@ -28,3 +28,17 @@ export function gananciaPedido(pedido, precios = {}) {
   }, 0);
   return { monto, estimada: true };
 }
+
+/** Abre en otra pestaña un archivo guardado como data URL (PDF o imagen). */
+export function abrirArchivo(dataUrl) {
+  try {
+    const [cabecera, base64] = String(dataUrl).split(',');
+    const tipo = (cabecera.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: tipo }));
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch {
+    /* archivo dañado */
+  }
+}

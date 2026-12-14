@@ -7,7 +7,8 @@ import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
-import { useCatalogoSocio, Pestanas, Terminos, unidadesDe } from './comun';
+import { useAvisosSocio, ListaAvisos } from './AvisosSocio';
+import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import { leerPedidosDe, POR_RECIBIR } from '../../lib/socios';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { direccionElegida } from '../../lib/clientes';
@@ -99,6 +100,7 @@ function Catalogo({ catalogo, perfil, uid }) {
   const [carrito, setCarrito] = useState(leerGuardado); // { [id]: cantidad }
   const [texto, setTexto] = useState('');
   const [confirmando, setConfirmando] = useState(false);
+  const [viendo, setViendo] = useState(null);
   const minimo = config?.minimoMayorista || 200000;
 
   useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify(carrito)); } catch { /* nada */ } }, [carrito]);
@@ -126,11 +128,14 @@ function Catalogo({ catalogo, perfil, uid }) {
           const stock = unidadesDe(p);
           return (
             <li key={p.id} className={`flex items-center gap-3 rounded-3xl border-2 bg-white p-2.5 ${c ? 'border-lavanda-300' : 'border-tinta-50'}`}>
-              <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 120)} alt="" loading="lazy" className={`h-16 w-16 shrink-0 rounded-2xl object-cover ${stock ? '' : 'opacity-40 grayscale'}`} />
+              <button onClick={() => setViendo(p)} className="shrink-0 rounded-2xl transition active:scale-95" aria-label={`Ver más de ${p.nombre}`}>
+                <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 160)} alt="" loading="lazy" className={`h-16 w-16 rounded-2xl object-cover ${stock ? '' : 'opacity-40 grayscale'}`} />
+              </button>
               <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p>
+                <button onClick={() => setViendo(p)} className="text-left"><p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p></button>
                 <p className="text-[11px] text-tinta-300">{p.codigo} · {stock ? `${stock} disponibles` : 'Agotado'}</p>
                 <p className="text-sm"><strong className="text-lavanda-600">{formatearPrecio(p.precioSocio)}</strong> <span className="text-xs text-tinta-300 line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>
+                <button onClick={() => setViendo(p)} className="text-xs font-bold text-lavanda-600 underline underline-offset-2">Ver más</button>
               </div>
               <div className="flex shrink-0 items-center rounded-xl border border-tinta-100">
                 <button onClick={() => cambiar(p, c - 1)} disabled={!c} className="grid h-9 w-9 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
@@ -153,6 +158,23 @@ function Catalogo({ catalogo, perfil, uid }) {
         </div>
       </div>
 
+      {viendo && (() => {
+        const c = carrito[viendo.id] || 0;
+        const stock = unidadesDe(viendo);
+        return (
+          <FichaProductoSocio producto={viendo} etiquetaPrecio="Precio mayorista" onClose={() => setViendo(null)}
+            pie={stock ? (
+              <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center rounded-xl border-2 border-tinta-100">
+                  <button onClick={() => cambiar(viendo, c - 1)} disabled={!c} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
+                  <span className="w-10 text-center font-black">{c}</span>
+                  <button onClick={() => cambiar(viendo, c + 1)} disabled={c >= stock} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
+                </div>
+                <button onClick={() => setViendo(null)} className="btn-primario flex-1 py-3">{c ? `Listo · ${formatearPrecio(c * viendo.precioSocio)}` : 'Cerrar'}</button>
+              </div>
+            ) : <p className="text-center text-sm font-bold text-chicle-600">Producto agotado</p>} />
+        );
+      })()}
       {confirmando && <Confirmar lineas={lineas} total={total} perfil={perfil} uid={uid} onClose={() => setConfirmando(false)} onHecho={() => { setConfirmando(false); setCarrito({}); }} />}
     </>
   );
@@ -176,11 +198,13 @@ function Contenido() {
   const { usuario, perfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('mayorista');
   const [vista, setVista] = useState('catalogo');
+  const nAvisos = useAvisosSocio().avisos.filter((a) => a.pedido._rol === 'mayorista').length;
   return (
     <>
-      <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['avisos', `🔔 Avisos${nAvisos ? ` (${nAvisos})` : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
       {vista === 'catalogo' && <Catalogo catalogo={catalogo} perfil={perfil} uid={usuario.uid} />}
       {vista === 'pedidos' && <Pedidos uid={usuario.uid} />}
+      {vista === 'avisos' && <ListaAvisos rol="mayorista" />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosMayorista} />}
     </>
   );

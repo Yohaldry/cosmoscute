@@ -40,6 +40,39 @@ function EtiquetaOrigen({ pedido }) {
   );
 }
 
+/** En "Ver más": de dónde viene el pedido, con el nombre del dropshipper o del mayorista. */
+function ProcedenciaPedido({ pedido }) {
+  const origen = origenPedido(pedido);
+  const uidSocio = origen === 'dropshipping' ? pedido.dropshipperUid || pedido.dropshipper?.uid : origen === 'mayorista' ? pedido.mayoristaUid || pedido.clienteUid : null;
+  const [socio, setSocio] = useState(null);
+  useEffect(() => {
+    setSocio(null);
+    if (!uidSocio) return;
+    getDoc(doc(db, 'clientes', uidSocio)).then((s) => s.exists() && setSocio(s.data())).catch(() => {});
+  }, [uidSocio]);
+  if (origen !== 'dropshipping' && origen !== 'mayorista') return null;
+  const o = ORIGENES[origen];
+  const nombre = socio ? `${socio.nombre || ''} ${socio.apellido || ''}`.trim() : origen === 'mayorista' ? `${pedido.nombre || ''} ${pedido.apellido || ''}`.trim() : '';
+  return (
+    <div className={`rounded-2xl border-2 p-4 ${o.clase}`}>
+      <p className="text-xs font-extrabold uppercase tracking-wider">{o.icono} Pedido de {origen === 'dropshipping' ? 'dropshipping' : 'mayorista'}</p>
+      {origen === 'dropshipping' ? (
+        <div className="mt-1.5 space-y-0.5 text-sm text-tinta">
+          <p>Dropshipper: <strong>{nombre || 'Cargando…'}</strong>{socio?.telefono ? ` · ${socio.telefono}` : ''}</p>
+          {pedido.dropshipper?.nombre && <p>Tienda: <strong>{pedido.dropshipper.nombre}</strong>{pedido.dropshipper.slug ? ` (/t/${pedido.dropshipper.slug})` : ''}</p>}
+          {typeof pedido.gananciaDrop === 'number' && <p>Ganancia del dropshipper: <strong>${Math.round(pedido.gananciaDrop).toLocaleString('es-CO')}</strong></p>}
+          <p className="text-xs text-tinta-500">El cliente compró desde el link de esta tienda; los datos de envío son los del cliente.</p>
+        </div>
+      ) : (
+        <div className="mt-1.5 space-y-0.5 text-sm text-tinta">
+          <p>Mayorista: <strong>{nombre || '—'}</strong>{socio?.telefono ? ` · ${socio.telefono}` : ''}</p>
+          <p className="text-xs text-tinta-500">Compra al por mayor con precios especiales.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Datos de contacto que un empleado no puede ver
 const OCULTO = '🔒 Oculto';
 const ocultarContacto = (p) => ({ ...p, telefono: p.telefono ? OCULTO : '', correo: p.correo ? OCULTO : '', direccion: p.direccion ? OCULTO : '' });
@@ -1156,6 +1189,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
             {/* Contenido de los Detalles */}
             <div className="flex-1 overflow-y-auto space-y-3.5 pr-1">
+              <ProcedenciaPedido pedido={pedidoSeleccionado} />
               
               {/* Información del cliente */}
               <div className="bg-lavanda-50 p-4 rounded-2xl border border-lavanda-500/15 shadow-inner space-y-2.5">
