@@ -164,6 +164,12 @@ service cloud.firestore {
       allow create, update: if (esDueno(uid) && esDropshipper() && request.resource.data.uid == uid) || esAdmin();
       allow delete: if esAdmin();
     }
+    // Inventario del mes: lo hace la administradora o un empleado; solo la administradora lo corrige o borra
+    match /conteos_inventario/{id} {
+      allow read: if esEquipo();
+      allow create: if esEquipo() && request.resource.data.por.uid == request.auth.uid;
+      allow update, delete: if esAdmin();
+    }
     match /pagos_drop/{id} {
       allow read: if esAdmin() || (conSesion() && resource.data.uid == request.auth.uid);
       allow write: if esAdmin();
