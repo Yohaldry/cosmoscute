@@ -6,8 +6,12 @@
 //    El domicilio NUNCA entra: es dinero del domiciliario.
 //  - Egresos = compras (no canceladas) + gastos, cada uno descontado de la cuenta con que se pagó.
 //  - Saldo neto real de cada cuenta = ingresos − egresos (+/− traslados y ajustes).
-//  - Distribución: el total de ingresos se reparte por porcentajes (reinversión, ahorro, etc.)
-//    y a cada bolsa se le resta lo que ya se gastó de ella. Las compras salen de "reinversión".
+//  - Bolsillos (como los de un banco): cada venta cobrada se reparte en bolsillos con los
+//    porcentajes que estaban vigentes EL DÍA de esa venta, y ese reparto ya no cambia.
+//    Se puede mover plata entre bolsillos o sacarla/meterla al disponible; gastos y compras
+//    salen del bolsillo elegido. Disponible sin bolsillo = saldo real en cuentas − bolsillos.
+//  - Ventas ya cobradas guardan el costo de cada producto de ese momento: las estadísticas
+//    de pedidos entregados no cambian aunque después cambie el precio o el costo.
 
 export const CUENTAS_INICIALES = ['NEQUI', 'EFECTIVO', 'LLAVE NU'];
 export const SIN_CUENTA = 'SIN ASIGNAR';
@@ -20,6 +24,23 @@ export const DISTRIBUCION_INICIAL = [
   { nombre: 'IMPUESTOS Y CCB', porcentaje: 6 },
   { nombre: 'DONACIÓN', porcentaje: 1 },
 ];
+
+/** Clave del dinero que no está en ningún bolsillo (para mover plata entre bolsillos). */
+export const LIBRE = 'DISPONIBLE';
+
+/** Historial de porcentajes: [{ desde: ms, distribucion }]. Sin historial, los actuales rigen desde siempre. */
+export function historialDistribucion(config = {}) {
+  const h = Array.isArray(config.historialDistribucion) ? config.historialDistribucion.filter((x) => Array.isArray(x?.distribucion)) : [];
+  if (h.length) return [...h].sort((a, b) => num(a.desde) - num(b.desde));
+  return [{ desde: 0, distribucion: config.distribucion?.length ? config.distribucion : DISTRIBUCION_INICIAL }];
+}
+
+/** Porcentajes que regían en la fecha `ms`. */
+export function distribucionEn(historial, ms) {
+  let d = historial[0]?.distribucion || DISTRIBUCION_INICIAL;
+  for (const h of historial) if (num(h.desde) <= ms) d = h.distribucion;
+  return d;
+}
 
 export const ESTADOS_COMPRA = ['PENDIENTE', 'RECIBIDO', 'CANCELADO'];
 const ESTADOS_COBRADOS = ['pagado', 'enviado'];
@@ -124,7 +145,8 @@ export function ventasPorProducto(pedidos = [], inventario = []) {
     if (n && !porNombre.has(n)) porNombre.set(n, i);
   }
   const mapa = new Map();
-  const sumar = (prod, nombre, cantidad, valor, fecha) => {
+  // `costoFijo`: costo por unidad guardado en el pedido al cobrarlo (no cambia después)
+  const sumar = (prod, nombre, cantidad, valor, fecha, costoFijo) => {
     const clave = prod?.id || `sin:${nombre.toLowerCase()}`;
     const actual = mapa.get(clave) || {
       id: prod?.id || null,
@@ -132,14 +154,15 @@ export function ventasPorProducto(pedidos = [], inventario = []) {
       nombre: prod?.nombre || nombre || 'Producto',
       codigo: prod?.codigo || '',
       categoria: prod?.categoria || '',
-      costoUnitario: num(prod?.costo),
       precioUnitario: num(prod?.precio),
       cantidad: 0,
       valor: 0,
+      costo: 0,
       ultimaVenta: 0,
     };
     actual.cantidad += cantidad;
     actual.valor += valor;
+    actual.costo += cantidad * (costoFijo !== undefined && costoFijo !== null && costoFijo !== '' ? num(costoFijo) : num(prod?.costo));
     actual.ultimaVenta = Math.max(actual.ultimaVenta, fecha);
     mapa.set(clave, actual);
   };
@@ -153,16 +176,44 @@ export function ventasPorProducto(pedidos = [], inventario = []) {
         const porUnidad = precioLinea(l) / unidades;
         for (const c of l.componentes) {
           const cant = (num(c.cantidad) || 1) * cantidadLinea(l);
-          sumar(porId.get(c.id) || porNombre.get(String(c.nombre || '').toLowerCase()), c.nombre, cant, porUnidad * cant, fecha);
+          sumar(porId.get(c.id) || porNombre.get(String(c.nombre || '').toLowerCase()), c.nombre, cant, porUnidad * cant, fecha, c.costo);
         }
         continue;
       }
       const nombre = nombreLinea(l);
       const prod = (l.inventarioId && porId.get(l.inventarioId)) || porNombre.get(nombre.toLowerCase());
-      sumar(prod, nombre, cantidadLinea(l), precioLinea(l) * cantidadLinea(l), fecha);
+      sumar(prod, nombre, cantidadLinea(l), precioLinea(l) * cantidadLinea(l), fecha, l.costo);
     }
   }
-  return [...mapa.values()].map((v) => ({ ...v, valor: Math.round(v.valor), costo: Math.round(v.cantidad * v.costoUnitario) }));
+  return [...mapa.values()].map((v) => ({
+    ...v,
+    valor: Math.round(v.valor),
+    costo: Math.round(v.costo),
+    costoUnitario: v.cantidad ? Math.round(v.costo / v.cantidad) : 0,
+  }));
+}
+
+/**
+ * Copia de las líneas del pedido con el costo (y la categoría) de cada producto al momento
+ * de cobrarlo. Las líneas que ya tienen costo no se tocan.
+ */
+export function fijarCostosLineas(productos = [], inventario = []) {
+  const porId = new Map(inventario.map((i) => [i.id, i]));
+  const porNombre = new Map(inventario.map((i) => [String(i.nombre || '').trim().toLowerCase(), i]));
+  const buscar = (id, nombre) => (id && porId.get(id)) || porNombre.get(String(nombre || '').trim().toLowerCase());
+  const fijar = (obj, prod) => {
+    const extra = {};
+    if (obj.costo === undefined || obj.costo === null || obj.costo === '') extra.costo = Math.round(num(prod?.costo));
+    if (!obj.categoria && prod?.categoria) extra.categoria = prod.categoria;
+    return { ...obj, ...extra };
+  };
+  return (Array.isArray(productos) ? productos : []).map((l) => {
+    if (!l || typeof l !== 'object') return l;
+    if (l.tipo === 'combo' && Array.isArray(l.componentes)) {
+      return { ...l, componentes: l.componentes.map((c) => fijar(c, buscar(c.id, c.nombre))) };
+    }
+    return fijar(l, buscar(l.inventarioId, l.name || l.nombre));
+  });
 }
 
 /* ─────────────────────────── Compras y gastos ─────────────────────────── */
@@ -180,6 +231,7 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
   const enRango = (ms) => !desde && hasta === Infinity ? true : ms >= desde && ms <= hasta;
   const cuentasConfig = (config.cuentas?.length ? config.cuentas : CUENTAS_INICIALES).map(normalizarCuenta);
   const distribucionConfig = config.distribucion?.length ? config.distribucion : DISTRIBUCION_INICIAL;
+  const historial = historialDistribucion(config);
 
   const cuentas = new Map(cuentasConfig.map((c) => [c, { nombre: c, ingresos: 0, egresos: 0, ajustes: 0 }]));
   const cuenta = (nombre) => {
@@ -204,6 +256,12 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
     totalCompras += t;
     if (c.medioPago) cuenta(c.medioPago).egresos += t; // sin medio: no afecta cuentas (igual que el Excel)
   }
+  const bolsilloCompras = String(distribucionConfig.find((d) => d.compras)?.nombre || '').toUpperCase();
+  const comprasPorBolsillo = new Map();
+  for (const c of comprasValidas) {
+    const b = String(c.bolsillo || bolsilloCompras).toUpperCase();
+    comprasPorBolsillo.set(b, (comprasPorBolsillo.get(b) || 0) + totalCompra(c));
+  }
 
   const gastosValidos = gastos.filter((g) => enRango(fechaMs(g.fecha)));
   let totalGastos = 0;
@@ -216,14 +274,23 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
     gastoPorCategoria.set(cat, (gastoPorCategoria.get(cat) || 0) + v);
   }
 
+  const movidoPorBolsillo = new Map();
+  const mover = (nombre, v) => {
+    const n = String(nombre || '').toUpperCase();
+    if (n && n !== LIBRE) movidoPorBolsillo.set(n, (movidoPorBolsillo.get(n) || 0) + v);
+  };
   for (const a of ajustes.filter((x) => enRango(fechaMs(x.fecha)))) {
     const v = num(a.valor);
-    if (a.tipo === 'traslado') {
+    if (a.tipo === 'bolsillo') {
+      // Mover plata entre bolsillos: no cambia el saldo de ninguna cuenta
+      mover(a.origen, -v);
+      mover(a.destino, v);
+    } else if (a.tipo === 'traslado') {
       cuenta(a.cuenta).ajustes -= v;
       cuenta(a.cuentaDestino).ajustes += v;
     } else if (a.tipo === 'egreso') {
       cuenta(a.cuenta).ajustes -= v;
-    } else {
+    } else if (a.tipo === 'ingreso') {
       cuenta(a.cuenta).ajustes += v;
     }
   }
@@ -236,11 +303,22 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
   const egresosCuentas = listaCuentas.reduce((a, c) => a + c.egresos, 0);
   const saldo = listaCuentas.reduce((a, c) => a + c.saldo, 0);
 
+  // Cada venta entra a los bolsillos con los porcentajes vigentes el día que se cobró
+  const asignadoPorBolsillo = new Map();
+  for (const v of ventas) {
+    for (const d of distribucionEn(historial, v.fecha)) {
+      const n = String(d.nombre).toUpperCase();
+      asignadoPorBolsillo.set(n, (asignadoPorBolsillo.get(n) || 0) + v.subtotal * (num(d.porcentaje) / 100));
+    }
+  }
   const distribucion = distribucionConfig.map((d) => {
-    const asignado = totalVentas * (num(d.porcentaje) / 100);
-    const usado = (gastoPorCategoria.get(String(d.nombre).toUpperCase()) || 0) + (d.compras ? totalCompras : 0);
-    return { ...d, asignado, usado, disponible: asignado - usado };
+    const n = String(d.nombre).toUpperCase();
+    const asignado = asignadoPorBolsillo.get(n) || 0;
+    const movido = movidoPorBolsillo.get(n) || 0;
+    const usado = (gastoPorCategoria.get(n) || 0) + (comprasPorBolsillo.get(n) || 0);
+    return { ...d, asignado, movido, usado, disponible: asignado + movido - usado };
   });
+  const totalEnBolsillos = distribucion.reduce((a, d) => a + d.disponible, 0);
 
   const porCobrar = pedidos
     .filter((p) => estaPorCobrar(p) && p.estadoventa !== 'bingo')
@@ -259,7 +337,9 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
     cuentas: listaCuentas,
     distribucion,
     totalPorcentaje: distribucionConfig.reduce((a, d) => a + num(d.porcentaje), 0),
-    totalDisponible: distribucion.reduce((a, d) => a + d.disponible, 0),
+    totalDisponible: totalEnBolsillos,
+    // Lo que hay en las cuentas y no está guardado en ningún bolsillo (como la cuenta principal del banco)
+    libre: saldo - totalEnBolsillos,
     porCobrar,
     totalPorCobrar: porCobrar.reduce((a, p) => a + subtotalPedido(p), 0),
     ventasSinCuenta: ventas.filter((v) => v.pagos.some((x) => x.medio === SIN_CUENTA)).length,
