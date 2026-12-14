@@ -154,7 +154,7 @@ function FormularioCompra({ compra, inventario, categorias, cuentas, onClose }) 
     proveedor: compra?.proveedor || '',
     factura: compra?.factura || '',
     medioPago: compra?.medioPago ?? cuentas[cuentas.length - 1] ?? '',
-    estado: compra?.estado || 'RECIBIDO',
+    estado: compra?.estado || 'PENDIENTE',
     nota: compra?.nota || '',
   }));
   // Varios productos en una sola factura

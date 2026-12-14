@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Home, LayoutGrid, Search, ShoppingBag, MessageCircle, Sparkles, Heart, Menu } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { Avatar } from '../cliente/PerfilCliente';
+import { useAvisosSocio, Contador } from '../socios/AvisosSocio';
 import Logo from '../ui/Logo';
 import { CieloEstrellado, Planeta, Luna } from '../ui/Cosmos';
 import { useCart } from '../cartcontent/CartContext';
@@ -53,6 +54,7 @@ function BotonCarrito({ className = '' }) {
 /* Hamburguesa de la cuenta del cliente: el menú se descarga la primera vez que se abre */
 function BotonCuenta() {
   const { usuario, perfil } = useSesionCliente();
+  const { sinLeer } = useAvisosSocio();
   const [abierto, setAbierto] = useState(false);
   const [usado, setUsado] = useState(false);
   const abrir = () => { setUsado(true); setAbierto(true); };
@@ -66,6 +68,7 @@ function BotonCuenta() {
         {usuario
           ? <Avatar perfil={perfil} className="absolute -bottom-1.5 -right-1.5 h-6 w-6 sm:static sm:h-7 sm:w-7" texto="text-[9px]" />
           : null}
+        <Contador n={sinLeer} className="absolute -right-2 -top-2" />
       </button>
       {usado && (
         <Suspense fallback={null}>
