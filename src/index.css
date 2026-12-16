@@ -31,10 +31,8 @@
   input, select, textarea, button {
     font-family: inherit;
   }
-  /* Evita el zoom automático de iOS en los campos */
-  @media (max-width: 640px) {
-    input, select, textarea { font-size: max(16px, 1em); }
-  }
+  /* Sin doble toque para agrandar la página (las fotos de producto tienen su propio zoom) */
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 
 @layer components {
@@ -179,4 +177,9 @@
     background-clip: text;
     color: transparent;
   }
+}
+
+/* Celular: ningún campo de texto agranda la página al tocarlo (iOS agranda los de menos de 16px) */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select, textarea { font-size: 16px !important; }
 }

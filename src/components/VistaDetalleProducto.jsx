@@ -8,6 +8,7 @@ import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firesto
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
 import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria, disponiblesDe, agotadosAlFinal } from '../lib/tienda';
 import TarjetaProducto from './tienda/TarjetaProducto';
+import FotoZoom from './ui/FotoZoom';
 
 const imagenesDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof v === 'string' && v.startsWith('http') && arr.indexOf(v) === i);
 
@@ -110,13 +111,12 @@ export default function VistaDetalleProducto() {
           <div className="relative rounded-4xl border-2 border-tinta bg-white p-3 shadow-sticker">
             <span className="washi washi-chicle -top-3 left-8 -rotate-6" />
             <span className="washi washi-menta -top-3 right-8 rotate-6" />
-            <div className="relative aspect-square overflow-hidden rounded-3xl bg-chicle-50">
-              <img key={fotoPrincipal} src={optimizarImg(fotoPrincipal, 900)} alt={producto.nombre} className={`h-full w-full object-cover animate-fade-in ${agotado ? 'opacity-60 grayscale' : ''}`} decoding="async" fetchpriority="high" />
-              {agotado && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 -rotate-6 bg-tinta/85 py-3 text-center font-display text-2xl font-bold uppercase tracking-widest text-white">Agotado</span>}
+            <FotoZoom src={optimizarImg(fotoPrincipal, 1400)} alt={producto.nombre} className="aspect-square rounded-3xl bg-chicle-50" imgClassName={agotado ? 'opacity-60 grayscale' : ''} pista={!agotado}>
+              {agotado && <span className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 -rotate-6 bg-tinta/85 py-3 text-center font-display text-2xl font-bold uppercase tracking-widest text-white">Agotado</span>}
               {porcentaje > 0 && (
-                <span className="absolute left-4 top-4 rotate-[-6deg] rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 font-display text-lg font-bold text-tinta shadow-sticker-sm">-{porcentaje}%</span>
+                <span className="pointer-events-none absolute left-4 top-4 rotate-[-6deg] rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 font-display text-lg font-bold text-tinta shadow-sticker-sm">-{porcentaje}%</span>
               )}
-            </div>
+            </FotoZoom>
           </div>
           {fotos.length > 1 && (
             <div className="mt-4 flex gap-3">

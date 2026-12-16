@@ -3,6 +3,14 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 
+// Celular: la página nunca se agranda (ni al tocar un campo de texto, ni pellizcando, ni con doble toque).
+// Solo las fotos de producto (FotoZoom) se pueden acercar, y lo hacen dentro de su marco.
+// iOS ignora user-scalable=no del viewport, por eso se bloquean también sus gestos aquí.
+const esFotoZoom = (e) => e.target instanceof Element && e.target.closest('[data-foto-zoom]')
+document.addEventListener('gesturestart', (e) => e.preventDefault())
+document.addEventListener('gesturechange', (e) => e.preventDefault())
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && !esFotoZoom(e)) e.preventDefault() }, { passive: false })
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
