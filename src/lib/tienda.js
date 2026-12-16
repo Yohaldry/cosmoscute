@@ -67,14 +67,42 @@ export const obtenerDestacados = () =>
     agotadosAlFinal(mapear(await getDocs(query(collection(db, 'inventario'), where('estado', '==', true)))))
   );
 
-/** Combos y banners activos. */
+/**
+ * Combos activos creados en el panel (Inventario › Combos). Cada uno trae sus productos
+ * con foto, el ahorro frente a comprarlos por separado y cuántos combos alcanzan con el stock.
+ */
 export const obtenerCombos = () =>
-  consultaCacheada('combos', async () =>
-    mapear(await getDocs(query(collection(db, 'bannerspromociones'), where('estado', '==', true)))).map((b) => ({
-      ...b,
-      incluidos: Array.from({ length: 10 }, (_, i) => b[`producto${i + 1}`]).filter(Boolean),
-    }))
-  );
+  consultaCacheada('combos-panel', async () => {
+    const [snap, catalogo] = await Promise.all([getDocs(collection(db, 'combos')), obtenerCatalogo()]);
+    const inv = new Map(catalogo.map((p) => [p.id, p]));
+    return mapear(snap)
+      .filter((c) => c.estado !== 'inactivo' && Array.isArray(c.productos) && c.productos.length)
+      .map((c) => {
+        const productos = c.productos.map((x) => ({ ...x, cantidad: Number(x.cantidad) || 1, producto: inv.get(x.id) }));
+        const normal = productos.reduce((a, x) => a + precioProducto(x.producto || {}).precio * x.cantidad, 0);
+        const precio = Number(c.precio) || 0;
+        const disponibles = Math.min(...productos.map((x) => (x.producto ? Math.floor(disponiblesDe(x.producto) / x.cantidad) : 0)));
+        return {
+          id: c.id,
+          titulo: c.nombre,
+          descripcion: c.descripcion || '',
+          precio,
+          imagen: c.imagen || '',
+          fotos: productos.map((x) => x.producto?.img || x.producto?.img1).filter(Boolean).slice(0, 4),
+          incluidos: productos.map((x) => `${x.cantidad > 1 ? `${x.cantidad}× ` : ''}${x.nombre}`),
+          ahorro: normal > precio && precio > 0 ? Math.round((1 - precio / normal) * 100) : 0,
+          disponibles,
+          componentes: productos.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad })),
+        };
+      })
+      .sort((a, b) => (b.disponibles > 0) - (a.disponibles > 0));
+  });
+
+/** Lo que va al carrito al agregar un combo. */
+export const comboParaCarrito = (c) => ({
+  id: `combo-${c.id}`, comboId: c.id, tipo: 'combo', nombre: c.titulo, precio: c.precio,
+  img: c.imagen || c.fotos[0] || '', descripcion: c.incluidos.join(', '), componentes: c.componentes, maximo: c.disponibles,
+});
 
 // Paleta de colores para tarjetas y categorías
 export const TONOS = [

@@ -19,9 +19,15 @@ export class ErrorAgotado extends Error {
 /** Unidades por producto del inventario que lleva el pedido: { inventarioId: cantidad }. */
 export function reservasDe(productos = []) {
   const reservas = {};
+  const sumar = (id, n) => { reservas[id] = (reservas[id] || 0) + n; };
   for (const p of productos) {
-    if (!p?.inventarioId) continue;
-    reservas[p.inventarioId] = (reservas[p.inventarioId] || 0) + Math.max(1, Math.round(Number(p.quantity) || 1));
+    const cant = Math.max(1, Math.round(Number(p?.quantity) || 1));
+    // Un combo aparte las unidades de cada producto que lo forma
+    if (p?.tipo === 'combo' && Array.isArray(p.componentes)) {
+      p.componentes.forEach((c) => c?.id && sumar(c.id, Math.max(1, Math.round(Number(c.cantidad) || 1)) * cant));
+      continue;
+    }
+    if (p?.inventarioId) sumar(p.inventarioId, cant);
   }
   return reservas;
 }

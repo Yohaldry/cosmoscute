@@ -8,7 +8,7 @@ import { Plus, Minus, Trash2, Gift, ShoppingBag, Truck, Store, Pencil, Package, 
 import HojaModal from '../../components/ui/HojaModal';
 import MenuPuntos from '../../components/ui/MenuPuntos';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
-import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import { optimizarImg, IMAGEN_POR_DEFECTO, subirImagen, comprimirImagen } from '../../lib/cloudinary';
 import BuscadorInventario from '../../components/ui/BuscadorInventario';
 
 const COSTO_ENVIO = 10000;
@@ -40,6 +40,8 @@ function FormularioCombo({ combo, inventario, onClose }) {
   const [nombre, setNombre] = useState(combo?.nombre || '');
   const [precio, setPrecio] = useState(combo?.precio ?? '');
   const [descripcion, setDescripcion] = useState(combo?.descripcion || '');
+  const [imagen, setImagen] = useState(combo?.imagen || '');
+  const [subiendo, setSubiendo] = useState(false);
   const [productos, setProductos] = useState(combo?.productos || []);
   const [guardando, setGuardando] = useState(false);
 
@@ -62,6 +64,7 @@ function FormularioCombo({ combo, inventario, onClose }) {
     const datos = {
       nombre: nombre.trim().toUpperCase(),
       descripcion: descripcion.trim(),
+      imagen: imagen || '',
       precio: Math.round(num(precio)),
       costo: Math.round(costo),
       productos: productos.map(({ id, nombre: n, codigo, cantidad }) => ({ id, nombre: n, codigo: codigo || '', cantidad: num(cantidad) || 1 })),
@@ -83,13 +86,34 @@ function FormularioCombo({ combo, inventario, onClose }) {
 
   return (
     <HojaModal titulo={combo?.id ? 'Editar combo' : 'Nuevo combo'} subtitulo="Arma un combo con productos del inventario" icono={Gift} onClose={onClose} ancho="sm:max-w-2xl"
-      pie={<button form="form-combo" type="submit" disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : combo?.id ? 'Guardar cambios' : 'Crear combo'}</button>}>
+      pie={<button form="form-combo" type="submit" disabled={guardando || subiendo} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : combo?.id ? 'Guardar cambios' : 'Crear combo'}</button>}>
       <form id="form-combo" onSubmit={guardar} className="space-y-4 p-5">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block"><span className="etiqueta">Nombre del combo *</span><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej. Combo regreso a clases" className="campo uppercase placeholder:normal-case" /></label>
           <label className="block"><span className="etiqueta">Valor de venta *</span><input type="number" inputMode="numeric" min="0" value={precio} onChange={(e) => setPrecio(e.target.value)} placeholder="Ej. 45000" className="campo" /></label>
         </div>
         <label className="block"><span className="etiqueta">Descripción (opcional)</span><input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Ej. Ideal para regalo" className="campo" /></label>
+        <div>
+          <span className="etiqueta">Foto del combo (se ve en la página principal)</span>
+          <div className="flex items-center gap-3">
+            <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-dashed border-lavanda-200 bg-lavanda-50 text-2xl">
+              {imagen ? <img src={optimizarImg(imagen, 160)} alt="" className="h-full w-full object-cover" /> : '🎁'}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <label className={`btn-suave cursor-pointer text-sm ${subiendo ? 'pointer-events-none opacity-60' : ''}`}>
+                {subiendo ? 'Subiendo…' : imagen ? 'Cambiar foto' : 'Subir foto'}
+                <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                  const archivo = e.target.files?.[0]; e.target.value = '';
+                  if (!archivo) return;
+                  setSubiendo(true);
+                  try { setImagen(await subirImagen(await comprimirImagen(archivo, 1200))); } catch (err) { console.error(err); notificar.error('No se pudo subir la foto.'); } finally { setSubiendo(false); }
+                }} />
+              </label>
+              {imagen && <button type="button" onClick={() => setImagen('')} className="text-sm font-bold text-rose-500">Quitar</button>}
+            </div>
+          </div>
+          <p className="mt-1 text-[11px] text-tinta-300">Sin foto, la tienda muestra las fotos de los productos del combo.</p>
+        </div>
 
         <div>
           <span className="etiqueta">Productos del combo *</span>

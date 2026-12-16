@@ -54,6 +54,7 @@ export function CartProvider({ children }) {
       img: imagenFinal,
       descripcion: product.descripcion || '',
       ...(product.tiendaDrop ? { tiendaDrop: product.tiendaDrop } : {}),
+      ...(product.tipo === 'combo' ? { tipo: 'combo', comboId: product.comboId, componentes: product.componentes || [] } : {}),
     };
 
     // Tope de unidades: lo que hay disponible en inventario (los combos no tienen tope)

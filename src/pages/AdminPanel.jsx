@@ -17,7 +17,6 @@ import PantallaAcceso from "./acceso/PantallaAcceso";
 const ProductosBingo = lazyConReintento(() => import("./bingoinfo/ProductosBingo"));
 const InventarioGeneral = lazyConReintento(() => import("../pages/InventarioGeneral"));
 const Visitas = lazyConReintento(() => import("./estadisticas_web/View"));
-const BannersPromociones = lazyConReintento(() => import('./bannerspromociones/BannersPromociones'));
 const CalendarioEfectos = lazyConReintento(() => import('./efectos/CalendarioEfectos'));
 const PanelDePedidos = lazyConReintento(() => import('./Pedidos/PanelDePedidos').then(m => ({ default: m.PanelDePedidos })));
 const Movimientos = lazyConReintento(() => import('./movimientos/Movimientos'));
@@ -45,7 +44,7 @@ const PESTANAS = [
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
   { id: "socios", titulo: "Mayoristas y dropshipping", corto: "Socios", icono: Handshake, tono: "bg-durazno-100 text-durazno-500" },
   { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
-  { id: "banners-promociones", titulo: "Banners y promociones", corto: "Promos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
+  { id: "banners-promociones", titulo: "Efectos de temporada", corto: "Efectos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
   { id: "equipo", titulo: "Equipo y seguridad", corto: "Equipo", icono: ShieldCheck, tono: "bg-durazno-100 text-durazno-500" },
 ];
@@ -527,9 +526,6 @@ function PanelAdmin({ sesion }) {
               {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
               {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
               {activeTab === "banners-promociones" && esAdmin && <CalendarioEfectos />}
-              {activeTab === "banners-promociones" && (
-                <BannersPromociones triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} />
-              )}
               {activeTab === "pedidos" && (creandoPedido ? (
                 <PedidosInternos inventario={inventario} modo="pedido" onVolver={() => setCreandoPedido(false)} onCreado={() => setCreandoPedido(false)} />
               ) : (

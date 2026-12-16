@@ -4,7 +4,8 @@ import { ArrowLeft, Search, SlidersHorizontal } from 'lucide-react';
 import { db, consultaCacheada, leerCache } from '../firebaseTienda';
 import { collection, query, where, getDocs } from 'firebase/firestore/lite';
 import TarjetaProducto, { EsqueletoProductos } from './tienda/TarjetaProducto';
-import { estaActivo, precioProducto, emojiCategoria, agotadosAlFinal } from '../lib/tienda';
+import { estaActivo, precioProducto, emojiCategoria, agotadosAlFinal, obtenerCombos } from '../lib/tienda';
+import GrillaCombos from './tienda/GrillaCombos';
 
 // El modal (y EmailJS) se descarga solo cuando se abre
 
@@ -25,6 +26,8 @@ export default function VistaCategoria() {
   // Decodificamos el nombre de la categoría enviado por la URL
   const categoriaNombre = decodeURIComponent(nombreCategoria || '').toUpperCase();
   const esPromociones = categoriaNombre === 'PROMOCIONES' || categoriaNombre === 'PROMOCION';
+  // Combos: se muestran los que se crean en el panel (Inventario › Combos)
+  const esCombos = categoriaNombre === 'COMBOS' || categoriaNombre === 'COMBO';
   const claveCache = `categoria:${categoriaNombre}`;
 
   // Si la categoría ya se visitó en esta sesión se pinta al instante
@@ -41,23 +44,30 @@ export default function VistaCategoria() {
     setProductos(cacheados || []);
     setLoading(!cacheados);
 
-    consultaCacheada(claveCache, async () => {
+    (esCombos ? obtenerCombos() : consultaCacheada(claveCache, async () => {
       // Promociones: se filtra en Firestore (no se descarga todo el inventario)
       const q = esPromociones
         ? query(collection(db, 'inventario'), where('promocion', 'in', VALORES_PROMOCION))
         : query(collection(db, 'inventario'), where('categoria', '==', categoriaNombre));
       const querySnapshot = await getDocs(q);
       return querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    })
+    }))
       .then((lista) => { if (activo) setProductos(lista); })
       .catch((error) => console.error('Error al cargar los productos:', error))
       .finally(() => { if (activo) setLoading(false); });
 
     return () => { activo = false; };
-  }, [categoriaNombre, claveCache, esPromociones]);
+  }, [categoriaNombre, claveCache, esPromociones, esCombos]);
 
   const visibles = useMemo(() => {
     const termino = searchTerm.toLowerCase().trim();
+    if (esCombos) {
+      const lista = productos.filter((c) => !termino || `${c.titulo} ${c.incluidos.join(' ')}`.toLowerCase().includes(termino));
+      if (orden === 'menor') lista.sort((a, b) => a.precio - b.precio);
+      if (orden === 'mayor') lista.sort((a, b) => b.precio - a.precio);
+      if (orden === 'nombre') lista.sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'));
+      return lista.sort((a, b) => (b.disponibles > 0) - (a.disponibles > 0));
+    }
     const lista = productos
       .filter(estaActivo)
       .filter((p) => !termino || (p.nombre || '').toLowerCase().includes(termino) || (p.descripcion || '').toLowerCase().includes(termino));
@@ -65,7 +75,7 @@ export default function VistaCategoria() {
     if (orden === 'mayor') lista.sort((a, b) => precioProducto(b).precio - precioProducto(a).precio);
     if (orden === 'nombre') lista.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
     return agotadosAlFinal(lista);
-  }, [productos, searchTerm, orden]);
+  }, [productos, searchTerm, orden, esCombos]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 sm:pt-10">
@@ -86,7 +96,7 @@ export default function VistaCategoria() {
           <div>
             <span className="chip bg-white text-lavanda-600">Categoría</span>
             <h1 className="mt-2 text-3xl font-bold capitalize text-tinta sm:text-5xl">{categoriaNombre.toLowerCase()}</h1>
-            <p className="mt-1 text-tinta-500">{loading ? 'Cargando productos…' : `${visibles.length} ${visibles.length === 1 ? 'producto' : 'productos'} para ti`}</p>
+            <p className="mt-1 text-tinta-500">{loading ? 'Cargando productos…' : `${visibles.length} ${esCombos ? (visibles.length === 1 ? 'combo' : 'combos') : (visibles.length === 1 ? 'producto' : 'productos')} para ti`}</p>
           </div>
         </div>
       </div>
@@ -116,10 +126,12 @@ export default function VistaCategoria() {
         ) : visibles.length === 0 ? (
           <div className="rounded-4xl border-2 border-dashed border-tinta-100 bg-white p-10 text-center">
             <p className="text-5xl">🧸</p>
-            <p className="mt-3 font-display text-lg font-semibold text-tinta">Aún no hay productos aquí</p>
+            <p className="mt-3 font-display text-lg font-semibold text-tinta">{esCombos ? 'Aún no hay combos' : 'Aún no hay productos aquí'}</p>
             <p className="text-sm text-tinta-300">Intenta con otra búsqueda o vuelve pronto, ¡siempre llegan cositas nuevas!</p>
             <Link to="/categorias" className="btn-primario mt-5">Explorar otras categorías</Link>
           </div>
+        ) : esCombos ? (
+          <GrillaCombos combos={visibles} />
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
             {visibles.map((item, i) => <TarjetaProducto key={item.id} producto={item} indice={i} />)}
