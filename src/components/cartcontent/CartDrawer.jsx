@@ -175,8 +175,9 @@ export default function CartDrawer() {
       ciudad: tipoEntrega === 'envio' ? formData.ciudad : 'RECOGE EN TIENDA',
       quienrecibe: formData.quienrecibe,
       productos: cartItems.map(item => ({
-        // id del inventario para descontar el producto exacto (los combos de la portada no lo tienen)
+        // id del inventario para descontar el producto exacto; los combos llevan sus productos
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
+        ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [] } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         ...(item.codigo ? { codigo: item.codigo } : {}),
         quantity: item.quantity || 1,
@@ -202,7 +203,13 @@ export default function CartDrawer() {
     } catch (error) {
       if (error instanceof ErrorAgotado) {
         // Otro cliente alcanzó a llevarse las unidades: se ajusta el carrito y se avisa
-        actualizarTopes(Object.fromEntries(error.faltantes.map((f) => [f.id, f.disponibles])));
+        const topes = Object.fromEntries(error.faltantes.map((f) => [f.id, f.disponibles]));
+        // Un combo alcanza para tantos como permita el producto que más le falte
+        cartItems.filter((i) => i.tipo === 'combo').forEach((i) => {
+          const limites = (i.componentes || []).filter((c) => c.id in topes).map((c) => Math.floor(topes[c.id] / (Number(c.cantidad) || 1)));
+          if (limites.length) topes[i.id] = Math.min(...limites);
+        });
+        actualizarTopes(topes);
         setShowCheckoutForm(false);
         const lista = error.faltantes.map((f) => (f.disponibles ? `${f.nombre} (solo ${f.disponibles === 1 ? 'queda 1' : `quedan ${f.disponibles}`})` : `${f.nombre} (agotado)`)).join(', ');
         notificar.error(`Mientras comprabas se acabaron unidades: ${lista}. Ajusta tu carrito para continuar.`, { titulo: 'Producto agotado' });

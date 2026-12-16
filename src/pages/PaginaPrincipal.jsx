@@ -4,13 +4,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import BannerTrabaja from '../components/socios/BannerTrabaja';
 import {
   Sparkles, ArrowRight, Truck, ShieldCheck, Gift, Radio, Scissors, Palette, Layers,
-  Plus, Star, Rocket, MessageCircle, Target, Eye, Compass,
+  Star, Rocket, MessageCircle, Target, Eye, Compass,
 } from 'lucide-react';
 import { obtenerCategorias, leerCache } from '../firebaseTienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
-import { obtenerDestacados, obtenerCombos, formatearPrecio, aNumero, enlaceWhatsApp, REDES, TONOS, emojiCategoria } from '../lib/tienda';
+import { obtenerDestacados, obtenerCombos, enlaceWhatsApp, REDES, TONOS, emojiCategoria } from '../lib/tienda';
 import TarjetaProducto, { EsqueletoProductos } from '../components/tienda/TarjetaProducto';
-import { useCart } from '../components/cartcontent/CartContext';
+import GrillaCombos from '../components/tienda/GrillaCombos';
 import { LOGO_URL } from '../components/ui/Logo';
 import { CieloEstrellado, Planeta, Destello, Luna } from '../components/ui/Cosmos';
 
@@ -209,40 +209,11 @@ function Categorias({ categorias, cargando }) {
 }
 
 function Combos({ combos }) {
-  const { addToCart } = useCart();
   if (!combos.length) return null;
   return (
     <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
       <TituloSeccion etiqueta="Ahorra más" titulo="Combos" resaltado="irresistibles" />
-      <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
-        {combos.map((c, i) => (
-          <article key={c.id} className="relative flex w-[82%] shrink-0 snap-start flex-col overflow-hidden rounded-4xl border-2 border-tinta bg-white shadow-sticker sm:w-auto animate-fade-up" style={{ animationDelay: `${i * 70}ms` }}>
-            <div className="relative aspect-[16/10] overflow-hidden bg-lavanda-100">
-              <img src={optimizarImg(c.imagen || IMAGEN_POR_DEFECTO, 640)} alt={c.titulo} loading="lazy" decoding="async" className="h-full w-full object-cover" />
-              {aNumero(c.ahorro) > 0 && (
-                <span className="absolute right-3 top-3 rotate-6 rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 text-center font-display text-xs font-bold leading-tight text-tinta shadow-sticker-sm">
-                  Ahorras<br /><span className="text-base">{aNumero(c.ahorro)}%</span>
-                </span>
-              )}
-            </div>
-            <div className="flex flex-1 flex-col p-4">
-              <h3 className="font-display text-lg font-semibold text-tinta">{c.titulo}</h3>
-              {c.incluidos.length > 0 && (
-                <ul className="mt-2 flex flex-wrap gap-1.5">
-                  {c.incluidos.slice(0, 6).map((p, j) => <li key={j} className="chip bg-papel-100 text-tinta-500">✓ {p}</li>)}
-                  {c.incluidos.length > 6 && <li className="chip bg-papel-100 text-tinta-300">+{c.incluidos.length - 6} más</li>}
-                </ul>
-              )}
-              <div className="mt-auto flex items-center justify-between pt-4">
-                <span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(c.precio)}</span>
-                <button onClick={() => addToCart({ id: `combo-${c.id}`, nombre: c.titulo, precio: aNumero(c.precio), img: c.imagen, descripcion: c.incluidos.join(', ') })} className="btn-primario">
-                  <Plus className="h-4 w-4" /> Agregar
-                </button>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
+      <GrillaCombos combos={combos} carrusel />
     </section>
   );
 }

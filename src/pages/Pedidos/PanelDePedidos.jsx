@@ -298,9 +298,18 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         if (n) mensaje = "¡Estado actualizado y stock descontado del inventario!";
       }
 
+      // Combos: al enviar el pedido se descuenta cada producto del combo con su parte del valor
+      if (nuevoEstado === "enviado" && pedidoTieneCombos(pedido) && !pedidoData.combosDescontados) {
+        await descontarCombosPedido(pedido);
+        marcas.combosDescontados = true;
+        mensaje = "¡Pedido enviado y productos de los combos descontados del inventario!";
+      }
+
       // Unidades apartadas al crear el pedido en la tienda: se liberan al cobrarlo
       // (el stock real ya se descontó) o al cancelarlo (vuelven a estar a la venta).
-      const descontado = pedidoData.inventarioDescontado || marcas.inventarioDescontado;
+      // Si tiene combos, se liberan cuando también se descuentan los combos (al enviar).
+      const descontado = (pedidoData.inventarioDescontado || marcas.inventarioDescontado)
+        && (!pedidoTieneCombos(pedido) || pedidoData.combosDescontados || marcas.combosDescontados);
       if (pedidoData.reservas && !pedidoData.reservaLiberada && (descontado || nuevoEstado === "cancelado")) {
         try {
           await liberarReservas(pedidoData.reservas);
@@ -308,13 +317,6 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         } catch (e) {
           console.error("No se pudieron liberar las unidades apartadas:", e);
         }
-      }
-
-      // Combos: al enviar el pedido se descuenta cada producto del combo con su parte del valor
-      if (nuevoEstado === "enviado" && pedidoTieneCombos(pedido) && !pedidoData.combosDescontados) {
-        await descontarCombosPedido(pedido);
-        marcas.combosDescontados = true;
-        mensaje = "¡Pedido enviado y productos de los combos descontados del inventario!";
       }
 
       // Venta cobrada: se guarda el costo de cada producto de este momento, así las
