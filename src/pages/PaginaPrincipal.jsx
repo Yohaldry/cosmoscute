@@ -271,7 +271,7 @@ function Destacados({ productos, cargando }) {
 
 function BannerBingo({ onBingo }) {
   return (
-    <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6">
+    <section id="bingo-galactico" className="mx-auto max-w-7xl scroll-mt-24 px-4 pt-16 sm:px-6">
       <div className="bg-galaxia relative overflow-hidden rounded-5xl border-2 border-tinta p-6 text-white shadow-sticker-lavanda sm:p-10 lg:p-12">
         <div className="bg-puntos absolute inset-0 opacity-30 [filter:invert(1)]" aria-hidden="true" />
         <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-lavanda-500/40 blur-3xl" aria-hidden="true" />
@@ -406,7 +406,7 @@ export default function PaginaPrincipal() {
 
   return (
     <div className="pb-6">
-      <Portada categorias={cats} onBingo={abrirBingo} />
+      <Portada categorias={cats} onBingo={() => document.getElementById('bingo-galactico')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
       <Beneficios />
       <Categorias categorias={cats} cargando={cargandoCats} />
       <Combos combos={combos} />

@@ -1,14 +1,12 @@
-import {useState, useEffect, useMemo, Suspense} from 'react';
-import { lazyConReintento } from '../lib/actualizacion';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, Search, Rocket, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Search, SlidersHorizontal } from 'lucide-react';
 import { db, consultaCacheada, leerCache } from '../firebaseTienda';
 import { collection, query, where, getDocs } from 'firebase/firestore/lite';
 import TarjetaProducto, { EsqueletoProductos } from './tienda/TarjetaProducto';
 import { estaActivo, precioProducto, emojiCategoria, agotadosAlFinal } from '../lib/tienda';
 
 // El modal (y EmailJS) se descarga solo cuando se abre
-const ModalPedido = lazyConReintento(() => import('./ModalPedido'));
 
 // Valores con los que puede estar guardado el campo "promocion"
 const VALORES_PROMOCION = [true, 'true', 'TRUE', 1];
@@ -34,7 +32,6 @@ export default function VistaCategoria() {
   const [loading, setLoading] = useState(() => !leerCache(claveCache));
   const [searchTerm, setSearchTerm] = useState('');
   const [orden, setOrden] = useState('relevancia');
-  const [isOpenModal, setIsOpenModal] = useState(false);
 
   useEffect(() => {
     if (!categoriaNombre) return;
@@ -91,9 +88,6 @@ export default function VistaCategoria() {
             <h1 className="mt-2 text-3xl font-bold capitalize text-tinta sm:text-5xl">{categoriaNombre.toLowerCase()}</h1>
             <p className="mt-1 text-tinta-500">{loading ? 'Cargando productos…' : `${visibles.length} ${visibles.length === 1 ? 'producto' : 'productos'} para ti`}</p>
           </div>
-          <button onClick={() => setIsOpenModal(true)} className="btn-secundario self-start sm:self-auto">
-            <Rocket className="h-4 w-4 text-lavanda-500" /> Comprar partida
-          </button>
         </div>
       </div>
 
@@ -133,11 +127,6 @@ export default function VistaCategoria() {
         )}
       </div>
 
-      {isOpenModal && (
-        <Suspense fallback={null}>
-          <ModalPedido isOpen={isOpenModal} onClose={() => setIsOpenModal(false)} />
-        </Suspense>
-      )}
     </div>
   );
 }
