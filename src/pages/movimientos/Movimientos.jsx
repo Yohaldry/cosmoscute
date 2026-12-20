@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { collection, onSnapshot, query, orderBy, where, limit } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Search, ArrowDownCircle, ArrowUpCircle, ShoppingBag, FileText, Trash2 } from 'lucide-react';
+import { Search, ArrowDownCircle, ArrowUpCircle, ShoppingBag, FileText, Trash2, Undo2 } from 'lucide-react';
 
 const TAMANO_PAGINA = 150;
 
@@ -9,6 +9,7 @@ export const TIPOS_MOVIMIENTO = {
   carga: { texto: 'Cargo', signo: '+', icono: ArrowUpCircle, chip: 'bg-menta-100 text-menta-600', barra: 'bg-menta-400', numero: 'text-menta-600' },
   descargo: { texto: 'Descargo', signo: '−', icono: ArrowDownCircle, chip: 'bg-durazno-100 text-durazno-500', barra: 'bg-durazno-400', numero: 'text-durazno-500' },
   venta: { texto: 'Venta', signo: '−', icono: ShoppingBag, chip: 'bg-lavanda-100 text-lavanda-600', barra: 'bg-lavanda-400', numero: 'text-lavanda-600' },
+  devolucion: { texto: 'Devolución', signo: '+', icono: Undo2, chip: 'bg-cielo-100 text-cielo-400', barra: 'bg-cielo-400', numero: 'text-cielo-400' },
   eliminacion: { texto: 'Eliminado', signo: '−', icono: Trash2, chip: 'bg-red-50 text-red-500', barra: 'bg-red-400', numero: 'text-red-500' },
 };
 

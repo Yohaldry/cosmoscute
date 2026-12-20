@@ -8,7 +8,7 @@ import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
-import { leerPedidosDe, POR_RECIBIR } from '../../lib/socios';
+import { leerPedidosDe, estaEnCurso } from '../../lib/socios';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { direccionElegida } from '../../lib/clientes';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
@@ -184,7 +184,7 @@ function Pedidos({ uid }) {
   const [cargando, setCargando] = useState(true);
   const [ver, setVer] = useState('curso');
   useEffect(() => { leerPedidosDe('mayoristaUid', uid).then(setPedidos).catch(() => {}).finally(() => setCargando(false)); }, [uid]);
-  const enCurso = pedidos.filter((p) => POR_RECIBIR.includes(p.estado));
+  const enCurso = pedidos.filter(estaEnCurso);
   return (
     <>
       <Pestanas opciones={[['curso', `Por recibir (${enCurso.length})`], ['todos', `Historial (${pedidos.length})`]]} activa={ver} onCambiar={setVer} />

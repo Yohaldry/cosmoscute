@@ -5,7 +5,7 @@ import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import { notificar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import DatosBancarios, { useDatosBancarios, AvisoDatosBancarios } from './DatosBancarios';
-import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, POR_RECIBIR, fechaDe } from '../../lib/socios';
+import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, estaEnCurso, estaEntregado, grupoEstado, fechaDe } from '../../lib/socios';
 import { guardarPerfil } from '../../lib/clientes';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
@@ -180,7 +180,7 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco }) {
   );
 }
 
-function Billetera({ uid, precios }) {
+function Billetera({ uid, precios, bono = 0 }) {
   const [pedidos, setPedidos] = useState(null);
   const [pagos, setPagos] = useState([]);
   useEffect(() => {
@@ -188,9 +188,9 @@ function Billetera({ uid, precios }) {
   }, [uid]);
   if (!pedidos) return <div className="esqueleto h-40" />;
 
-  const conGanancia = pedidos.map((p) => ({ ...p, _g: gananciaPedido(p, precios) }));
-  const pendiente = conGanancia.filter((p) => POR_RECIBIR.includes(p.estado)).reduce((s, p) => s + p._g.monto, 0);
-  const ganado = conGanancia.filter((p) => p.estado === 'enviado').reduce((s, p) => s + p._g.monto, 0);
+  const conGanancia = pedidos.map((p) => ({ ...p, _g: gananciaPedido(p, precios, bono) }));
+  const pendiente = conGanancia.filter(estaEnCurso).reduce((s, p) => s + p._g.monto, 0);
+  const ganado = conGanancia.filter(estaEntregado).reduce((s, p) => s + p._g.monto, 0);
   const pagado = pagos.reduce((s, x) => s + (Number(x.monto) || 0), 0);
   const disponible = ganado - pagado;
 
@@ -228,7 +228,7 @@ function Billetera({ uid, precios }) {
       <p className="mb-2 font-display font-bold text-tinta">Ventas de tu tienda</p>
       <ListaPedidos pedidos={conGanancia} vacio="Aún no hay ventas. ¡Comparte tu link! 🚀"
         extra={(p) => (
-          <p className={`mt-2 rounded-2xl px-3 py-2 text-sm font-bold ${p.estado === 'enviado' ? 'bg-menta-50 text-menta-600' : p.estado === 'cancelado' ? 'bg-chicle-50 text-chicle-600 line-through' : 'bg-limon-50 text-durazno-500'}`}>
+          <p className={`mt-2 rounded-2xl px-3 py-2 text-sm font-bold ${estaEntregado(p) ? 'bg-menta-50 text-menta-600' : ['cancelado', 'devuelto'].includes(grupoEstado(p.estado)) ? 'bg-chicle-50 text-chicle-600 line-through' : 'bg-limon-50 text-durazno-500'}`}>
             Tu ganancia: {formatearPrecio(p._g.monto)}{p._g.estimada ? ' (estimada)' : ''}
           </p>
         )} />
@@ -238,13 +238,14 @@ function Billetera({ uid, precios }) {
 
 function Contenido() {
   const { usuario, perfil, recargarPerfil } = useSesionCliente();
-  const catalogo = useCatalogoSocio('dropshipping');
+  const catalogo = useCatalogoSocio('dropshipping', usuario.uid);
   const [vista, setVista] = useState('tienda');
   const banco = useDatosBancarios(usuario.uid);
   const slug = perfil?.tiendaSlug;
   const irABanco = () => setVista('banco');
   return (
     <>
+      {catalogo.bono > 0 && <p className="mb-4 rounded-2xl border-2 border-menta-200 bg-menta-50 px-4 py-2.5 text-sm font-bold text-menta-600">✨ Tienes un {catalogo.bono}% extra de ganancia: tu precio Cosmos (mínimo) ya tiene ese descuento.</p>}
       <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.completos ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
       {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
         <>
@@ -253,7 +254,7 @@ function Contenido() {
         </>
       ) : banco.completos ? <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} /> : <AvisoDatosBancarios onCompletar={irABanco} />)}
       {vista === 'banco' && (banco.cargando ? <div className="esqueleto h-40" /> : <DatosBancarios uid={usuario.uid} perfil={perfil} inicial={banco.datos} onGuardado={() => { banco.recargar(); setVista('tienda'); }} />)}
-      {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} />}
+      {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} bono={catalogo.bono} />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosDropshipping} />}
     </>
   );

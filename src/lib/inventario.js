@@ -51,6 +51,8 @@ export async function asignarCodigosFaltantes(inventario, categorias) {
  *  - tipo "descargo": resta unidades disponibles (obsequio, daño, uso interno...).
  *  - tipo "venta": resta disponibles, suma vendidas y acumula el dinero real de la venta
  *    (sin domicilio) para que las estadísticas usen el valor cobrado.
+ *  - tipo "devolucion": deshace una venta (pedido cancelado o devuelto): suma disponibles
+ *    y resta las vendidas y su dinero.
  * valorTotal: dinero de la venta de esas unidades (solo para "venta").
  */
 export async function registrarMovimiento({ productoId, tipo, cantidad, justificacion = '', valorTotal, pedidoId = null, origen = 'manual' }) {
@@ -70,6 +72,13 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
     if (tipo === 'carga') {
       stockNuevo = stockAnterior + cant;
       cambios.uingresadas = num(p.uingresadas) + cant;
+    } else if (tipo === 'devolucion') {
+      stockNuevo = stockAnterior + cant;
+      cambios.uvendidas = Math.max(0, num(p.uvendidas) - cant);
+      if (valorTotal !== undefined && valorTotal !== null) {
+        cambios.ventasValor = Math.max(0, num(p.ventasValor) - num(valorTotal));
+        cambios.uvendidasValor = Math.max(0, num(p.uvendidasValor) - cant);
+      }
     } else {
       stockNuevo = Math.max(0, stockAnterior - cant);
       if (tipo === 'venta') {
@@ -98,7 +107,7 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       fecha: serverTimestamp(),
     };
     if (pedidoId) movimiento.pedidoId = pedidoId;
-    if (tipo === 'venta' && valorTotal !== undefined && valorTotal !== null) {
+    if ((tipo === 'venta' || tipo === 'devolucion') && valorTotal !== undefined && valorTotal !== null) {
       movimiento.valorTotal = num(valorTotal);
       movimiento.valorUnitario = Math.round(num(valorTotal) / cant);
     }
@@ -112,12 +121,8 @@ const precioLinea = (l) => num(l.price ?? l.precio);
 const nombreLinea = (l) => String(typeof l === 'object' ? (l.name || l.nombre || '') : l).trim().toLowerCase();
 export const esLineaCombo = (l) => typeof l === 'object' && l?.tipo === 'combo' && Array.isArray(l.componentes);
 
-/**
- * Productos normales del pedido → ventas en el inventario (se usa al pasar a "pagado").
- * Se ubica el producto por su id de inventario y, si no lo tiene (pedidos antiguos), por nombre.
- * Los combos se descuentan aparte, al enviar el pedido.
- */
-export async function descontarProductosPedido(pedido, inventario) {
+/** Unidades y valor de los productos normales del pedido, por id de inventario. */
+function lineasNormales(pedido, inventario) {
   const porNombre = new Map();
   const ids = new Set();
   for (const item of inventario) {
@@ -136,18 +141,11 @@ export async function descontarProductosPedido(pedido, inventario) {
     const actual = ventas.get(id) || { cantidad: 0, valor: 0 };
     ventas.set(id, { cantidad: actual.cantidad + cant, valor: actual.valor + valor });
   }
-  await Promise.all([...ventas.entries()].map(([id, v]) => registrarMovimiento({
-    productoId: id, tipo: 'venta', cantidad: v.cantidad, valorTotal: v.valor,
-    justificacion: `Venta · pedido de ${pedido.nombre || 'cliente'}`.trim(), pedidoId: pedido.firebaseId || null, origen: 'pedido',
-  })));
-  return ventas.size;
+  return ventas;
 }
 
-/**
- * Combos del pedido → descargo de cada producto que los compone (se usa al enviar el pedido).
- * El valor del combo se reparte en partes iguales entre todas las unidades que lo forman.
- */
-export async function descontarCombosPedido(pedido) {
+/** Unidades de cada producto que forma los combos del pedido; el valor del combo se reparte en partes iguales. */
+function lineasCombos(pedido) {
   const ventas = new Map();
   for (const linea of pedido.productos || []) {
     if (!esLineaCombo(linea)) continue;
@@ -164,11 +162,45 @@ export async function descontarCombosPedido(pedido) {
       ventas.set(c.id, actual);
     }
   }
+  return ventas;
+}
+
+/**
+ * Productos normales del pedido → ventas en el inventario (se usa al enviar el pedido).
+ * Se ubica el producto por su id de inventario y, si no lo tiene (pedidos antiguos), por nombre.
+ */
+export async function descontarProductosPedido(pedido, inventario) {
+  const ventas = lineasNormales(pedido, inventario);
+  await Promise.all([...ventas.entries()].map(([id, v]) => registrarMovimiento({
+    productoId: id, tipo: 'venta', cantidad: v.cantidad, valorTotal: v.valor,
+    justificacion: `Venta · pedido de ${pedido.nombre || 'cliente'}`.trim(), pedidoId: pedido.firebaseId || null, origen: 'pedido',
+  })));
+  return ventas.size;
+}
+
+/** Combos del pedido → venta de cada producto que los compone (se usa al enviar el pedido). */
+export async function descontarCombosPedido(pedido) {
+  const ventas = lineasCombos(pedido);
   await Promise.all([...ventas.entries()].map(([id, v]) => registrarMovimiento({
     productoId: id, tipo: 'venta', cantidad: v.cantidad, valorTotal: Math.round(v.valor),
     justificacion: `Venta en combo (${[...v.combos].join(', ')}) · pedido de ${pedido.nombre || 'cliente'}`, pedidoId: pedido.firebaseId || null, origen: 'combo',
   })));
   return ventas.size;
+}
+
+/**
+ * Pedido cancelado después de salir, o devuelto: sus unidades vuelven al inventario
+ * y se restan de las ventas. `productos` / `combos` dicen qué parte ya se había descontado.
+ */
+export async function devolverPedidoAlInventario(pedido, inventario, { productos = true, combos = true, motivo = '' } = {}) {
+  const lista = [];
+  if (productos) for (const [id, v] of lineasNormales(pedido, inventario)) lista.push([id, v]);
+  if (combos) for (const [id, v] of lineasCombos(pedido)) lista.push([id, v]);
+  await Promise.all(lista.map(([id, v]) => registrarMovimiento({
+    productoId: id, tipo: 'devolucion', cantidad: v.cantidad, valorTotal: Math.round(v.valor),
+    justificacion: `Devolución · pedido de ${pedido.nombre || 'cliente'}${motivo ? ` · ${motivo}` : ''}`, pedidoId: pedido.firebaseId || null, origen: 'pedido',
+  })));
+  return lista.length;
 }
 
 export const pedidoTieneCombos = (pedido) => (pedido?.productos || []).some(esLineaCombo);

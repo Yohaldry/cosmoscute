@@ -10,20 +10,46 @@ export const fechaDe = (p) => {
   return new Date(f).getTime() || 0;
 };
 
+/*
+ * Estados de un pedido: Recibido → Enviado → Entregado, o Cancelado / Devuelto.
+ * Lo guardado en la base: "recibido", "despachado" (enviado, aún sin entregar), "entregado",
+ * "cancelado" y "devuelto". Los pedidos antiguos pueden tener "pendiente" o "pagado" (cuentan
+ * como recibidos) y "enviado", que antes era el estado final (cuenta como entregado).
+ */
+export const ESTADO_ENVIADO = 'despachado';
+export function grupoEstado(estado) {
+  const e = String(estado || 'recibido').toLowerCase().trim();
+  if (e === ESTADO_ENVIADO) return 'enviado';
+  if (e === 'entregado' || e === 'enviado') return 'entregado';
+  if (e === 'cancelado' || e === 'devuelto') return e;
+  return 'recibido';
+}
 export const ESTADOS_PEDIDO = {
   recibido: { texto: 'Recibido', clase: 'bg-cielo-100 text-cielo-400' },
-  pendiente: { texto: 'Pendiente de pago', clase: 'bg-limon-100 text-durazno-500' },
-  pagado: { texto: 'Pagado · en preparación', clase: 'bg-lavanda-100 text-lavanda-600' },
-  enviado: { texto: 'Enviado / finalizado', clase: 'bg-menta-100 text-menta-600' },
+  enviado: { texto: 'Enviado', clase: 'bg-lavanda-100 text-lavanda-600' },
+  entregado: { texto: 'Entregado', clase: 'bg-menta-100 text-menta-600' },
   cancelado: { texto: 'Cancelado', clase: 'bg-chicle-100 text-chicle-600' },
+  devuelto: { texto: 'Devuelto', clase: 'bg-durazno-100 text-durazno-500' },
 };
-export const POR_RECIBIR = ['recibido', 'pendiente', 'pagado'];
+export const infoEstado = (estado) => ESTADOS_PEDIDO[grupoEstado(estado)];
+/** Pedido en camino: recibido o enviado, todavía sin entregar. */
+export const estaEnCurso = (p) => ['recibido', 'enviado'].includes(grupoEstado(p?.estado));
+/** Pedido entregado (cerrado). */
+export const estaEntregado = (p) => grupoEstado(p?.estado) === 'entregado';
+// Compatibilidad: estados que siguen en curso
+export const POR_RECIBIR = ['recibido', 'pendiente', 'pagado', ESTADO_ENVIADO];
+
+/** Pedidos entregados a partir de los cuales se sugiere subirle el porcentaje a un dropshipper. */
+export const PEDIDOS_PARA_BONO = 30;
+
+/** Precio base del dropshipper con su porcentaje extra: el precio Cosmos baja ese porcentaje y él gana la diferencia. */
+export const precioBaseDrop = (base, pct = 0) => Math.round((Number(base) || 0) * (1 - Math.min(90, Math.max(0, Number(pct) || 0)) / 100));
 
 /** Ganancia de un pedido de dropshipping: la guardada por Cosmos o un estimado con los precios base actuales. */
-export function gananciaPedido(pedido, precios = {}) {
+export function gananciaPedido(pedido, precios = {}, pct = 0) {
   if (typeof pedido.gananciaDrop === 'number') return { monto: pedido.gananciaDrop, estimada: false };
   const monto = (pedido.productos || []).reduce((s, it) => {
-    const base = Number(it.precioBase ?? precios[it.inventarioId]?.dropshipping) || 0;
+    const base = Number(it.precioBase ?? precioBaseDrop(precios[it.inventarioId]?.dropshipping, pct)) || 0;
     return s + Math.max(0, (Number(it.price) || 0) - base) * (Number(it.quantity) || 1);
   }, 0);
   return { monto, estimada: true };

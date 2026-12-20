@@ -1,12 +1,12 @@
 import { Link } from 'react-router-dom';
 import { ShoppingBag } from 'lucide-react';
 import { useSesionCliente } from './SesionCliente';
-import { ESTADOS_PEDIDO, fechaDe } from '../../lib/socios';
+import { infoEstado, fechaDe } from '../../lib/socios';
 import { formatearPrecio } from '../../lib/tienda';
 import { numeroDePedido } from '../../lib/numeroPedido';
 
 export function TarjetaPedido({ pedido, extra }) {
-  const e = ESTADOS_PEDIDO[pedido.estado] || { texto: pedido.estado, clase: 'bg-tinta-50 text-tinta-500' };
+  const e = infoEstado(pedido.estado);
   const fecha = fechaDe(pedido);
   return (
     <li className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
@@ -26,7 +26,7 @@ export function TarjetaPedido({ pedido, extra }) {
         ))}
       </ul>
       <div className="mt-3 flex items-end justify-between border-t border-dashed border-tinta-100 pt-2">
-        <span className="text-xs text-tinta-300">{pedido.tipoEntrega === 'tienda' ? 'Recoge en tienda' : pedido.direccion}</span>
+        <span className="text-xs text-tinta-300">{pedido.tipoEntrega === 'tienda' ? 'Recoge en tienda' : `${pedido.tipoEntrega === 'nacional' ? '📦 ' : ''}${pedido.direccion}${pedido.tipoEntrega === 'nacional' ? `, ${pedido.ciudad}` : ''}`}</span>
         <span className="font-display text-lg font-bold text-tinta">{formatearPrecio(pedido.precio)}</span>
       </div>
       {extra}
