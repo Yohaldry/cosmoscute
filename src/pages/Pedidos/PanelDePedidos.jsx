@@ -2,7 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas } from '../../lib/inventario';
+import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
+import { grupoEstado, precioBaseDrop } from '../../lib/sociosComun';
+import ModalAutorizacion from '../../components/ui/Autorizacion';
+import { textoEntrega } from '../../lib/entregas';
 import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
@@ -100,6 +103,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   // Estados para el Modal de Cancelación de Pedido con Motivo
   const [isModalCancelarOpen, setIsModalCancelarOpen] = useState(false);
   const [pedidoACancelar, setPedidoACancelar] = useState(null);
+  const [pedidoADevolver, setPedidoADevolver] = useState(null);
   const [motivoCancelacion, setMotivoCancelacion] = useState("");
 
   // Estados para el Modal de Edición de Pedido
@@ -164,12 +168,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         });
 
         // Ventas de dropshipping: se guarda la ganancia del dropshipper con los precios base de ese momento
-        const sinGanancia = listaPedidos.filter((p) => p.origen === 'dropshipping' && typeof p.gananciaDrop !== 'number' && p.estado !== 'cancelado');
+        const sinGanancia = listaPedidos.filter((p) => p.origen === 'dropshipping' && typeof p.gananciaDrop !== 'number' && !['cancelado', 'devuelto'].includes(p.estado));
         if (sinGanancia.length) {
-          getDocs(collection(db, "precios_socios")).then((snap) => {
+          Promise.all([getDocs(collection(db, "precios_socios")), getDoc(doc(db, "config_socios", "bonos_drop")).catch(() => null)]).then(([snap, bonosSnap]) => {
             const precios = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+            const bonos = bonosSnap?.data?.()?.porUid || {};
             sinGanancia.forEach((p) => {
-              const productos = (p.productos || []).map((it) => (typeof it === 'object' && it.precioBase === undefined ? { ...it, precioBase: Number(precios[it.inventarioId]?.dropshipping) || 0 } : it));
+              const bono = Number(bonos[p.dropshipperUid || p.dropshipper?.uid]) || 0;
+              const productos = (p.productos || []).map((it) => (typeof it === 'object' && it.precioBase === undefined ? { ...it, precioBase: precioBaseDrop(Number(precios[it.inventarioId]?.dropshipping) || 0, bono) } : it));
               const gananciaDrop = productos.reduce((s, it) => s + Math.max(0, (Number(it.price) || 0) - (Number(it.precioBase) || 0)) * (Number(it.quantity) || 1), 0);
               updateDoc(doc(db, "pedidos", p.firebaseId), { productos, gananciaDrop }).catch(() => {});
             });
@@ -236,7 +242,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
   // Función para manejar el cambio de estado con la validación solicitada y abrir alerta central
   const manejarCambioEstado = (pedido, siguienteEstado) => {
-    if (filtroEstado === "pagado" && siguienteEstado === "enviado") {
+    if (siguienteEstado === "despachado") {
       const tieneBingoGalactico = pedido.productos && pedido.productos.some(
         prod => {
           const nombreProd = typeof prod === 'object' ? prod.name : prod;
@@ -250,7 +256,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       }
     }
 
-    const tabSiguiente = pestañas.find(t => t.id === siguienteEstado);
+    const tabSiguiente = pestañas.find(t => t.id === grupoEstado(siguienteEstado));
     const nombreAccion = tabSiguiente ? tabSiguiente.label : siguienteEstado;
 
     setConfirmacionCambioEstado({
@@ -264,8 +270,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     if (!confirmacionCambioEstado) return;
     const { pedido, siguienteEstado } = confirmacionCambioEstado;
     const extra = { productos: pedido.productos };
-    // Al cobrar el pedido se registra con qué cuenta se pagó (solo el valor de los productos: el domicilio no es de Cosmos)
-    if (siguienteEstado === "pagado") {
+    // Al entregar el pedido se registra con qué cuenta se pagó (solo el valor de los productos: el domicilio no es de Cosmos).
+    // Los pedidos que ya se habían cobrado con el sistema anterior conservan su pago.
+    if (siguienteEstado === "despachado" && (String(pedido.estado).toLowerCase() === "pagado" || pedido.medioPago)) extra.pagadoAntes = true;
+    if (siguienteEstado === "entregado" && !pedido.medioPago) {
       if (!medioPagoElegido) {
         triggerErrorAlert("Elige con qué cuenta pagó el cliente");
         return;
@@ -285,24 +293,32 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       const pedidoSnap = await getDoc(pedidoRef);
       const pedidoData = pedidoSnap.exists() ? pedidoSnap.data() : {};
       const pedido = { ...pedidoData, ...datosExtra, firebaseId };
-      const estadoAnterior = String(pedidoData.estado || "recibido").toLowerCase().trim();
       const marcas = {};
       let mensaje = "¡Estado actualizado!";
 
-      // Productos normales: se venden al pasar a "pagado" (o directo a "enviado" si se saltó el pago).
+      // Los productos salen del inventario al enviar el pedido (o al entregarlo si se saltó el envío).
       // Solo una vez por pedido; el valor que se suma es el de los productos, nunca el domicilio.
-      const llegaAPagoOEnvio = nuevoEstado === "pagado" || (nuevoEstado === "enviado" && ["recibido", "pendiente"].includes(estadoAnterior));
-      if (llegaAPagoOEnvio && !pedidoData.inventarioDescontado) {
+      const sale = ["despachado", "entregado"].includes(nuevoEstado);
+      if (sale && !pedidoData.inventarioDescontado) {
         const n = await descontarProductosPedido(pedido, inventario);
         marcas.inventarioDescontado = true;
-        if (n) mensaje = "¡Estado actualizado y stock descontado del inventario!";
+        if (n) mensaje = "¡Pedido enviado y stock descontado del inventario!";
       }
-
-      // Combos: al enviar el pedido se descuenta cada producto del combo con su parte del valor
-      if (nuevoEstado === "enviado" && pedidoTieneCombos(pedido) && !pedidoData.combosDescontados) {
+      if (sale && pedidoTieneCombos(pedido) && !pedidoData.combosDescontados) {
         await descontarCombosPedido(pedido);
         marcas.combosDescontados = true;
         mensaje = "¡Pedido enviado y productos de los combos descontados del inventario!";
+      }
+
+      // Cancelado o devuelto después de salir del inventario: las unidades vuelven.
+      if (["cancelado", "devuelto"].includes(nuevoEstado) && !pedidoData.inventarioDevuelto && (pedidoData.inventarioDescontado || pedidoData.combosDescontados)) {
+        const n = await devolverPedidoAlInventario(pedido, inventario, {
+          productos: !!pedidoData.inventarioDescontado,
+          combos: !!pedidoData.combosDescontados && pedidoTieneCombos(pedido),
+          motivo: datosExtra.motivoDevolucion || datosExtra.categoria || '',
+        });
+        marcas.inventarioDevuelto = true;
+        if (n) mensaje = nuevoEstado === "devuelto" ? "¡Devolución registrada y unidades devueltas al inventario!" : "¡Pedido cancelado y unidades devueltas al inventario!";
       }
 
       // Unidades apartadas al crear el pedido en la tienda: se liberan al cobrarlo
@@ -321,7 +337,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
       // Venta cobrada: se guarda el costo de cada producto de este momento, así las
       // estadísticas de este pedido no cambian aunque después cambie el costo o el precio.
-      if (["pagado", "enviado"].includes(nuevoEstado) && inventario.length) {
+      if (sale && !pedidoData.costosFijados && inventario.length) {
         datosExtra = { ...datosExtra, productos: fijarCostosLineas(datosExtra.productos || pedidoData.productos, inventario) };
         marcas.costosFijados = true;
       }
@@ -475,8 +491,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   };
 
   const pedidosFiltrados = pedidos.filter(p => {
-    const estadoDoc = (p.estado || "recibido").toLowerCase().trim();
-    const coincideEstado = estadoDoc === filtroEstado.toLowerCase().trim();
+    const grupo = grupoEstado(p.estado);
+    const coincideEstado = (grupo === "devuelto" ? "cancelado" : grupo) === filtroEstado;
     
     const textoBusqueda = `${p.numero || ""} ${p.firebaseId || ""} ${p.id || ""} ${p.nombre || ""} ${p.apellido || ""} ${p.correo || ""} ${p.telefono || ""} ${p.barrio || ""} ${p.categoria || ""}`.toLowerCase();
     const coincideBusqueda = textoBusqueda.includes(busqueda.toLowerCase().trim());
@@ -487,14 +503,15 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   });
 
   const pestañas = [
-    { id: "recibido", label: "Recibidos", icon: "📥", siguienteEstado: "pendiente", textoBoton: "Pasar" },
-    { id: "pendiente", label: "Pendiente de Pago", icon: "⏳", siguienteEstado: "pagado", textoBoton: "Pasar a Pagado 💳" },
-    { id: "pagado", label: "Pagados", icon: "💳", siguienteEstado: "enviado", textoBoton: "Pasar" },
-    { id: "enviado", label: "Enviados", icon: "🚀", siguienteEstado: null, textoBoton: null },
+    { id: "recibido", label: "Recibidos", icon: "📥", siguienteEstado: "despachado", textoBoton: "Enviar", iconoBoton: "🚚" },
+    { id: "enviado", label: "Enviados", icon: "🚚", siguienteEstado: "entregado", textoBoton: "Entregado", iconoBoton: "✅" },
+    { id: "entregado", label: "Entregados", icon: "✅", siguienteEstado: null, textoBoton: null },
     { id: "cancelado", label: "Cancelados", icon: "❌", siguienteEstado: null, textoBoton: null },
   ];
+  const grupoTab = (p) => { const g = grupoEstado(p.estado); return g === "devuelto" ? "cancelado" : g; };
 
-  const permiteEditar = esAdmin && filtroEstado !== "enviado" && filtroEstado !== "cancelado";
+  // Solo se edita antes de enviarlo: después ya salió del inventario.
+  const permiteEditar = esAdmin && filtroEstado === "recibido";
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-lavanda-50 to-chicle-50 text-tinta">
@@ -537,7 +554,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       {/* Pestañas de Estados */}
       <div className="flex gap-2 sm:gap-2.5 overflow-x-auto pb-3 mb-3 px-1">
         {pestañas.map((tab) => {
-          const count = pedidos.filter(p => (p.estado || "recibido").toLowerCase().trim() === tab.id).length;
+          const count = pedidos.filter(p => grupoTab(p) === tab.id).length;
           return (
             <button
               key={tab.id}
@@ -570,18 +587,26 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             {pedidosFiltrados.map((pedido) => {
               const pestañaActual = pestañas.find(t => t.id === filtroEstado);
 
-              const esAptoParaEnviar = filtroEstado === "pagado" && !(
-                pedido.productos && pedido.productos.some(
-                  prod => {
-                    const nombreProd = typeof prod === 'object' ? prod.name : prod;
-                    return String(nombreProd).trim().toUpperCase() === "BINGO GALACTICO";
-                  }
-                )
-              );
-
-              const esTarjetaVerde = esAptoParaEnviar; 
+              // Pedidos del bingo: hay que jugar antes de enviarlos
+              const faltaBingo = filtroEstado === "recibido" && (pedido.productos || []).some((prod) => {
+                const nombreProd = typeof prod === 'object' ? prod.name : prod;
+                return String(nombreProd).trim().toUpperCase() === "BINGO GALACTICO";
+              });
+              const esTarjetaVerde = filtroEstado === "entregado";
               const esCanceladoTab = filtroEstado === "cancelado";
+              const esDevuelto = grupoEstado(pedido.estado) === "devuelto";
               const esVentaDirecta = String(pedido.estadoventa || "").toLowerCase().trim() === "venta";
+              const puedeAvanzar = pestañaActual?.siguienteEstado && !faltaBingo;
+              const puedeCancelar = esAdmin && ["recibido", "enviado"].includes(filtroEstado);
+              const jugarBingo = () => {
+                const participantData = {
+                  participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
+                  participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
+                  participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
+                };
+                localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
+                navigate('/boxgame', { state: participantData });
+              };
 
               const badgePrecioClass = esCanceladoTab
                 ? 'bg-gradient-to-r from-red-500 to-rose-600'
@@ -657,41 +682,26 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         👁️
                       </button>
 
-                      {filtroEstado === "pagado" && !esTarjetaVerde && !esVentaDirecta && (
-                        <button
-                          onClick={() => {
-                            const participantData = {
-                              participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
-                              participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
-                              participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
-                            };
-                            localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
-                            navigate('/boxgame', { state: participantData });
-                          }}
-                          className="w-8 h-8 rounded-xl bg-menta-50 hover:bg-menta-100 text-menta-600 border border-menta-100 flex items-center justify-center text-xs shadow-2xs transition-all"
-                          title="Bingo"
-                          aria-label="Bingo"
-                        >
-                          🎮
-                        </button>
+                      {faltaBingo && !esVentaDirecta && (
+                        <button onClick={jugarBingo} className="w-8 h-8 rounded-xl bg-menta-50 hover:bg-menta-100 text-menta-600 border border-menta-100 flex items-center justify-center text-xs shadow-2xs transition-all" title="Bingo" aria-label="Bingo">🎮</button>
                       )}
 
-                      {pestañaActual && pestañaActual.siguienteEstado && (filtroEstado !== "pagado" || esTarjetaVerde) && (
+                      {puedeAvanzar && (
                         <button
                           onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                          className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${
-                            esTarjetaVerde
-                              ? 'bg-gradient-to-r from-menta-500 to-menta-600'
-                              : 'bg-gradient-to-r from-rose-500 to-lavanda-500'
-                          }`}
+                          className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500'}`}
                           title={pestañaActual.textoBoton}
                           aria-label={pestañaActual.textoBoton}
                         >
-                          {filtroEstado === "pagado" ? "🚀" : "⏳"}
+                          {pestañaActual.iconoBoton}
                         </button>
                       )}
 
-                      {esAdmin && filtroEstado !== "enviado" && filtroEstado !== "cancelado" && (
+                      {filtroEstado === "entregado" && (
+                        <button onClick={() => setPedidoADevolver(pedido)} className="w-8 h-8 rounded-xl bg-durazno-50 hover:bg-durazno-100 text-durazno-500 border border-durazno-200 flex items-center justify-center text-xs shadow-2xs transition-all" title="Devolución" aria-label="Devolución">↩️</button>
+                      )}
+
+                      {puedeCancelar && (
                         <button
                           onClick={() => abrirModalCancelar(pedido)}
                           className="w-8 h-8 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center justify-center text-xs shadow-2xs transition-all"
@@ -702,7 +712,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         </button>
                       )}
 
-                      {esAdmin && filtroEstado === "cancelado" && (
+                      {esAdmin && esCanceladoTab && (
                         <button
                           onClick={() => eliminarPedidoCancelado(pedido)}
                           className="w-8 h-8 rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-2xs transition-all"
@@ -728,7 +738,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                                 ? 'text-menta-600 bg-menta-100/80 border border-menta-200' 
                                 : 'text-rose-600 bg-rose-50 border border-rose-100'
                         }`} title={pedido.categoria || "General"}>
-                          {esCanceladoTab ? `Motivo: ${pedido.categoria || "Sin motivo"}` : (pedido.categoria || "General")} {esTarjetaVerde && "✨"}
+                          {esDevuelto ? `Devuelto: ${pedido.motivoDevolucion || "Sin motivo"}` : esCanceladoTab ? `Motivo: ${pedido.categoria || "Sin motivo"}` : (pedido.categoria || "General")} {esTarjetaVerde && "✨"}
                         </span>
                         
                         <div className="flex items-center gap-0.5 shrink-0">
@@ -774,105 +784,42 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                     </div>
 
                     <div className={`pt-1 border-t flex flex-col gap-1 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-lavanda-100' : esTarjetaVerde ? 'border-menta-100' : 'border-rose-50'}`}>
-                      {filtroEstado === "pagado" ? (
-                        <>
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              onClick={() => abrirDetallesPedido(pedido)}
-                              className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
-                              title="Ver todos los detalles del pedido"
-                            >
-                              <span>👁️</span> <span className="truncate">Ver</span>
-                            </button>
-
-                            {!esTarjetaVerde && !esVentaDirecta && (
-                              <button
-                                onClick={() => {
-                                  const participantData = {
-                                    participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
-                                    participantName: pedido.nombre || pedido.nombres || pedido.name || 'Invitado',
-                                    participantLastName: pedido.apellido || pedido.apellidos || pedido.lastName || ''
-                                  };
-                                  localStorage.setItem('cosmos_participant', JSON.stringify(participantData));
-                                  navigate('/boxgame', { state: participantData });
-                                }}
-                                className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate"
-                                title="Jugar Bingo con los datos de este cliente"
-                              >
-                                <span>🎮</span> <span className="truncate">Bingo</span>
-                              </button>
-                            )}
-                          </div>
-
-                          {esTarjetaVerde && pestañaActual && pestañaActual.siguienteEstado && (
-                            <button
-                              onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                              className="w-full font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center border bg-gradient-to-r from-menta-500 to-menta-600 hover:from-menta-600 hover:to-menta-600 text-white border-menta-400 truncate"
-                            >
-                              {pestañaActual.textoBoton} 🚀
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => abrirModalCancelar(pedido)}
-                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate`}
-                          >
-                            Cancelar ❌
-                          </button>
-                        </>
-                      ) : filtroEstado === "cancelado" ? (
-                        <div className="flex flex-col gap-0.5">
-                          <button
-                            onClick={() => abrirDetallesPedido(pedido)}
-                            className="w-full bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
-                            title="Ver todos los detalles del pedido"
-                          >
-                            <span>👁️</span> <span className="truncate">Ver más</span>
-                          </button>
-                          <button
-                            onClick={() => eliminarPedidoCancelado(pedido)}
-                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate`}
-                            title="Eliminar pedido cancelado"
-                          >
-                            <span>🗑️</span> <span className="truncate">Eliminar</span>
-                          </button>
-                        </div>
-                      ) : filtroEstado === "enviado" ? (
+                      <div className="flex items-center gap-0.5">
                         <button
                           onClick={() => abrirDetallesPedido(pedido)}
-                          className="w-full bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
+                          className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
                           title="Ver todos los detalles del pedido"
                         >
                           <span>👁️</span> <span className="truncate">Ver más</span>
                         </button>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              onClick={() => abrirDetallesPedido(pedido)}
-                              className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
-                              title="Ver todos los detalles del pedido"
-                            >
-                              <span>👁</span> <span className="truncate">Ver</span>
-                            </button>
-
-                            {pestañaActual && pestañaActual.siguienteEstado && (
-                              <button
-                                onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
-                                className="flex-1 bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90 text-white font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate"
-                              >
-                                {pestañaActual.textoBoton} ⏳
-                              </button>
-                            )}
-                          </div>
-
-                          <button
-                            onClick={() => abrirModalCancelar(pedido)}
-                            className={`${esAdmin ? "" : "hidden"} w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate`}
-                          >
-                            Cancelar ❌
+                        {faltaBingo && !esVentaDirecta && (
+                          <button onClick={jugarBingo} className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate" title="Jugar Bingo con los datos de este cliente">
+                            <span>🎮</span> <span className="truncate">Bingo</span>
                           </button>
-                        </>
+                        )}
+                      </div>
+                      {puedeAvanzar && (
+                        <button
+                          onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
+                          className={`w-full font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center text-white truncate ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90'}`}
+                        >
+                          {pestañaActual.textoBoton} {pestañaActual.iconoBoton}
+                        </button>
+                      )}
+                      {filtroEstado === "entregado" && (
+                        <button onClick={() => setPedidoADevolver(pedido)} className="w-full bg-durazno-50 hover:bg-durazno-100 text-durazno-500 border border-durazno-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate">
+                          Devolución ↩️
+                        </button>
+                      )}
+                      {puedeCancelar && (
+                        <button onClick={() => abrirModalCancelar(pedido)} className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate">
+                          Cancelar ❌
+                        </button>
+                      )}
+                      {esAdmin && esCanceladoTab && (
+                        <button onClick={() => eliminarPedidoCancelado(pedido)} className="w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate" title="Eliminar pedido cancelado">
+                          <span>🗑️</span> <span className="truncate">Eliminar</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -897,7 +844,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                 ¿Estás seguro de pasar el pedido de <strong className="text-lavanda-500">{(confirmacionCambioEstado.pedido.nombre || "")}</strong> a la pestaña <strong className="text-rose-500">"{confirmacionCambioEstado.textoAccion}"</strong>?
               </p>
             </div>
-            {confirmacionCambioEstado.siguienteEstado === "pagado" && (
+            {confirmacionCambioEstado.siguienteEstado === "entregado" && !confirmacionCambioEstado.pedido.medioPago && (
               <div className="space-y-2 text-left">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-tinta-500">¿Con qué cuenta pagó? 💳</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -913,6 +860,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                   {Number(confirmacionCambioEstado.pedido.costoEnvio || 0) > 0 && ` (sin el domicilio de ${pesos(confirmacionCambioEstado.pedido.costoEnvio)})`}. Si pagó en varias cuentas, divídelo después en Caja › Ventas.
                 </p>
               </div>
+            )}
+            {confirmacionCambioEstado.siguienteEstado === "entregado" && confirmacionCambioEstado.pedido.medioPago && (
+              <p className="rounded-xl bg-menta-50 px-3 py-2 text-[11px] text-menta-600">Este pedido ya estaba pagado con <strong>{confirmacionCambioEstado.pedido.medioPago}</strong>.</p>
+            )}
+            {confirmacionCambioEstado.siguienteEstado === "despachado" && (
+              <p className="rounded-xl bg-lavanda-50 px-3 py-2 text-[11px] text-lavanda-600">Al enviarlo, sus productos se descuentan del inventario.</p>
             )}
             <div className="flex gap-2.5 pt-2">
               <button
@@ -932,6 +885,21 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             </div>
           </div>
         </div>
+      )}
+
+      {/* DEVOLUCIÓN DE UN PEDIDO ENTREGADO: con motivo y la clave de autorización */}
+      {pedidoADevolver && (
+        <ModalAutorizacion
+          titulo={`Devolución del pedido ${numeroDePedido(pedidoADevolver)}`}
+          mensaje={<>El pedido de <strong>{pedidoADevolver.nombre} {pedidoADevolver.apellido}</strong> por <strong>{pesos(pedidoADevolver.precio)}</strong> pasa a <strong>Devuelto</strong>: sus productos vuelven al inventario y la venta deja de contar en Caja.</>}
+          textoConfirmar="Registrar devolución"
+          onClose={() => setPedidoADevolver(null)}
+          onConfirmar={async ({ autorizadoPor, motivo }) => {
+            const p = pedidoADevolver;
+            setPedidoADevolver(null);
+            await cambiarEstadoPedido(p.firebaseId, "devuelto", { motivoDevolucion: motivo, devolucionAutorizadaPor: autorizadoPor, fechaDevolucion: serverTimestamp() });
+          }}
+        />
       )}
 
       {/* MODAL PARA SOLICITAR MOTIVO DE CANCELACIÓN */}
@@ -1243,12 +1211,16 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Correo Electrónico:</span>
                     <span className="font-bold text-tinta">{pedidoSeleccionado.correo}</span>
                   </div>
+                  <div className="col-span-2">
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Forma de entrega:</span>
+                    <span className="font-bold text-lavanda-600">{textoEntrega(pedidoSeleccionado)}{pedidoSeleccionado.tipoEntrega === 'nacional' ? ' · el envío lo cobra la transportadora' : ''}</span>
+                  </div>
                   <div>
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Dirección:</span>
                     <span className="font-bold text-tinta">{pedidoSeleccionado.direccion}</span>
                   </div>
                   <div>
-                    <span className="text-tinta-300 block text-xs sm:text-[11px]">Barrio:</span>
+                    <span className="text-tinta-300 block text-xs sm:text-[11px]">{pedidoSeleccionado.localidad ? 'Localidad:' : 'Barrio:'}</span>
                     <span className="font-bold text-tinta">{pedidoSeleccionado.barrio || "No especificado"}</span>
                   </div>
                   <div>
@@ -1264,6 +1236,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                     <span className="font-bold text-tinta">{pedidoSeleccionado.quienrecibe || "No especificado"}</span>
                   </div>
 
+                  {pedidoSeleccionado.estado === 'devuelto' && (
+                    <div className="col-span-2 rounded-xl bg-durazno-50 p-2">
+                      <span className="text-durazno-500 block text-xs font-bold">↩️ Devuelto</span>
+                      <span className="text-tinta">{pedidoSeleccionado.motivoDevolucion || 'Sin motivo'}{pedidoSeleccionado.devolucionAutorizadaPor ? ` · autorizó ${pedidoSeleccionado.devolucionAutorizadaPor}` : ''}</span>
+                    </div>
+                  )}
                   <div className="col-span-2">
                     {pedidoSeleccionado.estadoventa === 'bingo' ? (
                       <div>

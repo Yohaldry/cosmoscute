@@ -4,27 +4,30 @@ import FotoZoom from '../ui/FotoZoom';
 import HojaModal from '../ui/HojaModal';
 import { obtenerCatalogo, disponiblesDe, formatearPrecio, precioProducto } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { leerPreciosSocios, leerConfigSocios } from '../../lib/socios';
+import { leerPreciosSocios, leerConfigSocios, leerBonosDrop, precioBaseDrop } from '../../lib/socios';
 
 export const unidadesDe = (p) => disponiblesDe(p);
 
 /** Catálogo con el precio especial del socio (campo: 'mayorista' | 'dropshipping'); solo productos con precio. */
-export function useCatalogoSocio(campo) {
-  const [estado, setEstado] = useState({ cargando: true, productos: [], precios: {}, config: null, error: '' });
+export function useCatalogoSocio(campo, uid) {
+  const [estado, setEstado] = useState({ cargando: true, productos: [], precios: {}, config: null, bono: 0, error: '' });
   useEffect(() => {
     let vigente = true;
-    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios()])
-      .then(([catalogo, precios, config]) => {
+    const conBono = campo === 'dropshipping' && uid;
+    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios(), conBono ? leerBonosDrop() : {}])
+      .then(([catalogo, precios, config, bonos]) => {
         if (!vigente) return;
+        // Dropshipper con porcentaje extra: su precio base (mínimo) baja ese porcentaje
+        const bono = conBono ? Number(bonos[uid]) || 0 : 0;
         const productos = catalogo
           .filter((p) => Number(precios[p.id]?.[campo]) > 0)
-          .map((p) => ({ ...p, precioSocio: Number(precios[p.id][campo]) }))
+          .map((p) => ({ ...p, precioSocio: bono ? precioBaseDrop(precios[p.id][campo], bono) : Number(precios[p.id][campo]) }))
           .sort((a, b) => (unidadesDe(b) > 0) - (unidadesDe(a) > 0) || String(a.categoria).localeCompare(String(b.categoria)) || a.nombre.localeCompare(b.nombre));
-        setEstado({ cargando: false, productos, precios, config, error: '' });
+        setEstado({ cargando: false, productos, precios, config, bono, error: '' });
       })
       .catch(() => vigente && setEstado((e) => ({ ...e, cargando: false, error: 'No pudimos cargar el catálogo. Revisa tu conexión.' })));
     return () => { vigente = false; };
-  }, [campo]);
+  }, [campo, uid]);
   return estado;
 }
 

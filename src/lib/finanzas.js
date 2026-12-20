@@ -43,7 +43,9 @@ export function distribucionEn(historial, ms) {
 }
 
 export const ESTADOS_COMPRA = ['PENDIENTE', 'RECIBIDO', 'CANCELADO'];
-const ESTADOS_COBRADOS = ['pagado', 'enviado'];
+// Estados de pedido: recibido → despachado (Enviado) → entregado; o cancelado / devuelto.
+// 'pagado' y 'enviado' son estados antiguos: pagado = cobrado sin enviar, enviado = entregado.
+const ESTADOS_COBRADOS = ['entregado', 'enviado', 'pagado'];
 const ESTADOS_POR_COBRAR = ['recibido', 'pendiente'];
 
 export const num = (v) => {
@@ -85,8 +87,9 @@ const cantidadLinea = (l) => num(l?.quantity ?? l?.cantidad ?? 1) || 1;
 const precioLinea = (l) => num(l?.price ?? l?.precio);
 const nombreLinea = (l) => String(typeof l === 'object' ? (l?.name || l?.nombre || '') : l || '').trim();
 
-export const estaCobrado = (p) => ESTADOS_COBRADOS.includes(String(p?.estado || '').toLowerCase().trim());
-export const estaPorCobrar = (p) => ESTADOS_POR_COBRAR.includes(String(p?.estado || 'recibido').toLowerCase().trim());
+const estadoDe = (p) => String(p?.estado || 'recibido').toLowerCase().trim();
+export const estaCobrado = (p) => ESTADOS_COBRADOS.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && !!p?.pagadoAntes);
+export const estaPorCobrar = (p) => ESTADOS_POR_COBRAR.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && !p?.pagadoAntes);
 
 /** Valor de los productos del pedido (sin domicilio). */
 export function subtotalPedido(p) {
@@ -290,8 +293,11 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
       cuenta(a.cuentaDestino).ajustes += v;
     } else if (a.tipo === 'egreso') {
       cuenta(a.cuenta).ajustes -= v;
-    } else if (a.tipo === 'ingreso') {
+    } else if (a.tipo === 'ingreso' || a.tipo === 'prestamo') {
+      // Un préstamo entra a la cuenta como cualquier entrada, pero no es venta
       cuenta(a.cuenta).ajustes += v;
+    } else if (a.tipo === 'pago_prestamo') {
+      cuenta(a.cuenta).ajustes -= v;
     }
   }
 
@@ -320,6 +326,8 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
   });
   const totalEnBolsillos = distribucion.reduce((a, d) => a + d.disponible, 0);
 
+  const prestamos = resumenPrestamos(ajustes);
+
   const porCobrar = pedidos
     .filter((p) => estaPorCobrar(p) && p.estadoventa !== 'bingo')
     .filter((p) => enRango(fechaMs(p.fechaCreacion) || fechaMs(p.fecha)));
@@ -342,8 +350,31 @@ export function calcularArqueo({ pedidos = [], compras = [], gastos = [], ajuste
     libre: saldo - totalEnBolsillos,
     porCobrar,
     totalPorCobrar: porCobrar.reduce((a, p) => a + subtotalPedido(p), 0),
+    prestamos,
+    deudaPrestamos: prestamos.reduce((a, x) => a + x.pendiente, 0),
     ventasSinCuenta: ventas.filter((v) => v.pagos.some((x) => x.medio === SIN_CUENTA)).length,
   };
+}
+
+/**
+ * Préstamos recibidos (siempre todos, sin importar el periodo) con lo pagado y lo que falta.
+ * Un préstamo es un ajuste tipo "prestamo"; cada abono es un ajuste "pago_prestamo" con su prestamoId.
+ */
+export function resumenPrestamos(ajustes = []) {
+  const pagos = new Map();
+  for (const a of ajustes) {
+    if (a.tipo !== 'pago_prestamo' || !a.prestamoId) continue;
+    pagos.set(a.prestamoId, [...(pagos.get(a.prestamoId) || []), a]);
+  }
+  return ajustes
+    .filter((a) => a.tipo === 'prestamo')
+    .map((a) => {
+      const abonos = (pagos.get(a.id) || []).sort((x, y) => fechaMs(x.fecha) - fechaMs(y.fecha));
+      const valor = num(a.valor);
+      const pagado = abonos.reduce((t, x) => t + num(x.valor), 0);
+      return { ...a, valor, pagado, pendiente: Math.max(0, valor - pagado), abonos };
+    })
+    .sort((x, y) => (y.pendiente > 0) - (x.pendiente > 0) || fechaMs(y.fecha) - fechaMs(x.fecha));
 }
 
 /** Ingresos y egresos por mes (últimos `meses`). */

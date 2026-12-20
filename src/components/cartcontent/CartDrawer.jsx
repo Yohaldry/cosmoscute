@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CampoDireccion from '../ui/CampoDireccion';
-import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock } from 'lucide-react';
+import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock, Package } from 'lucide-react';
+import { ENTREGAS, LOCALIDADES_BOGOTA, COSTO_DOMICILIO_BOGOTA } from '../../lib/entregas';
 import { useCart } from './CartContext';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { direccionElegida } from '../../lib/clientes';
@@ -13,7 +14,6 @@ import { formatearPrecio, disponiblesDe } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
 import emailjs from '@emailjs/browser';
 
-const COSTO_ENVIO = 10000;
 
 const initialFormData = {
   nombre: '',
@@ -23,6 +23,7 @@ const initialFormData = {
   direccion: '',
   barrio: '',
   ciudad: '',
+  localidad: '',
   quienrecibe: ''
 };
 
@@ -97,15 +98,16 @@ export default function CartDrawer() {
     setShowCheckoutForm(true);
   };
 
-  // Tipo de entrega ('envio' o 'tienda')
+  // Tipo de entrega: 'tienda' (recoger), 'envio' (domicilio contra entrega en Bogotá) o 'nacional' (transportadora)
   const [tipoEntrega, setTipoEntrega] = useState('envio');
   const [showCheckoutForm, setShowCheckoutForm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [successAlert, setSuccessAlert] = useState(false);
   const [formData, setFormData] = useState(initialFormData);
 
-  // Costo de envío dinámico (10.000 COP si es envío, 0 si pasa a recoger)
-  const shippingCost = tipoEntrega === 'envio' ? COSTO_ENVIO : 0;
+  // Solo el domicilio en Bogotá tiene costo fijo; el envío nacional lo cobra la transportadora
+  const shippingCost = tipoEntrega === 'envio' ? COSTO_DOMICILIO_BOGOTA : 0;
+  const entrega = ENTREGAS[tipoEntrega];
   const totalPrice = productsPrice + shippingCost;
   const paso = successAlert ? 2 : showCheckoutForm ? 1 : 0;
 
@@ -136,8 +138,9 @@ export default function CartDrawer() {
         nombre: datosOrden.nombre,
         apellido: datosOrden.apellido,
         telefono: datosOrden.telefono,
-        tipo_entrega: datosOrden.tipoEntrega === 'envio' ? 'Envío a domicilio ($10.000 COP)' : 'Recoger en tienda (Sin costo)',
-        direccion: datosOrden.tipoEntrega === 'envio' ? `${datosOrden.direccion}, Barrio ${datosOrden.barrio} (${datosOrden.ciudad})` : 'Pasa a recoger en tienda física',
+        tipo_entrega: ENTREGAS[datosOrden.tipoEntrega]?.correo || '',
+        direccion: datosOrden.tipoEntrega === 'envio' ? `${datosOrden.direccion}, localidad ${datosOrden.localidad} (Bogotá)`
+          : datosOrden.tipoEntrega === 'nacional' ? `${datosOrden.direccion} (${datosOrden.ciudad})` : 'Pasa a recoger en tienda física',
         barrio: datosOrden.barrio || 'N/A',
         ciudad: datosOrden.ciudad || 'N/A',
         quienrecibe: datosOrden.quienrecibe,
@@ -170,10 +173,13 @@ export default function CartDrawer() {
       apellido: formData.apellido,
       telefono: formData.telefono,
       correo: formData.correo,
-      direccion: tipoEntrega === 'envio' ? formData.direccion : 'RECOGE EN TIENDA',
-      barrio: tipoEntrega === 'envio' ? formData.barrio : 'RECOGE EN TIENDA',
-      ciudad: tipoEntrega === 'envio' ? formData.ciudad : 'RECOGE EN TIENDA',
-      quienrecibe: formData.quienrecibe,
+      direccion: tipoEntrega === 'tienda' ? 'RECOGE EN TIENDA' : formData.direccion,
+      // En Bogotá la localidad hace de barrio; en el envío nacional, la ciudad
+      barrio: tipoEntrega === 'envio' ? formData.localidad : tipoEntrega === 'nacional' ? formData.ciudad : 'RECOGE EN TIENDA',
+      ciudad: tipoEntrega === 'envio' ? 'Bogotá' : tipoEntrega === 'nacional' ? formData.ciudad : 'RECOGE EN TIENDA',
+      ...(tipoEntrega === 'envio' ? { localidad: formData.localidad } : {}),
+      ...(tipoEntrega === 'nacional' ? { envioPorTransportadora: true } : {}),
+      quienrecibe: `${formData.nombre} ${formData.apellido}`.trim(),
       productos: cartItems.map(item => ({
         // id del inventario para descontar el producto exacto; los combos llevan sus productos
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
@@ -344,24 +350,28 @@ export default function CartDrawer() {
 
             {cartItems.length > 0 && (
               <footer className="space-y-3 border-t border-tinta-100 bg-white px-5 pb-6 pt-4 sm:rounded-b-4xl sm:pb-5">
-                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Método de entrega">
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Método de entrega">
                   {[
-                    { id: 'envio', icono: Truck, titulo: 'Envío', sub: `+${formatearPrecio(COSTO_ENVIO)}` },
-                    { id: 'tienda', icono: Store, titulo: 'Recoger', sub: 'Gratis' },
+                    { id: 'tienda', icono: Store },
+                    { id: 'envio', icono: Truck },
+                    { id: 'nacional', icono: Package },
                   ].map((op) => (
                     <button key={op.id} type="button" role="radio" aria-checked={tipoEntrega === op.id} onClick={() => setTipoEntrega(op.id)}
-                      className={`flex items-center gap-2.5 rounded-2xl border-2 p-2.5 text-left transition ${tipoEntrega === op.id ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
-                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${tipoEntrega === op.id ? 'bg-lavanda-300 text-tinta' : 'bg-tinta-50 text-tinta-300'}`}><op.icono className="h-4 w-4" /></span>
+                      className={`flex flex-col items-center gap-1 rounded-2xl border-2 px-1.5 py-2 text-center transition ${tipoEntrega === op.id ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white hover:border-tinta-300'}`}>
+                      <span className={`grid h-8 w-8 place-items-center rounded-xl ${tipoEntrega === op.id ? 'bg-lavanda-300 text-tinta' : 'bg-tinta-50 text-tinta-300'}`}><op.icono className="h-4 w-4" /></span>
                       <span className="leading-tight">
-                        <span className="block font-display text-sm font-semibold text-tinta">{op.titulo}</span>
-                        <span className="text-xs text-tinta-300">{op.sub}</span>
+                        <span className="block font-display text-[13px] font-semibold text-tinta">{ENTREGAS[op.id].corto}</span>
+                        <span className="block text-[11px] text-tinta-300">{ENTREGAS[op.id].sub}</span>
                       </span>
                     </button>
                   ))}
                 </div>
+                {tipoEntrega === 'nacional' && (
+                  <p className="rounded-2xl bg-cielo-50 px-3 py-2 text-xs text-tinta-500">📦 Enviamos a cualquier ciudad de Colombia. El valor del envío lo define la transportadora y se paga al recibir.</p>
+                )}
                 <dl className="space-y-1 text-sm">
                   <div className="flex justify-between text-tinta-500"><dt>Subtotal</dt><dd className="font-bold">{formatearPrecio(productsPrice)}</dd></div>
-                  <div className="flex justify-between text-tinta-500"><dt>{tipoEntrega === 'envio' ? 'Envío' : 'Recoger en tienda'}</dt><dd className="font-bold">{shippingCost ? formatearPrecio(shippingCost) : 'Gratis'}</dd></div>
+                  <div className="flex justify-between text-tinta-500"><dt>{entrega.titulo}</dt><dd className="font-bold">{shippingCost ? formatearPrecio(shippingCost) : tipoEntrega === 'nacional' ? 'Lo cobra la transportadora' : 'Gratis'}</dd></div>
                   <div className="flex items-end justify-between border-t border-dashed border-tinta-100 pt-2"><dt className="font-display font-semibold text-tinta">Total</dt><dd className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</dd></div>
                 </dl>
                 {tiendaDrop && <p className="text-center text-xs text-tinta-300">Compras en la tienda de <strong className="text-tinta">{tiendaDrop.nombre}</strong> · despacha Cosmos Cute 🪐</p>}
@@ -375,17 +385,17 @@ export default function CartDrawer() {
           <form onSubmit={handleFinalizeOrder} className="flex min-h-0 flex-1 flex-col">
             <div className="scroll-suave flex-1 space-y-4 overflow-y-auto px-5 py-4 animate-fade-in">
               <div className="flex items-center gap-3 rounded-2xl bg-lavanda-50 p-3 text-sm">
-                {tipoEntrega === 'envio' ? <Truck className="h-5 w-5 text-lavanda-500" /> : <Store className="h-5 w-5 text-lavanda-500" />}
-                <span className="flex-1 font-semibold text-tinta">{tipoEntrega === 'envio' ? `Envío a domicilio (+${formatearPrecio(COSTO_ENVIO)})` : 'Recoger en tienda (gratis)'}</span>
+                {tipoEntrega === 'envio' ? <Truck className="h-5 w-5 text-lavanda-500" /> : tipoEntrega === 'nacional' ? <Package className="h-5 w-5 text-lavanda-500" /> : <Store className="h-5 w-5 text-lavanda-500" />}
+                <span className="flex-1 font-semibold text-tinta">{entrega.titulo} · {shippingCost ? `+${formatearPrecio(shippingCost)}` : entrega.sub}</span>
                 <button type="button" onClick={() => setShowCheckoutForm(false)} className="text-xs font-bold text-lavanda-600 underline">Cambiar</button>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <Campo etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" value={formData.nombre} onChange={handleInputChange} autoComplete="given-name" />
-                <Campo etiqueta="Apellido *" name="apellido" required placeholder="Ej. Pérez" value={formData.apellido} onChange={handleInputChange} autoComplete="family-name" />
+                <Campo etiqueta="Apellido" name="apellido" placeholder="Ej. Pérez" value={formData.apellido} onChange={handleInputChange} autoComplete="family-name" />
               </div>
               <Campo etiqueta="Teléfono / WhatsApp *" type="tel" name="telefono" required placeholder="Ej. 3001234567" value={formData.telefono} onChange={handleInputChange} autoComplete="tel" inputMode="tel" />
               <Campo etiqueta="Correo electrónico *" type="email" name="correo" required placeholder="tucorreo@gmail.com" value={formData.correo} onChange={handleInputChange} autoComplete="email" />
-              {tipoEntrega === 'envio' ? (
+              {tipoEntrega !== 'tienda' ? (
                 <>
                   {(perfil?.direcciones || []).length > 1 && (
                     <div>
@@ -401,18 +411,31 @@ export default function CartDrawer() {
                       </div>
                     </div>
                   )}
-                  <CampoDireccion etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange} ciudad={formData.ciudad} onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
-                  <div className="grid grid-cols-2 gap-3">
-                    <Campo etiqueta="Barrio *" name="barrio" required placeholder="Ej. Rosales" value={formData.barrio} onChange={handleInputChange} />
-                    <Campo etiqueta="Ciudad *" name="ciudad" required placeholder="Ej. Cúcuta" value={formData.ciudad} onChange={handleInputChange} autoComplete="address-level2" />
-                  </div>
+                  <CampoDireccion etiqueta="Dirección exacta *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={formData.direccion} onChange={handleInputChange}
+                    ciudad={tipoEntrega === 'envio' ? 'Bogotá' : formData.ciudad}
+                    onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, ...(tipoEntrega === 'nacional' && d.ciudad ? { ciudad: d.ciudad } : {}) }))} />
+                  {tipoEntrega === 'envio' ? (
+                    <label className="block">
+                      <span className="etiqueta">Localidad *</span>
+                      <select name="localidad" required value={formData.localidad} onChange={handleInputChange} className="campo">
+                        <option value="">Elige tu localidad</option>
+                        {LOCALIDADES_BOGOTA.map((l) => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                    </label>
+                  ) : (
+                    <Campo etiqueta="Ciudad *" name="ciudad" required placeholder="Ej. Medellín" value={formData.ciudad} onChange={handleInputChange} autoComplete="address-level2" />
+                  )}
+                  <p className="rounded-2xl border border-dashed border-lavanda-300 bg-lavanda-50 p-3 text-xs text-tinta-700">
+                    {tipoEntrega === 'envio'
+                      ? <>🛵 <strong>Domicilio contra entrega en Bogotá:</strong> pagas cuando recibes tu pedido.</>
+                      : <>📦 <strong>Envío nacional:</strong> lo despachamos por transportadora; el valor del envío lo define la transportadora y se paga al recibir.</>}
+                  </p>
                 </>
               ) : (
                 <p className="rounded-2xl border border-dashed border-menta-300 bg-menta-50 p-3 text-sm text-tinta-700">
                   📍 <strong>Recogida en tienda:</strong> te avisaremos cuando tu pedido esté listo para retirar.
                 </p>
               )}
-              <Campo etiqueta="¿Quién recibe / retira? *" name="quienrecibe" required placeholder="Ej. Titular / familiar" value={formData.quienrecibe} onChange={handleInputChange} />
             </div>
             <footer className="space-y-2 border-t border-tinta-100 bg-white px-5 pb-6 pt-4 sm:rounded-b-4xl sm:pb-5">
               <div className="flex items-end justify-between"><span className="font-display font-semibold text-tinta">Total a pagar</span><span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</span></div>

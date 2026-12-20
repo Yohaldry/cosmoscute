@@ -1,13 +1,13 @@
 // Mayoristas y dropshipping: postulaciones, socios (con su historial y pagos), precios especiales y términos.
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye } from 'lucide-react';
+import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
 import { numeroDePedido } from '../../lib/numeroPedido';
-import { gananciaPedido, ESTADOS_PEDIDO, POR_RECIBIR, fechaDe, MINIMO_MAYORISTA, abrirArchivo } from '../../lib/sociosComun';
+import { gananciaPedido, infoEstado, estaEnCurso, estaEntregado, fechaDe, MINIMO_MAYORISTA, abrirArchivo, PEDIDOS_PARA_BONO } from '../../lib/sociosComun';
 
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
 const num = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
@@ -117,8 +117,43 @@ function RegistrarPago({ socio, disponible, onClose }) {
   );
 }
 
+/* ───────── Porcentaje extra de ganancia de un dropshipper ───────── */
+function EditorBono({ uid, actual, entregados }) {
+  const [valor, setValor] = useState(String(actual || ''));
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setValor(String(actual || '')); }, [actual]);
+  const pct = Math.min(90, Math.max(0, Math.round(Number(valor) || 0)));
+  const cambio = pct !== (Number(actual) || 0);
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      await setDoc(doc(db, 'config_socios', 'bonos_drop'), { porUid: { [uid]: pct } }, { merge: true });
+      notificar.exito(pct ? `Listo: ${pct}% extra de ganancia.` : 'Bono quitado.');
+    } catch { notificar.error('No se pudo guardar el porcentaje.'); }
+    setGuardando(false);
+  };
+  const llego = entregados !== null && entregados >= PEDIDOS_PARA_BONO;
+  return (
+    <div className="rounded-2xl border border-menta-200 bg-menta-50/50 p-3 text-sm">
+      <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-menta-600"><Percent className="h-4 w-4" /> Ganancia extra</p>
+      <p className="mb-2 text-xs text-tinta-500">
+        Pedidos entregados: <strong className="text-tinta">{entregados ?? '…'}</strong> de {PEDIDOS_PARA_BONO}.
+        {llego ? ' ✨ Ya llegó a la meta: puedes subirle la ganancia.' : ''}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 rounded-xl border-2 border-tinta-100 bg-white px-2">
+          <input type="number" inputMode="numeric" min="0" max="90" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0" className="w-14 border-0 bg-transparent py-1.5 text-right font-bold outline-none" aria-label="Porcentaje extra" />
+          <span className="font-bold text-tinta-300">%</span>
+        </label>
+        <button onClick={guardar} disabled={!cambio || guardando} className="btn-primario py-1.5 text-xs disabled:opacity-40">{guardando ? 'Guardando…' : 'Guardar'}</button>
+      </div>
+      <p className="mt-2 text-[11px] text-tinta-300">Baja su precio base ese porcentaje, así gana más por cada venta. Solo cuenta para pedidos que aún no se han entregado.</p>
+    </div>
+  );
+}
+
 /* ───────── Ficha de un cliente o socio ───────── */
-function FichaSocio({ socio, precios }) {
+function FichaSocio({ socio, precios, bonos }) {
   const [abierta, setAbierta] = useState(false);
   const [pedidos, setPedidos] = useState(null);
   const [pagos, setPagos] = useState([]);
@@ -143,10 +178,12 @@ function FichaSocio({ socio, precios }) {
   }, [abierta, socio.id, socio.dropshipper]);
 
   const ventasDrop = (pedidos || []).filter((p) => p.dropshipperUid === socio.id);
-  const ganado = ventasDrop.filter((p) => p.estado === 'enviado').reduce((s, p) => s + gananciaPedido(p, precios).monto, 0);
-  const pendiente = ventasDrop.filter((p) => POR_RECIBIR.includes(p.estado)).reduce((s, p) => s + gananciaPedido(p, precios).monto, 0);
+  const pctBono = Number(bonos?.[socio.id]) || 0;
+  const ganado = ventasDrop.filter(estaEntregado).reduce((s, p) => s + gananciaPedido(p, precios, pctBono).monto, 0);
+  const pendiente = ventasDrop.filter(estaEnCurso).reduce((s, p) => s + gananciaPedido(p, precios, pctBono).monto, 0);
+  const entregados = ventasDrop.filter(estaEntregado).length;
   const pagado = pagos.reduce((s, x) => s + (Number(x.monto) || 0), 0);
-  const comprado = (pedidos || []).filter((p) => p.clienteUid === socio.id && p.estado !== 'cancelado').reduce((s, p) => s + (Number(p.precio) || 0), 0);
+  const comprado = (pedidos || []).filter((p) => p.clienteUid === socio.id && !['cancelado', 'devuelto'].includes(p.estado)).reduce((s, p) => s + (Number(p.precio) || 0), 0);
 
   const quitarRol = async (campo) => {
     if (!(await confirmar({ titulo: `¿Quitar el acceso de ${campo === 'mayorista' ? 'mayorista' : 'dropshipper'}?`, mensaje: 'Dejará de ver su panel y los precios especiales.', textoConfirmar: 'Quitar acceso', peligro: true }))) return;
@@ -184,6 +221,7 @@ function FichaSocio({ socio, precios }) {
               <button onClick={() => setPagando(true)} className="btn-primario ml-auto py-1.5 text-xs"><Wallet className="h-3.5 w-3.5" /> Registrar pago</button>
             </div>
           )}
+          {socio.dropshipper && <EditorBono uid={socio.id} actual={pctBono} entregados={pedidos ? entregados : null} />}
           {socio.dropshipper && (
             <div className="rounded-2xl border border-tinta-100 p-3 text-sm">
               <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-tinta-300"><Landmark className="h-4 w-4" /> Datos bancarios para sus pagos</p>
@@ -208,7 +246,7 @@ function FichaSocio({ socio, precios }) {
                     <span className="font-bold text-tinta">{numeroDePedido(p)}</span>
                     <span className="text-xs text-tinta-300">{fechaDe(p) ? new Date(fechaDe(p)).toLocaleDateString('es-CO') : p.fecha}</span>
                     <span className="text-[10px] font-bold uppercase text-tinta-300">{p.dropshipperUid === socio.id && p.clienteUid !== socio.id ? 'venta de su tienda' : p.origen}</span>
-                    <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-bold ${ESTADOS_PEDIDO[p.estado]?.clase || ''}`}>{ESTADOS_PEDIDO[p.estado]?.texto || p.estado}</span>
+                    <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-bold ${infoEstado(p.estado).clase}`}>{infoEstado(p.estado).texto}</span>
                     <span className="w-24 text-right font-bold">{pesos(p.precio)}</span>
                   </li>
                 ))}
@@ -229,6 +267,8 @@ function FichaSocio({ socio, precios }) {
 
 function ListaSocios({ clientes, precios }) {
   const [ver, setVer] = useState('mayoristas');
+  const [bonos, setBonos] = useState({});
+  useEffect(() => onSnapshot(doc(db, 'config_socios', 'bonos_drop'), (s) => setBonos(s.data()?.porUid || {}), () => setBonos({})), []);
   const [texto, setTexto] = useState('');
   const filtros = {
     mayoristas: (c) => c.mayorista,
@@ -252,7 +292,7 @@ function ListaSocios({ clientes, precios }) {
       </div>
       {clientes === null ? <div className="esqueleto h-32" /> : !lista.length ? (
         <p className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center text-sm text-tinta-300">No hay nadie aquí todavía.</p>
-      ) : <ul className="space-y-2">{lista.map((c) => <FichaSocio key={c.id} socio={c} precios={precios} />)}</ul>}
+      ) : <ul className="space-y-2">{lista.map((c) => <FichaSocio key={c.id} socio={c} precios={precios} bonos={bonos} />)}</ul>}
     </>
   );
 }

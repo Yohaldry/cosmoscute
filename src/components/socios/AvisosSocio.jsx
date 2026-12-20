@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { notificar } from '../ui/Notificaciones';
-import { leerPedidosDe, guardarAvisosVistos, fechaDe } from '../../lib/socios';
+import { leerPedidosDe, guardarAvisosVistos, fechaDe, grupoEstado } from '../../lib/socios';
 import { numeroDePedido } from '../../lib/numeroPedido';
 import { formatearPrecio } from '../../lib/tienda';
 
@@ -18,18 +18,21 @@ const CADA_MS = 60 * 1000;
 function textoAviso(p, rol, nuevo) {
   const n = numeroDePedido(p);
   const ganancia = typeof p.gananciaDrop === 'number' && p.gananciaDrop > 0 ? ` · tu ganancia ${formatearPrecio(p.gananciaDrop)}` : '';
+  const g = grupoEstado(p.estado);
   if (rol === 'dropshipping') {
-    if (p.estado === 'enviado') return { icono: '✅', titulo: `Pedido ${n} finalizado`, texto: `La ganancia ya está en tu saldo disponible${ganancia}.` };
-    if (p.estado === 'cancelado') return { icono: '❌', titulo: `Pedido ${n} cancelado`, texto: 'Esta venta no genera ganancia.' };
+    if (g === 'entregado') return { icono: '✅', titulo: `Pedido ${n} entregado`, texto: `La ganancia ya está en tu saldo disponible${ganancia}.` };
+    if (g === 'cancelado') return { icono: '❌', titulo: `Pedido ${n} cancelado`, texto: 'Esta venta no genera ganancia.' };
+    if (g === 'devuelto') return { icono: '↩️', titulo: `Pedido ${n} devuelto`, texto: 'El cliente devolvió el pedido; esta venta no genera ganancia.' };
     if (nuevo) return { icono: '🛍️', titulo: '¡Nueva venta en tu tienda!', texto: `${p.nombre || 'Un cliente'} hizo el pedido ${n} por ${formatearPrecio(p.precio)}${ganancia}.` };
-    if (p.estado === 'pagado') return { icono: '💳', titulo: `Pedido ${n} pagado`, texto: 'El cliente ya pagó. Falta el envío para que tu ganancia quede disponible.' };
-    return { icono: '⏳', titulo: `Pedido ${n} en proceso`, texto: 'Cosmos está gestionando el pago con el cliente.' };
+    if (g === 'enviado') return { icono: '🚚', titulo: `Pedido ${n} enviado`, texto: 'Va en camino. Cuando se entregue, tu ganancia queda disponible.' };
+    return { icono: '⏳', titulo: `Pedido ${n} en proceso`, texto: 'Cosmos lo está preparando.' };
   }
-  if (p.estado === 'enviado') return { icono: '🚚', titulo: `Tu pedido ${n} fue enviado`, texto: 'Pronto lo recibes.' };
-  if (p.estado === 'cancelado') return { icono: '❌', titulo: `Tu pedido ${n} fue cancelado`, texto: 'Escríbenos si tienes dudas.' };
-  if (p.estado === 'pagado') return { icono: '💳', titulo: `Pago del pedido ${n} confirmado`, texto: 'Lo estamos preparando.' };
-  if (nuevo) return { icono: '📦', titulo: `Recibimos tu pedido ${n}`, texto: 'Te contactamos para el pago y el envío.' };
-  return { icono: '⏳', titulo: `Pedido ${n} pendiente de pago`, texto: 'Te contactamos para el pago.' };
+  if (g === 'enviado') return { icono: '🚚', titulo: `Tu pedido ${n} fue enviado`, texto: 'Pronto lo recibes.' };
+  if (g === 'entregado') return { icono: '✅', titulo: `Tu pedido ${n} fue entregado`, texto: '¡Gracias por tu compra!' };
+  if (g === 'cancelado') return { icono: '❌', titulo: `Tu pedido ${n} fue cancelado`, texto: 'Escríbenos si tienes dudas.' };
+  if (g === 'devuelto') return { icono: '↩️', titulo: `Tu pedido ${n} fue devuelto`, texto: 'Escríbenos si tienes dudas.' };
+  if (nuevo) return { icono: '📦', titulo: `Recibimos tu pedido ${n}`, texto: 'Lo estamos preparando.' };
+  return { icono: '⏳', titulo: `Pedido ${n} en preparación`, texto: 'Te avisamos cuando salga.' };
 }
 
 export function AvisosSocioProvider({ children }) {
@@ -95,7 +98,7 @@ export function AvisosSocioProvider({ children }) {
       pedido: p,
       fecha: fechaDe(p),
       noLeido: !!vistos && vistos[p.firebaseId] !== p.estado,
-      ...textoAviso(p, p._rol, !['pagado', 'enviado', 'cancelado'].includes(p.estado)),
+      ...textoAviso(p, p._rol, grupoEstado(p.estado) === 'recibido'),
     })), [pedidos, vistos]);
 
   const marcarLeidos = useCallback(() => {

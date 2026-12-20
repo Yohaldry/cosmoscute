@@ -3,7 +3,7 @@ import { doc, getDoc, getDocs, setDoc, collection, query, where, serverTimestamp
 import { db } from '../firebaseTienda';
 import { MINIMO_MAYORISTA, fechaDe } from './sociosComun';
 
-export { MINIMO_MAYORISTA, fechaDe, ESTADOS_PEDIDO, POR_RECIBIR, gananciaPedido } from './sociosComun';
+export { MINIMO_MAYORISTA, fechaDe, ESTADOS_PEDIDO, POR_RECIBIR, gananciaPedido, precioBaseDrop, PEDIDOS_PARA_BONO, grupoEstado, infoEstado, estaEnCurso, estaEntregado } from './sociosComun';
 
 export const TIPOS_SOCIO = {
   mayorista: { titulo: 'Mayorista', emoji: '📦', campo: 'mayorista' },
@@ -41,6 +41,12 @@ export async function postular(uid, perfil, tipo, extra = {}) {
     ...extra,
     fecha: serverTimestamp(),
   });
+}
+
+/** Porcentaje extra de ganancia de cada dropshipper: { [uid]: porcentaje }. Lo define la administradora. */
+export async function leerBonosDrop() {
+  const snap = await getDoc(doc(db, 'config_socios', 'bonos_drop')).catch(() => null);
+  return snap?.exists() ? snap.data().porUid || {} : {};
 }
 
 /** Precios especiales por producto: { [inventarioId]: { mayorista, dropshipping } } (solo socios aprobados). */
