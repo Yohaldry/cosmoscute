@@ -8,9 +8,9 @@ import { LOGO_URL } from '../components/ui/Logo';
 const SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE || 'service_qkvvba6';
 const PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'kPMeA1fNIYKxqISZB';
 /** Plantilla general (Para: {{to_email}} · Asunto: {{asunto}} · Contenido: {{{contenido}}}). */
-const TEMPLATE_GENERAL = import.meta.env.VITE_EMAILJS_TEMPLATE || '';
+const TEMPLATE_GENERAL = import.meta.env.VITE_EMAILJS_TEMPLATE || 'template_zw4j7lg';
 /** Correo de la tienda, donde llegan los avisos internos. */
-export const CORREO_TIENDA = import.meta.env.VITE_CORREO_TIENDA || '';
+export const CORREO_TIENDA = import.meta.env.VITE_CORREO_TIENDA || 'cosmoscute.info@gmail.com';
 /** Plantilla anterior del pedido de la tienda: se usa solo mientras no exista la general. */
 const TEMPLATE_PEDIDO_ANTERIOR = 'template_zw4j7lg';
 
