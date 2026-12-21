@@ -135,6 +135,16 @@ service cloud.firestore {
       allow delete: if esAdmin();
     }
     // Índice para entrar con el celular: el documento se llama con la huella del número
+    // Datos de clientes de la tienda por celular, para llenar el formulario la próxima compra
+    match /clientes_tienda/{tel} {
+      allow get: if true;
+      allow list: if esEquipo();
+      allow create, update: if tel.matches('^3[0-9]{9}$')
+                            && request.resource.data.keys().hasOnly(['nombre', 'apellido', 'correo', 'direcciones', 'actualizado'])
+                            && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 80
+                            && request.resource.data.direcciones is list && request.resource.data.direcciones.size() <= 4;
+      allow delete: if esAdmin();
+    }
     match /accesos/{id} {
       allow get: if true;
       allow list: if esAdmin();

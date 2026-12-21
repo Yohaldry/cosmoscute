@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import CampoDireccion from '../ui/CampoDireccion';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock, Package } from 'lucide-react';
 import { ENTREGAS, LOCALIDADES_BOGOTA, COSTO_DOMICILIO_BOGOTA } from '../../lib/entregas';
+import { buscarClientePorTelefono, guardarClienteTienda, normalizarTelefono, telefonoValido } from '../../lib/clientesTienda';
 import { useCart } from './CartContext';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { direccionElegida } from '../../lib/clientes';
@@ -26,6 +27,11 @@ const initialFormData = {
   localidad: '',
   quienrecibe: ''
 };
+
+// Descuento por cantidad: 5% al llevar 10 o más unidades de la misma referencia (solo en la tienda de Cosmos)
+const DESCUENTO_MINIMO = 10;
+const DESCUENTO_PORCENTAJE = 5;
+const precioConDescuento = (precio) => Math.round(precio * (1 - DESCUENTO_PORCENTAJE / 100));
 
 function Campo({ etiqueta, className = '', ...props }) {
   return (
@@ -108,7 +114,41 @@ export default function CartDrawer() {
   // Solo el domicilio en Bogotá tiene costo fijo; el envío nacional lo cobra la transportadora
   const shippingCost = tipoEntrega === 'envio' ? COSTO_DOMICILIO_BOGOTA : 0;
   const entrega = ENTREGAS[tipoEntrega];
-  const totalPrice = productsPrice + shippingCost;
+  const conDescuento = (item) => !tiendaDrop && item.tipo !== 'combo' && (item.quantity || 1) >= DESCUENTO_MINIMO;
+  const descuentoDe = (item) => (conDescuento(item) ? (item.price - precioConDescuento(item.price)) * item.quantity : 0);
+  const descuento = cartItems.reduce((s, i) => s + descuentoDe(i), 0);
+  const totalPrice = productsPrice - descuento + shippingCost;
+
+  // Cliente que ya compró: se busca por celular y se llenan sus datos
+  const [telVerificado, setTelVerificado] = useState(false);
+  const [buscandoTel, setBuscandoTel] = useState(false);
+  const [clienteGuardado, setClienteGuardado] = useState(null);
+  const [dirElegida, setDirElegida] = useState('nueva');
+  const direccionesGuardadas = (clienteGuardado?.direcciones || []).filter((d) => d.tipo === tipoEntrega);
+  const usarDireccion = (d, i) => {
+    setDirElegida(i);
+    setFormData((f) => ({ ...f, direccion: d?.direccion || '', localidad: d?.localidad || '', ciudad: d?.ciudad || '', barrio: d?.barrio || '' }));
+  };
+  const buscarTelefono = async () => {
+    const tel = normalizarTelefono(formData.telefono);
+    if (!telefonoValido(tel)) { notificar.error('Escribe tu número de celular de 10 dígitos (ej. 3001234567).'); return; }
+    setBuscandoTel(true);
+    const c = await buscarClientePorTelefono(tel);
+    setBuscandoTel(false);
+    setClienteGuardado(c);
+    setFormData((f) => ({ ...f, telefono: tel, ...(c ? { nombre: c.nombre || f.nombre, apellido: c.apellido || f.apellido, correo: c.correo || f.correo } : {}) }));
+    const propias = (c?.direcciones || []).filter((d) => d.tipo === tipoEntrega);
+    if (propias.length) usarDireccion(propias[0], 0); else usarDireccion(null, 'nueva');
+    setTelVerificado(true);
+  };
+  const pedirTelefono = !perfil && !telVerificado;
+  // Si cambia la forma de entrega, se ofrece la dirección guardada de ese tipo
+  useEffect(() => {
+    if (!telVerificado || perfil) return;
+    const propias = (clienteGuardado?.direcciones || []).filter((d) => d.tipo === tipoEntrega);
+    if (propias.length) usarDireccion(propias[0], 0); else usarDireccion(null, 'nueva');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoEntrega]);
   const paso = successAlert ? 2 : showCheckoutForm ? 1 : 0;
 
   // Bloquea el scroll de la página y permite cerrar con Escape
@@ -161,6 +201,7 @@ export default function CartDrawer() {
   // Guardar en Firebase y disparar correo
   const handleFinalizeOrder = async (e) => {
     e.preventDefault();
+    if (pedirTelefono) { buscarTelefono(); return; }
     setIsLoading(true);
 
     const nuevaOrden = {
@@ -180,6 +221,7 @@ export default function CartDrawer() {
       ...(tipoEntrega === 'envio' ? { localidad: formData.localidad } : {}),
       ...(tipoEntrega === 'nacional' ? { envioPorTransportadora: true } : {}),
       quienrecibe: `${formData.nombre} ${formData.apellido}`.trim(),
+      ...(descuento ? { descuentoCantidad: descuento } : {}),
       productos: cartItems.map(item => ({
         // id del inventario para descontar el producto exacto; los combos llevan sus productos
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
@@ -187,7 +229,8 @@ export default function CartDrawer() {
         name: (item.nombre || item.name || '').toUpperCase(),
         ...(item.codigo ? { codigo: item.codigo } : {}),
         quantity: item.quantity || 1,
-        price: item.price || 0
+        // Con 10 o más unidades se guarda el precio con el 5% de descuento
+        ...(conDescuento(item) ? { price: precioConDescuento(item.price || 0), precioLista: item.price || 0, descuento: DESCUENTO_PORCENTAJE } : { price: item.price || 0 }),
       })),
       cantidadPartidas: totalItems,
       precio: totalPrice,
@@ -201,6 +244,10 @@ export default function CartDrawer() {
 
     try {
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden, { reservar: true });
+      guardarClienteTienda(formData.telefono, {
+        nombre: formData.nombre, apellido: formData.apellido, correo: formData.correo,
+        direccion: tipoEntrega === 'tienda' ? null : { tipo: tipoEntrega, direccion: formData.direccion, ...(tipoEntrega === 'envio' ? { localidad: formData.localidad, ciudad: 'Bogotá' } : { ciudad: formData.ciudad }) },
+      }, clienteGuardado?.direcciones || []);
       if (correosListos()) {
         // Factura al cliente (con las fotos de los productos) y aviso a la tienda
         const fotos = Object.fromEntries(cartItems.map((i) => [String(i.nombre || i.name || '').toUpperCase(), i.img || i.image || '']));
@@ -213,6 +260,8 @@ export default function CartDrawer() {
       }
       vaciarCarrito();
       setFormData(initialFormData);
+      setTelVerificado(false);
+      setClienteGuardado(null);
       setTipoEntrega('envio');
       setSuccessAlert(true);
     } catch (error) {
@@ -336,7 +385,13 @@ export default function CartDrawer() {
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
-                        <p className="text-xs text-tinta-300">{formatearPrecio(item.price)} c/u</p>
+                        <p className="text-xs text-tinta-300">
+                          {conDescuento(item) ? <><s>{formatearPrecio(item.price)}</s> <strong className="text-menta-600">{formatearPrecio(precioConDescuento(item.price))}</strong></> : formatearPrecio(item.price)} c/u
+                        </p>
+                        {conDescuento(item) && <p className="mt-0.5 w-fit rounded-full bg-menta-100 px-2 py-0.5 text-[11px] font-extrabold text-menta-600">🎉 −{DESCUENTO_PORCENTAJE}% por llevar {DESCUENTO_MINIMO} o más</p>}
+                        {!tiendaDrop && item.tipo !== 'combo' && item.quantity >= 5 && item.quantity < DESCUENTO_MINIMO && (
+                          <p className="mt-0.5 text-[11px] font-bold text-lavanda-600">✨ Lleva {DESCUENTO_MINIMO - item.quantity} más y ahorra {DESCUENTO_PORCENTAJE}%</p>
+                        )}
                         {sinStock(item) && (
                           <p className="mt-0.5 text-xs font-bold text-chicle-600">
                             {item.maximo <= 0 ? '😿 Agotado: quítalo para continuar' : `Solo ${item.maximo === 1 ? 'queda 1' : `quedan ${item.maximo}`}: baja la cantidad`}
@@ -348,7 +403,7 @@ export default function CartDrawer() {
                             <span className="w-6 text-center text-sm font-black text-tinta">{item.quantity}</span>
                             <button type="button" onClick={() => addToCart(item, { silencioso: true })} disabled={Number.isFinite(item.maximo) && item.quantity >= item.maximo} className="grid h-8 w-8 place-items-center text-tinta transition active:scale-90 disabled:opacity-30" aria-label="Más"><Plus className="h-3.5 w-3.5" /></button>
                           </div>
-                          <span className="font-display text-base font-bold text-tinta">{formatearPrecio(item.price * item.quantity)}</span>
+                          <span className="font-display text-base font-bold text-tinta">{formatearPrecio(item.price * item.quantity - descuentoDe(item))}</span>
                         </div>
                       </div>
                     </li>
@@ -380,6 +435,7 @@ export default function CartDrawer() {
                 )}
                 <dl className="space-y-1 text-sm">
                   <div className="flex justify-between text-tinta-500"><dt>Subtotal</dt><dd className="font-bold">{formatearPrecio(productsPrice)}</dd></div>
+                  {descuento > 0 && <div className="flex justify-between font-bold text-menta-600"><dt>Descuento por cantidad ({DESCUENTO_PORCENTAJE}%)</dt><dd>−{formatearPrecio(descuento)}</dd></div>}
                   <div className="flex justify-between text-tinta-500"><dt>{entrega.titulo}</dt><dd className="font-bold">{shippingCost ? formatearPrecio(shippingCost) : tipoEntrega === 'nacional' ? 'Lo cobra la transportadora' : 'Gratis'}</dd></div>
                   <div className="flex items-end justify-between border-t border-dashed border-tinta-100 pt-2"><dt className="font-display font-semibold text-tinta">Total</dt><dd className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</dd></div>
                 </dl>
@@ -398,14 +454,45 @@ export default function CartDrawer() {
                 <span className="flex-1 font-semibold text-tinta">{entrega.titulo} · {shippingCost ? `+${formatearPrecio(shippingCost)}` : entrega.sub}</span>
                 <button type="button" onClick={() => setShowCheckoutForm(false)} className="text-xs font-bold text-lavanda-600 underline">Cambiar</button>
               </div>
+              {pedirTelefono ? (
+                <div className="space-y-3 animate-fade-in">
+                  <Campo etiqueta="Tu celular / WhatsApp *" type="tel" name="telefono" required placeholder="Ej. 3001234567" value={formData.telefono} onChange={handleInputChange} autoComplete="tel" inputMode="tel" autoFocus />
+                  <p className="text-xs text-tinta-300">Si ya nos compraste antes, llenamos tus datos automáticamente ✨</p>
+                </div>
+              ) : (
+                <>
+              {!perfil && (
+                <div className={`flex items-center gap-2 rounded-2xl p-3 text-sm ${clienteGuardado ? 'bg-menta-50' : 'bg-papel'}`}>
+                  <span className="flex-1 text-tinta">{clienteGuardado ? <>👋 <strong>¡Hola de nuevo, {String(clienteGuardado.nombre || '').split(' ')[0]}!</strong> Llenamos tus datos.</> : <>📱 <strong>{formData.telefono}</strong> · completa tus datos</>}</span>
+                  <button type="button" onClick={() => { setTelVerificado(false); setClienteGuardado(null); }} className="shrink-0 text-xs font-bold text-lavanda-600 underline">Cambiar número</button>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <Campo etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" value={formData.nombre} onChange={handleInputChange} autoComplete="given-name" />
                 <Campo etiqueta="Apellido" name="apellido" placeholder="Ej. Pérez" value={formData.apellido} onChange={handleInputChange} autoComplete="family-name" />
               </div>
-              <Campo etiqueta="Teléfono / WhatsApp *" type="tel" name="telefono" required placeholder="Ej. 3001234567" value={formData.telefono} onChange={handleInputChange} autoComplete="tel" inputMode="tel" />
+              {perfil && <Campo etiqueta="Teléfono / WhatsApp *" type="tel" name="telefono" required placeholder="Ej. 3001234567" value={formData.telefono} onChange={handleInputChange} autoComplete="tel" inputMode="tel" />}
               <Campo etiqueta="Correo electrónico *" type="email" name="correo" required placeholder="tucorreo@gmail.com" value={formData.correo} onChange={handleInputChange} autoComplete="email" />
+              {tipoEntrega !== 'tienda' && !perfil && direccionesGuardadas.length > 0 && (
+                <div>
+                  <span className="etiqueta">¿Te lo enviamos a la misma dirección?</span>
+                  <div className="space-y-2" role="radiogroup">
+                    {direccionesGuardadas.map((d, i) => (
+                      <button key={i} type="button" role="radio" aria-checked={dirElegida === i} onClick={() => usarDireccion(d, i)}
+                        className={`w-full rounded-2xl border-2 p-2.5 text-left transition ${dirElegida === i ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100 bg-white'}`}>
+                        <span className="block text-sm font-bold text-tinta">📍 {d.direccion}</span>
+                        <span className="text-xs text-tinta-500">{d.localidad ? `${d.localidad}, Bogotá` : d.ciudad}</span>
+                      </button>
+                    ))}
+                    <button type="button" role="radio" aria-checked={dirElegida === 'nueva'} onClick={() => usarDireccion(null, 'nueva')}
+                      className={`w-full rounded-2xl border-2 border-dashed p-2.5 text-left text-sm font-bold transition ${dirElegida === 'nueva' ? 'border-tinta bg-lavanda-50 text-tinta' : 'border-tinta-100 text-lavanda-600'}`}>
+                      ➕ Enviar a una dirección nueva
+                    </button>
+                  </div>
+                </div>
+              )}
               {tipoEntrega !== 'tienda' ? (
-                <>
+                (perfil || dirElegida === 'nueva' || !direccionesGuardadas.length) && <>
                   {(perfil?.direcciones || []).length > 1 && (
                     <div>
                       <span className="etiqueta">¿A cuál dirección lo enviamos?</span>
@@ -445,12 +532,20 @@ export default function CartDrawer() {
                   📍 <strong>Recogida en tienda:</strong> te avisaremos cuando tu pedido esté listo para retirar.
                 </p>
               )}
+                </>
+              )}
             </div>
             <footer className="space-y-2 border-t border-tinta-100 bg-white px-5 pb-6 pt-4 sm:rounded-b-4xl sm:pb-5">
               <div className="flex items-end justify-between"><span className="font-display font-semibold text-tinta">Total a pagar</span><span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(totalPrice)}</span></div>
+              {pedirTelefono ? (
+                <button type="button" onClick={buscarTelefono} disabled={buscandoTel} className="btn-primario w-full py-3.5 text-base">
+                  {buscandoTel ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Buscando tus datos…</> : <>Continuar <ArrowRight className="h-4 w-4" /></>}
+                </button>
+              ) : (
               <button type="submit" disabled={isLoading} className="btn-primario w-full py-3.5 text-base">
                 {isLoading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Enviando pedido…</> : <><Lock className="h-4 w-4" /> Finalizar pedido</>}
               </button>
+              )}
             </footer>
           </form>
         )}
