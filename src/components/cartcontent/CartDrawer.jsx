@@ -428,7 +428,7 @@ export default function CartDrawer() {
                       <span className="etiqueta">Localidad *</span>
                       <select name="localidad" required value={formData.localidad} onChange={handleInputChange} className="campo">
                         <option value="">Elige tu localidad</option>
-                        {LOCALIDADES_BOGOTA.map((l) => <option key={l} value={l}>{l}</option>)}
+                        {LOCALIDADES_BOGOTA.map((l) => <option key={l} value={l.toUpperCase()}>{l}</option>)}
                       </select>
                     </label>
                   ) : (
