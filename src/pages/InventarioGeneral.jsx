@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import CapaModal from '../components/ui/CapaModal';
 import { updateDoc, deleteDoc, doc, addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
 import { optimizarImg } from "../lib/cloudinary";
@@ -533,7 +534,7 @@ export default function InventarioGeneral({
         <FormularioProducto producto={editingItemData} categorias={categorias} inventario={inventario} onClose={() => { setIsEditModalOpen(false); setEditingItemData(null); }} />
       )}
       {detailModal.isOpen && detailModal.item && (
-       <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+       <CapaModal fondo="bg-black/60">
   <div className="bg-white rounded-3xl p-5 max-w-sm w-full shadow-2xl border border-tinta-100 space-y-3 animate-fadeIn my-auto">
     <div className="flex items-center justify-between border-b border-tinta-100 pb-2.5">
       <div className="flex items-center gap-2">
@@ -679,7 +680,7 @@ export default function InventarioGeneral({
       </button>
     </div>
   </div>
-</div>
+</CapaModal>
       )}
       {deleteModal.isOpen && (() => {
         const ids = deleteModal.isMultiple ? deleteModal.id : [deleteModal.id];
@@ -724,7 +725,7 @@ export default function InventarioGeneral({
           );
         }
         return (
-          <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <CapaModal fondo="bg-black/45">
             <div className="bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl border border-tinta-100 space-y-4 text-center animate-fadeIn">
               <div className="text-3xl">⚠️</div>
               <div className="space-y-1">
@@ -738,7 +739,7 @@ export default function InventarioGeneral({
                 <button onClick={() => eliminar()} className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex-1 shadow-md shadow-rose-600/20">Eliminar</button>
               </div>
             </div>
-          </div>
+          </CapaModal>
         );
       })()}
     </div>

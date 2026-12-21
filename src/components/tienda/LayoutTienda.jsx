@@ -100,7 +100,7 @@ function Encabezado({ modoDrop = false }) {
   };
 
   return (
-    <header className={`sticky top-0 z-40 transition-all duration-300 ${scroll ? 'bg-papel/85 shadow-papel backdrop-blur-xl' : 'bg-papel'}`}>
+    <header className={`sticky top-0 z-40 pt-[env(safe-area-inset-top)] transition-all duration-300 ${scroll ? 'bg-papel/85 shadow-papel backdrop-blur-xl' : 'bg-papel'}`}>
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:gap-6 lg:py-3">
         {modoDrop
           ? <div className="shrink-0"><Logo tamano="md" subtitulo="papelería cute · universo" /></div>

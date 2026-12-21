@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import CapaModal from '../../components/ui/CapaModal';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -874,8 +875,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
       {/* ALERTA VISUAL CENTRAL DE CONFIRMACIÓN DE CAMBIO DE ESTADO */}
       {confirmacionCambioEstado && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-rose-200 text-center space-y-4">
+        <CapaModal fondo="bg-black/60">
+          <div className="bg-white rounded-3xl max-w-sm w-full max-h-full overflow-y-auto p-6 shadow-2xl border-2 border-rose-200 text-center space-y-4">
             <div className="w-14 h-14 bg-rose-100 text-rose-500 rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-inner">
               ✨
             </div>
@@ -943,7 +944,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
               </button>
             </div>
           </div>
-        </div>
+        </CapaModal>
       )}
 
       {/* DEVOLUCIÓN DE UN PEDIDO ENTREGADO: con motivo y la clave de autorización */}
@@ -963,7 +964,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
       {/* MODAL PARA SOLICITAR MOTIVO DE CANCELACIÓN */}
       {isModalCancelarOpen && pedidoACancelar && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+        <CapaModal fondo="bg-black/60">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-red-200 space-y-4">
             <div className="flex items-center justify-between border-b border-red-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -1008,13 +1009,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
               </button>
             </div>
           </div>
-        </div>
+        </CapaModal>
       )}
 
       {/* MODAL DE EDICIÓN DE PEDIDO */}
       {isModalEditarOpen && pedidoAEditar && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border-2 border-amber-200 space-y-4 max-h-[90vh] flex flex-col">
+        <CapaModal fondo="bg-black/60">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border-2 border-amber-200 space-y-4 max-h-full flex flex-col">
             
             <div className="flex items-center justify-between border-b border-amber-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -1224,13 +1225,13 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             </div>
 
           </div>
-        </div>
+        </CapaModal>
       )}
 
       {/* MODAL DE DETALLES DEL PEDIDO ("VER MÁS") */}
       {isModalDetallesOpen && pedidoSeleccionado && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 space-y-4 max-h-[90vh] flex flex-col">
+        <CapaModal fondo="bg-black/50">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 space-y-4 max-h-full flex flex-col">
             
             {/* Header Modal */}
             <div className="flex items-center justify-between border-b border-rose-100 pb-3">
@@ -1412,7 +1413,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             </div>
 
           </div>
-        </div>
+        </CapaModal>
       )}
 
     </div>
