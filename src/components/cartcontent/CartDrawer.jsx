@@ -12,7 +12,7 @@ import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { formatearPrecio, disponiblesDe } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
-import emailjs from '@emailjs/browser';
+import { correosListos, correosPedidoNuevo, correoPedidoAnterior, SITIO } from '../../lib/correos';
 
 
 const initialFormData = {
@@ -152,7 +152,7 @@ export default function CartDrawer() {
         web_url: 'https://www.cosmoscute.com'
       };
 
-      await emailjs.send('service_qkvvba6', 'template_zw4j7lg', templateParams, { publicKey: 'kPMeA1fNIYKxqISZB' });
+      await correoPedidoAnterior(templateParams);
     } catch (error) {
       console.error('❌ Error en EmailJS:', error?.text || error);
     }
@@ -201,7 +201,16 @@ export default function CartDrawer() {
 
     try {
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden, { reservar: true });
-      await enviarCorreoCliente({ ...nuevaOrden, numero });
+      if (correosListos()) {
+        // Factura al cliente (con las fotos de los productos) y aviso a la tienda
+        const fotos = Object.fromEntries(cartItems.map((i) => [String(i.nombre || i.name || '').toUpperCase(), i.img || i.image || '']));
+        await correosPedidoNuevo(
+          { ...nuevaOrden, numero, productos: nuevaOrden.productos.map((l) => ({ ...l, imagen: fotos[l.name] || '' })) },
+          { socio: tiendaDrop ? { nombre: tiendaDrop.duenoNombre || tiendaDrop.nombre, tienda: tiendaDrop.nombre, link: `${SITIO}/t/${tiendaDrop.slug}`, nota: 'Teléfono, correo y datos bancarios del dropshipper: en el panel, Socios › Dropshippers.' } : null },
+        );
+      } else {
+        await enviarCorreoCliente({ ...nuevaOrden, numero });
+      }
       vaciarCarrito();
       setFormData(initialFormData);
       setTipoEntrega('envio');

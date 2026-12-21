@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import CampoDireccion from './ui/CampoDireccion';
 import emailjs from '@emailjs/browser';
+import { correosListos, correosPedidoNuevo } from '../lib/correos';
 import { collection, addDoc, doc, runTransaction } from 'firebase/firestore/lite';
 import { crearPedidoNumerado } from '../lib/numeroPedido';
 import { db } from '../firebaseTienda';
@@ -163,8 +164,18 @@ const ModalPedido = ({ isOpen, onClose, onConfirm }) => {
       });
       templateParams.order_id = numero || orderId;
       templateParams.numero_pedido = numero;
-      await emailjs.send(SERVICE_ID, TEMPLATE_INTERNO, templateParams, PUBLIC_KEY);
-      await emailjs.send(SERVICE_ID, TEMPLATE_CLIENTE, templateParams, PUBLIC_KEY);
+      if (correosListos()) {
+        await correosPedidoNuevo({
+          numero, nombre, apellido, correo: formData.email, telefono: formData.whatsapp,
+          direccion: formData.direccion, barrio: formData.barrio, ciudad: formData.ciudad, tipoEntrega: 'envio',
+          nota: `Categoría del bingo: ${formData.categoria} · Recibe: ${formData.quienRecibe}`,
+          estadoventa: 'bingo', precio: precioTotal, costoEnvio: 0,
+          productos: [{ name: 'PARTIDA DE BINGO GALÁCTICO', quantity: cantidad, price: precioUnitario }],
+        });
+      } else {
+        await emailjs.send(SERVICE_ID, TEMPLATE_INTERNO, templateParams, PUBLIC_KEY);
+        await emailjs.send(SERVICE_ID, TEMPLATE_CLIENTE, templateParams, PUBLIC_KEY);
+      }
 
       if (onConfirm) {
         onConfirm({ ...formData, cantidad, precioTotal });

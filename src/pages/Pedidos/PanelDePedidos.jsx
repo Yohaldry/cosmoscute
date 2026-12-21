@@ -6,6 +6,8 @@ import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, lib
 import { grupoEstado, precioBaseDrop } from '../../lib/sociosComun';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { textoEntrega } from '../../lib/entregas';
+import { correoPedidoEnviado, correoPedidoEntregado } from '../../lib/correos';
+import { comprimirImagen, asegurarUrlImagen } from '../../lib/cloudinary';
 import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
@@ -41,6 +43,15 @@ function EtiquetaOrigen({ pedido }) {
       <span aria-hidden="true">{o.icono}</span>{o.texto}{origen === 'dropshipping' && pedido.dropshipper?.nombre ? ` · ${pedido.dropshipper.nombre}` : ''}
     </span>
   );
+}
+
+/** Respuesta del cliente al correo de "entregado". */
+function ChipConfirmacion({ pedido }) {
+  const r = pedido.confirmacionCliente?.respuesta;
+  if (!r) return pedido.tokenEntrega && grupoEstado(pedido.estado) === 'entregado' ? <span className="shrink-0 self-start rounded-full bg-tinta-50 px-1.5 py-0.5 text-[10px] font-bold text-tinta-300" title="Esperando que el cliente confirme desde su correo">✉️ Sin confirmar</span> : null;
+  return r === 'si'
+    ? <span className="shrink-0 self-start rounded-full bg-menta-100 px-1.5 py-0.5 text-[10px] font-extrabold text-menta-600" title="El cliente confirmó que lo recibió">✅ Recibido</span>
+    : <span className="shrink-0 self-start rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-extrabold text-red-600" title="El cliente dice que no lo recibió">⚠️ No recibido</span>;
 }
 
 /** En "Ver más": de dónde viene el pedido, con el nombre del dropshipper o del mayorista. */
@@ -98,6 +109,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   // Estados para la Alerta Visual Central de Confirmación de Cambio de Estado
   const [confirmacionCambioEstado, setConfirmacionCambioEstado] = useState(null);
   const [medioPagoElegido, setMedioPagoElegido] = useState('');
+  // Guía de la transportadora (envíos nacionales)
+  const [guia, setGuia] = useState({ archivo: null, vista: '', numero: '', transportadora: '' });
+  const [subiendoGuia, setSubiendoGuia] = useState(false);
+  const limpiarConfirmacion = () => { setConfirmacionCambioEstado(null); setMedioPagoElegido(''); setGuia({ archivo: null, vista: '', numero: '', transportadora: '' }); };
   const { cuentas: cuentasCaja } = useConfigCaja();
 
   // Estados para el Modal de Cancelación de Pedido con Motivo
@@ -282,8 +297,27 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       extra.pagos = [{ medio: medioPagoElegido, valor: subtotalPedido(pedido) }];
       extra.fechaPago = serverTimestamp();
     }
-    setConfirmacionCambioEstado(null);
-    setMedioPagoElegido('');
+    // Envío nacional: hay que subir la foto de la guía, que le llega al cliente por correo
+    if (siguienteEstado === "despachado" && pedido.tipoEntrega === "nacional") {
+      if (!guia.archivo) {
+        triggerErrorAlert("Sube la foto de la guía de la transportadora");
+        return;
+      }
+      setSubiendoGuia(true);
+      try {
+        const url = await asegurarUrlImagen(await comprimirImagen(guia.archivo, 1600));
+        extra.guia = { url, numero: guia.numero.trim(), transportadora: guia.transportadora.trim().toUpperCase() };
+      } catch (e) {
+        console.error(e);
+        triggerErrorAlert("No se pudo subir la foto de la guía. Inténtalo de nuevo.");
+        setSubiendoGuia(false);
+        return;
+      }
+      setSubiendoGuia(false);
+    }
+    // Entregado: código para que el cliente confirme desde su correo si lo recibió
+    if (siguienteEstado === "entregado") extra.tokenEntrega = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    limpiarConfirmacion();
     await cambiarEstadoPedido(pedido.firebaseId, siguienteEstado, extra);
   };
 
@@ -344,6 +378,11 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
       await updateDoc(pedidoRef, { estado: nuevoEstado, ...datosExtra, ...marcas });
       triggerSuccessAlert(mensaje);
+
+      // Correos al cliente (con los datos completos del pedido, aunque la vista oculte el contacto)
+      const completo = { ...pedidoData, ...datosExtra, numero: pedidoData.numero || numeroDePedido({ ...pedidoData, firebaseId }) };
+      if (nuevoEstado === "despachado") correoPedidoEnviado(completo, datosExtra.guia ? { guiaUrl: datosExtra.guia.url, numeroGuia: datosExtra.guia.numero, transportadora: datosExtra.guia.transportadora } : {});
+      if (nuevoEstado === "entregado" && datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);
     } catch (error) {
       console.error("Error al actualizar estado e inventario:", error);
       triggerErrorAlert("Error al actualizar el estado o el inventario");
@@ -657,6 +696,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                           ${Number(pedido.precio || 0).toLocaleString()}
                         </span>
                         <span className="truncate">📍 {pedido.barrio || pedido.direccion || "Sin barrio"}</span>
+                        <ChipConfirmacion pedido={pedido} />
                       </div>
                     </div>
 
@@ -766,6 +806,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         <span className={`text-xs font-extrabold text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
                         </span>
+                        <ChipConfirmacion pedido={pedido} />
                       </div>
 
                       <div className={`space-y-0.5 text-xs p-1.5 rounded-md min-w-0 ${
@@ -834,7 +875,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       {/* ALERTA VISUAL CENTRAL DE CONFIRMACIÓN DE CAMBIO DE ESTADO */}
       {confirmacionCambioEstado && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-rose-200 text-center space-y-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-rose-200 text-center space-y-4">
             <div className="w-14 h-14 bg-rose-100 text-rose-500 rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-inner">
               ✨
             </div>
@@ -864,13 +905,30 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             {confirmacionCambioEstado.siguienteEstado === "entregado" && confirmacionCambioEstado.pedido.medioPago && (
               <p className="rounded-xl bg-menta-50 px-3 py-2 text-[11px] text-menta-600">Este pedido ya estaba pagado con <strong>{confirmacionCambioEstado.pedido.medioPago}</strong>.</p>
             )}
+            {confirmacionCambioEstado.siguienteEstado === "despachado" && confirmacionCambioEstado.pedido.tipoEntrega === "nacional" && (
+              <div className="space-y-2 text-left">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-tinta-500">📦 Guía de la transportadora</p>
+                <label className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-lavanda-300 bg-lavanda-50 p-2.5">
+                  {guia.vista ? <img src={guia.vista} alt="Guía" className="h-16 w-16 rounded-xl object-cover" /> : <span className="grid h-16 w-16 place-items-center rounded-xl bg-white text-2xl">🧾</span>}
+                  <span className="text-xs font-bold text-lavanda-600">{guia.archivo ? 'Cambiar foto' : 'Subir foto de la guía *'}<span className="block font-normal text-tinta-300">Le llega al cliente por correo</span></span>
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) setGuia((g) => ({ ...g, archivo: f, vista: URL.createObjectURL(f) })); }} />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={guia.transportadora} onChange={(e) => setGuia((g) => ({ ...g, transportadora: e.target.value }))} placeholder="Transportadora" className="campo py-2 text-sm" />
+                  <input value={guia.numero} onChange={(e) => setGuia((g) => ({ ...g, numero: e.target.value }))} placeholder="N.º de guía" className="campo py-2 text-sm" />
+                </div>
+              </div>
+            )}
             {confirmacionCambioEstado.siguienteEstado === "despachado" && (
-              <p className="rounded-xl bg-lavanda-50 px-3 py-2 text-[11px] text-lavanda-600">Al enviarlo, sus productos se descuentan del inventario.</p>
+              <p className="rounded-xl bg-lavanda-50 px-3 py-2 text-[11px] text-lavanda-600">Al enviarlo, sus productos se descuentan del inventario y le avisamos al cliente por correo.</p>
+            )}
+            {confirmacionCambioEstado.siguienteEstado === "entregado" && (
+              <p className="rounded-xl bg-menta-50 px-3 py-2 text-[11px] text-menta-600">Le llega un correo al cliente para que confirme si recibió su pedido.</p>
             )}
             <div className="flex gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => { setConfirmacionCambioEstado(null); setMedioPagoElegido(''); }}
+                onClick={limpiarConfirmacion}
                 className="flex-1 bg-tinta-100 hover:bg-tinta-100 text-tinta-500 font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-xs"
               >
                 Cancelar
@@ -878,9 +936,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
               <button
                 type="button"
                 onClick={confirmarCambioEstadoGlobal}
-                className="flex-1 bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90 text-white font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-rose-500/25"
+                disabled={subiendoGuia}
+                className="flex-1 bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90 disabled:opacity-60 text-white font-extrabold py-2.5 rounded-xl text-[11px] sm:text-xs transition-all shadow-md shadow-rose-500/25"
               >
-                Confirmar 🚀
+                {subiendoGuia ? 'Subiendo guía…' : 'Confirmar 🚀'}
               </button>
             </div>
           </div>
@@ -1236,6 +1295,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                     <span className="font-bold text-tinta">{pedidoSeleccionado.quienrecibe || "No especificado"}</span>
                   </div>
 
+                  {pedidoSeleccionado.guia?.url && (
+                    <div className="col-span-2 rounded-xl bg-lavanda-50 p-2">
+                      <span className="text-lavanda-600 block text-xs font-bold">🧾 Guía {pedidoSeleccionado.guia.transportadora} {pedidoSeleccionado.guia.numero}</span>
+                      <a href={pedidoSeleccionado.guia.url} target="_blank" rel="noreferrer"><img src={pedidoSeleccionado.guia.url} alt="Guía" className="mt-1 max-h-40 rounded-lg" /></a>
+                    </div>
+                  )}
+                  {pedidoSeleccionado.confirmacionCliente?.respuesta && (
+                    <div className={`col-span-2 rounded-xl p-2 text-xs font-bold ${pedidoSeleccionado.confirmacionCliente.respuesta === 'si' ? 'bg-menta-50 text-menta-600' : 'bg-red-50 text-red-600'}`}>
+                      {pedidoSeleccionado.confirmacionCliente.respuesta === 'si' ? '✅ El cliente confirmó que lo recibió' : '⚠️ El cliente dice que NO lo recibió'}
+                    </div>
+                  )}
                   {pedidoSeleccionado.estado === 'devuelto' && (
                     <div className="col-span-2 rounded-xl bg-durazno-50 p-2">
                       <span className="text-durazno-500 block text-xs font-bold">↩️ Devuelto</span>

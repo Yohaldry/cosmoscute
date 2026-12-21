@@ -1,4 +1,5 @@
 import { useSesionActual } from '../../lib/auth';
+import { correosPedidoNuevo } from '../../lib/correos';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction } from 'firebase/firestore';
@@ -225,7 +226,8 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
       origen: 'interno',
       fechaCreacion: serverTimestamp(),
       fecha: new Date().toLocaleDateString('es-CO'),
-      tipoEntrega,
+      // Fuera de Bogotá va por transportadora: al enviarlo se pide la foto de la guía
+      tipoEntrega: tipoEntrega === 'envio' && cliente.ciudad && !/bogot/i.test(cliente.ciudad) ? 'nacional' : tipoEntrega,
       costoEnvio: envio,
       nombre: cliente.nombre,
       apellido: cliente.apellido,
@@ -247,6 +249,9 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
     try {
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido);
       notificar.exito(`¡Pedido interno ${numero} creado! Lo encuentras en Pedidos › Recibidos 🪐`);
+      // Factura al correo del cliente (si lo tiene)
+      const fotos = Object.fromEntries(lineas.map((l) => [l.id, l.imagen || l.img || '']));
+      correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l) => ({ ...l, imagen: fotos[l.inventarioId || l.comboId] || '' })) }, { aviso: false });
       onCreado?.();
       setLineas([]);
       setCliente(FORM_CLIENTE);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { correosNuevaPostulacion } from '../../lib/correos';
 import { Package, Rocket, FileText } from 'lucide-react';
 import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
@@ -27,6 +28,11 @@ export default function Postulacion({ tipo, perfil, uid, onClose, onEnviada }) {
     setEnviando(true);
     try {
       await postular(uid, perfil, tipo, { motivo: motivo.trim() });
+      correosNuevaPostulacion(tipo, {
+        nombre: `${perfil.nombre || ''} ${perfil.apellido || ''}`.trim(), telefono: perfil.telefono, correo: perfil.correo,
+        tipoDocumento: perfil.tipoDocumento, documento: perfil.documento,
+        ciudad: (perfil.direcciones || [])[perfil.direccionPrincipal || 0]?.ciudad || '', motivo: motivo.trim(),
+      });
       notificar.exito('¡Postulación enviada! Te avisaremos por WhatsApp cuando la revisemos. 💜');
       onEnviada();
     } catch {

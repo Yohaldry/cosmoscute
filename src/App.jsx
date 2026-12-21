@@ -21,6 +21,7 @@ const TrabajaConNosotros = lazy(() => import('./components/socios/TrabajaConNoso
 const PanelMayorista = lazy(() => import('./components/socios/PanelMayorista'));
 const PanelDropshipping = lazy(() => import('./components/socios/PanelDropshipping'));
 const TiendaDrop = lazy(() => import('./components/socios/TiendaDrop'));
+const ConfirmarEntrega = lazy(() => import('./components/ConfirmarEntrega'));
 
 function CargandoAdmin() {
   return (
@@ -86,6 +87,7 @@ export default function App() {
             <Route path="/mayorista" element={<PanelMayorista />} />
             <Route path="/dropshipping" element={<PanelDropshipping />} />
             <Route path="/t/:slug" element={<TiendaDrop />} />
+            <Route path="/confirmar-entrega" element={<ConfirmarEntrega />} />
             <Route path="*" element={<PaginaPrincipal />} />
           </Route>
 

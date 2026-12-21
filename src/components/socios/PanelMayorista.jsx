@@ -9,6 +9,7 @@ import HojaModal from '../ui/HojaModal';
 import { notificar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import { leerPedidosDe, estaEnCurso } from '../../lib/socios';
+import { correosPedidoNuevo } from '../../lib/correos';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { direccionElegida } from '../../lib/clientes';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
@@ -26,11 +27,13 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
   const enviar = async () => {
     setEnviando(true);
     try {
-      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, {
+      // Fuera de Bogotá el pedido va por transportadora (envío nacional, con guía)
+      const tipoEntrega = entrega === 'envio' && d.ciudad && !/bogot/i.test(d.ciudad) ? 'nacional' : entrega;
+      const pedido = {
         id: Date.now(),
         fechaCreacion: serverTimestamp(),
         fecha: new Date().toLocaleDateString('es-CO'),
-        tipoEntrega: entrega,
+        tipoEntrega,
         costoEnvio: 0,
         nombre: perfil.nombre, apellido: perfil.apellido, telefono: perfil.telefono, correo: perfil.correo,
         direccion: entrega === 'envio' ? d.direccion : 'RECOGE EN TIENDA',
@@ -48,7 +51,15 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         clienteUid: uid,
         mayoristaUid: uid,
         clienteFoto: perfil.foto || '',
-      }, { reservar: true });
+      };
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido, { reservar: true });
+      const fotos = Object.fromEntries(lineas.map(({ p }) => [p.id, p.imagen || p.img || '']));
+      correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l) => ({ ...l, imagen: fotos[l.inventarioId] || '' })) }, {
+        socio: {
+          nombre: `${perfil.nombre || ''} ${perfil.apellido || ''}`.trim(), telefono: perfil.telefono, correo: perfil.correo,
+          documento: `${perfil.tipoDocumento || ''} ${perfil.documento || ''}`.trim(), ciudad: d.ciudad || '',
+        },
+      });
       notificar.exito(`Pedido ${numero || ''} enviado. Te contactaremos por WhatsApp para el pago y el envío 📦`, { titulo: '¡Pedido mayorista recibido!' });
       onHecho();
     } catch (error) {
