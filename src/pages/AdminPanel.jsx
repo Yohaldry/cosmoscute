@@ -440,7 +440,7 @@ function PanelAdmin({ sesion }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Encabezado */}
-        <header className="relative z-20 flex shrink-0 items-center gap-3 border-b border-tinta-50 bg-white/90 px-3 py-2.5 backdrop-blur sm:px-5 md:h-20">
+        <header className="relative z-20 flex shrink-0 items-center gap-3 border-b border-tinta-50 bg-white/90 px-3 pb-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))] backdrop-blur sm:px-5 md:h-20 md:pt-2.5">
           <div className="md:hidden"><Logo tamano="sm" conTexto={false} /></div>
           <span className={`hidden h-11 w-11 shrink-0 place-items-center rounded-2xl border-2 border-tinta md:grid ${pestanaActual.tono}`}>
             <pestanaActual.icono className="h-5 w-5" />

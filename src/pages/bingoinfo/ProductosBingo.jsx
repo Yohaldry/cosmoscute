@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import CapaModal from '../../components/ui/CapaModal';
 import { db } from "../../firebase";
 import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "firebase/firestore";
 
@@ -196,7 +197,7 @@ export default function ProductosBingoContainer({ triggerSuccessAlert }) {
 
             {/* MODAL CREAR / EDITAR */}
             {isModalOpen && (
-                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3">
+                <CapaModal fondo="bg-black/50">
                     <div className="bg-white rounded-2xl p-4 md:p-5 max-w-sm w-full shadow-xl border border-lavanda-100 space-y-3 animate-fadeIn">
                         <div className="flex items-center justify-between border-b border-lavanda-100 pb-2">
                             <h3 className="font-extrabold text-tinta-700 uppercase flex items-center gap-1.5">
@@ -239,12 +240,12 @@ export default function ProductosBingoContainer({ triggerSuccessAlert }) {
                             </div>
                         </form>
                     </div>
-                </div>
+                </CapaModal>
             )}
 
             {/* MODAL ELIMINAR */}
             {isDeleting && (
-                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3">
+                <CapaModal fondo="bg-black/50">
                     <div className="bg-white rounded-2xl p-4 max-w-xs w-full shadow-xl border border-rose-100 space-y-3 text-center">
                         <div className="w-11 h-11 bg-rose-50 text-rose-500 rounded-xl mx-auto flex items-center justify-center text-xl shadow-inner">⚠️</div>
                         <h4 className="font-extrabold text-tinta-700">¿Eliminar producto?</h4>
@@ -256,7 +257,7 @@ export default function ProductosBingoContainer({ triggerSuccessAlert }) {
                             <button type="button" onClick={handleDeleteConfirm} className="bg-rose-500 hover:bg-rose-600 text-white font-extrabold px-3.5 py-1.5 rounded-xl shadow">Eliminar</button>
                         </div>
                     </div>
-                </div>
+                </CapaModal>
             )}
         </div>
     );
