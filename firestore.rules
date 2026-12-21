@@ -79,7 +79,13 @@ service cloud.firestore {
                   || (conSesion() && resource.data.mayoristaUid == request.auth.uid)
                   || (conSesion() && resource.data.dropshipperUid == request.auth.uid)
                   || esEquipo();
-      allow update: if esEquipo();
+      // El cliente confirma desde su correo si recibió el pedido: solo ese campo y con el código del correo
+      allow update: if esEquipo()
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmacionCliente'])
+                        && resource.data.get('tokenEntrega', '') != ''
+                        && request.resource.data.confirmacionCliente.keys().hasOnly(['respuesta', 'token', 'fecha'])
+                        && request.resource.data.confirmacionCliente.token == resource.data.tokenEntrega
+                        && request.resource.data.confirmacionCliente.respuesta in ['si', 'no']);
       allow delete: if esAdmin();
     }
     match /historial_movimientos/{id} {

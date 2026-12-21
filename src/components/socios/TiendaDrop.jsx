@@ -56,7 +56,7 @@ export default function TiendaDrop() {
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
     udisponibles: p.udisponibles, reservado: p.reservado,
-    tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre },
+    tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre, ...(tienda.duenoNombre ? { duenoNombre: tienda.duenoNombre } : {}) },
   }, opciones);
 
   return (

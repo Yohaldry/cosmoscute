@@ -7,6 +7,7 @@ import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
 import { numeroDePedido } from '../../lib/numeroPedido';
+import { correoSocioAprobado } from '../../lib/correos';
 import { gananciaPedido, infoEstado, estaEnCurso, estaEntregado, fechaDe, MINIMO_MAYORISTA, abrirArchivo, PEDIDOS_PARA_BONO } from '../../lib/sociosComun';
 
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
@@ -46,7 +47,8 @@ function Solicitudes({ solicitudes }) {
     try {
       await updateDoc(doc(db, 'solicitudes', s.id), { estado: aprobar ? 'aprobada' : 'rechazada', fechaRevision: serverTimestamp() });
       if (aprobar) await setDoc(doc(db, 'clientes', s.uid), { [s.tipo === 'mayorista' ? 'mayorista' : 'dropshipper']: true }, { merge: true });
-      notificar.exito(aprobar ? `${s.nombre} ya es ${s.tipo === 'mayorista' ? 'mayorista' : 'dropshipper'} ✨ Avísale por WhatsApp.` : 'Postulación rechazada.');
+      if (aprobar) correoSocioAprobado(s.tipo, s);
+      notificar.exito(aprobar ? `${s.nombre} ya es ${s.tipo === 'mayorista' ? 'mayorista' : 'dropshipper'} ✨ Le enviamos un correo de bienvenida.` : 'Postulación rechazada.');
     } catch {
       notificar.error('No se pudo guardar la decisión.');
     }

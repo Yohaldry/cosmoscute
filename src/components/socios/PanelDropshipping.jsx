@@ -26,7 +26,7 @@ function CrearTienda({ perfil, uid, onCreada }) {
     setGuardando(true);
     try {
       if (await leerTiendaDrop(s)) { notificar.aviso('Ese link ya lo tiene otra tienda. Prueba con otro.'); return; }
-      await guardarTiendaDrop(s, { uid, slug: s, nombre: nombre.trim(), descripcion: '', foto: perfil.foto || '', productos: {}, activa: true });
+      await guardarTiendaDrop(s, { uid, slug: s, nombre: nombre.trim(), duenoNombre: `${perfil.nombre || ''} ${perfil.apellido || ''}`.trim(), descripcion: '', foto: perfil.foto || '', productos: {}, activa: true });
       await guardarPerfil(uid, perfil, { tiendaSlug: s });
       notificar.exito('¡Tu tienda quedó creada! Ahora elige tus productos y tus precios. 🚀');
       onCreada(s);
@@ -54,7 +54,7 @@ function CrearTienda({ perfil, uid, onCreada }) {
   );
 }
 
-function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco }) {
+function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = '' }) {
   const { productos, cargando } = catalogo;
   const [tienda, setTienda] = useState(null);
   const [precios, setPrecios] = useState({}); // { id: precio } (vacío = no está en la tienda)
@@ -85,7 +85,7 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco }) {
     setGuardando(true);
     try {
       const mapa = Object.fromEntries(Object.entries(precios).filter(([id, v]) => Number(v) > 0 && productos.some((p) => p.id === id)).map(([id, v]) => [id, Number(v)]));
-      await guardarTiendaDrop(slug, { productos: mapa, nombre: tienda.nombre, descripcion: tienda.descripcion || '' });
+      await guardarTiendaDrop(slug, { productos: mapa, nombre: tienda.nombre, descripcion: tienda.descripcion || '', ...(dueno ? { duenoNombre: dueno } : {}) });
       setCambios(false);
       notificar.exito('Tu tienda quedó actualizada ✨');
     } catch {
@@ -250,7 +250,7 @@ function Contenido() {
       {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
         <>
           {!banco.completos && <div className="mb-4"><AvisoDatosBancarios onCompletar={irABanco} /></div>}
-          <MiTienda slug={slug} catalogo={catalogo} puedeCompartir={banco.completos} onCompletarBanco={irABanco} />
+          <MiTienda slug={slug} catalogo={catalogo} puedeCompartir={banco.completos} onCompletarBanco={irABanco} dueno={`${perfil?.nombre || ""} ${perfil?.apellido || ""}`.trim()} />
         </>
       ) : banco.completos ? <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} /> : <AvisoDatosBancarios onCompletar={irABanco} />)}
       {vista === 'banco' && (banco.cargando ? <div className="esqueleto h-40" /> : <DatosBancarios uid={usuario.uid} perfil={perfil} inicial={banco.datos} onGuardado={() => { banco.recargar(); setVista('tienda'); }} />)}
