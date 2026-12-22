@@ -3,8 +3,8 @@ import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { Plus, Minus, Search, Store, ShoppingBag } from 'lucide-react';
 import { FichaProductoSocio } from './comun';
 import { useCart } from '../cartcontent/CartContext';
-import { leerTiendaDrop } from '../../lib/socios';
-import { obtenerCatalogo, formatearPrecio, disponiblesDe } from '../../lib/tienda';
+import { leerTiendaDrop, leerHabilitadosDrop, habilitadoDrop, comboComoProducto } from '../../lib/socios';
+import { obtenerCatalogo, obtenerCombos, comboParaCarrito, formatearPrecio, disponiblesDe } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { EsqueletoProductos } from '../tienda/TarjetaProducto';
 
@@ -18,11 +18,12 @@ export default function TiendaDrop() {
   const [cantidad, setCantidad] = useState(1);
   const [tienda, setTienda] = useState(undefined);
   const [catalogo, setCatalogo] = useState([]);
+  const [habilitados, setHabilitados] = useState(null);
   const [texto, setTexto] = useState('');
 
   useEffect(() => {
-    Promise.all([leerTiendaDrop(slug), obtenerCatalogo()])
-      .then(([t, c]) => { setTienda(t && t.activa !== false ? t : null); setCatalogo(c); })
+    Promise.all([leerTiendaDrop(slug), obtenerCatalogo(), obtenerCombos().catch(() => []), leerHabilitadosDrop()])
+      .then(([t, c, combos, h]) => { setTienda(t && t.activa !== false ? t : null); setCatalogo([...combos.map(comboComoProducto), ...c]); setHabilitados(h); })
       .catch(() => setTienda(null));
   }, [slug]);
 
@@ -30,11 +31,11 @@ export default function TiendaDrop() {
     if (!tienda) return [];
     const q = texto.trim().toLowerCase();
     return catalogo
-      .filter((p) => Number(tienda.productos?.[p.id]) > 0)
+      .filter((p) => Number(tienda.productos?.[p.id]) > 0 && habilitadoDrop(habilitados, p.id))
       .filter((p) => !q || `${p.nombre} ${p.categoria}`.toLowerCase().includes(q))
       .map((p) => ({ ...p, precioDrop: Number(tienda.productos[p.id]) }))
       .sort((a, b) => (unidades(b) > 0) - (unidades(a) > 0) || a.nombre.localeCompare(b.nombre));
-  }, [tienda, catalogo, texto]);
+  }, [tienda, catalogo, texto, habilitados]);
 
   if (tienda === undefined) return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6"><div className="esqueleto mb-6 h-32" /><EsqueletoProductos /></div>;
   if (tienda === null) {
@@ -52,12 +53,13 @@ export default function TiendaDrop() {
   const abrir = (p) => { setCantidad(1); setParams({ p: p.id }); };
   const cerrar = () => setParams({}, { replace: true });
 
-  const agregar = (p, opciones) => addToCart({
+  const datosTienda = { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre, ...(tienda.duenoNombre ? { duenoNombre: tienda.duenoNombre } : {}) };
+  const agregar = (p, opciones) => (p.esCombo ? addToCart({ ...comboParaCarrito(p.combo), precio: p.precioDrop, tiendaDrop: datosTienda }, opciones) : addToCart({
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
     udisponibles: p.udisponibles, reservado: p.reservado,
-    tiendaDrop: { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre, ...(tienda.duenoNombre ? { duenoNombre: tienda.duenoNombre } : {}) },
-  }, opciones);
+    tiendaDrop: datosTienda,
+  }, opciones));
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6">
