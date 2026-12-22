@@ -4,7 +4,7 @@ import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
-import { grupoEstado, precioBaseDrop } from '../../lib/sociosComun';
+import { grupoEstado, precioBaseDrop, idPrecioSocio } from '../../lib/sociosComun';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { textoEntrega } from '../../lib/entregas';
 import { correoPedidoEnviado, correoPedidoEntregado } from '../../lib/correos';
@@ -191,7 +191,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             const bonos = bonosSnap?.data?.()?.porUid || {};
             sinGanancia.forEach((p) => {
               const bono = Number(bonos[p.dropshipperUid || p.dropshipper?.uid]) || 0;
-              const productos = (p.productos || []).map((it) => (typeof it === 'object' && it.precioBase === undefined ? { ...it, precioBase: precioBaseDrop(Number(precios[it.inventarioId]?.dropshipping) || 0, bono) } : it));
+              const productos = (p.productos || []).map((it) => (typeof it === 'object' && it.precioBase === undefined ? { ...it, precioBase: precioBaseDrop(Number(precios[idPrecioSocio(it)]?.dropshipping) || 0, bono) } : it));
               const gananciaDrop = productos.reduce((s, it) => s + Math.max(0, (Number(it.price) || 0) - (Number(it.precioBase) || 0)) * (Number(it.quantity) || 1), 0);
               updateDoc(doc(db, "pedidos", p.firebaseId), { productos, gananciaDrop }).catch(() => {});
             });

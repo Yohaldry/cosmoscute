@@ -46,10 +46,13 @@ export const PEDIDOS_PARA_BONO = 30;
 export const precioBaseDrop = (base, pct = 0) => Math.round((Number(base) || 0) * (1 - Math.min(90, Math.max(0, Number(pct) || 0)) / 100));
 
 /** Ganancia de un pedido de dropshipping: la guardada por Cosmos o un estimado con los precios base actuales. */
+/** Clave del precio especial de una línea de pedido: el id del inventario o combo-<id> para los combos. */
+export const idPrecioSocio = (it) => it?.inventarioId || (it?.comboId ? `combo-${it.comboId}` : '');
+
 export function gananciaPedido(pedido, precios = {}, pct = 0) {
   if (typeof pedido.gananciaDrop === 'number') return { monto: pedido.gananciaDrop, estimada: false };
   const monto = (pedido.productos || []).reduce((s, it) => {
-    const base = Number(it.precioBase ?? precioBaseDrop(precios[it.inventarioId]?.dropshipping, pct)) || 0;
+    const base = Number(it.precioBase ?? precioBaseDrop(precios[idPrecioSocio(it)]?.dropshipping, pct)) || 0;
     return s + Math.max(0, (Number(it.price) || 0) - base) * (Number(it.quantity) || 1);
   }, 0);
   return { monto, estimada: true };
