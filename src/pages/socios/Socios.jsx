@@ -306,8 +306,6 @@ const LISTAS = {
   dropshipping: { doc: 'drop_habilitados', titulo: 'dropshippers', corto: 'Dropshippers', emoji: '🚀' },
 };
 const CAMPOS = ['mayorista', 'dropshipping'];
-// Los mayoristas piden productos sueltos; los combos solo se ofrecen a dropshippers
-const aplicaA = (p, campo) => campo === 'dropshipping' || !p.esCombo;
 
 function Interruptor({ activo, cambiado, onClick, etiqueta }) {
   return (
@@ -351,15 +349,15 @@ function Precios({ inventario, precios, combos }) {
     return [...deCombos, ...(inventario || [])];
   }, [inventario, combos]);
 
-  const activo = (campo, p) => aplicaA(p, campo) && (interruptores[campo][p.id]
-    ?? (habilitados[campo] ? habilitados[campo][p.id] === true : num(valor(p.id, campo)) > 0));
+  const activo = (campo, p) => interruptores[campo][p.id]
+    ?? (habilitados[campo] ? habilitados[campo][p.id] === true : num(valor(p.id, campo)) > 0);
   const productos = filas
     .filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()))
     .filter((p) => filtro === 'todos' || (filtro === 'ninguno' ? !activo('mayorista', p) && !activo('dropshipping', p) : activo(filtro, p)))
     .sort((a, b) => (b.esCombo === true) - (a.esCombo === true) || String(a.categoria).localeCompare(String(b.categoria)) || String(a.nombre).localeCompare(String(b.nombre)));
   const totales = Object.fromEntries(CAMPOS.map((c) => [c, filas.filter((p) => activo(c, p)).length]));
   const alternar = (campo, p) => setInterruptores((x) => ({ ...x, [campo]: { ...x[campo], [p.id]: !activo(campo, p) } }));
-  const enBloque = (campo, v) => setInterruptores((x) => ({ ...x, [campo]: { ...x[campo], ...Object.fromEntries(productos.filter((p) => aplicaA(p, campo)).map((p) => [p.id, v])) } }));
+  const enBloque = (campo, v) => setInterruptores((x) => ({ ...x, [campo]: { ...x[campo], ...Object.fromEntries(productos.map((p) => [p.id, v])) } }));
 
   const aplicar = (campo, pct) => {
     const f = 1 - (Number(pct) || 0) / 100;
@@ -414,7 +412,7 @@ function Precios({ inventario, precios, combos }) {
         <div className="flex items-end gap-2"><label className="block flex-1"><span className="etiqueta">Dropshipping: % menos que la web</span><input value={pctD} onChange={(e) => setPctD(e.target.value.replace(/\D/g, ''))} className="campo py-2" /></label><button onClick={() => aplicar('dropshipping', pctD)} className="btn-secundario py-2 text-xs">Aplicar a todos</button></div>
         <p className="self-center text-xs text-tinta-300">El precio de dropshipping es el <strong>mínimo</strong> al que el dropshipper puede vender.</p>
         <div className="space-y-2 rounded-2xl bg-lavanda-50 p-3 md:col-span-3">
-          <p className="text-xs text-tinta-500">Cada producto se activa <strong>por separado</strong> para mayoristas y para dropshippers con su interruptor. Solo lo activado le aparece a cada uno. Si apagas algo para dropshippers, también sale de las tiendas que ya lo tenían. Los combos son solo para dropshippers.</p>
+          <p className="text-xs text-tinta-500">Cada producto se activa <strong>por separado</strong> para mayoristas y para dropshippers con su interruptor. Solo lo activado le aparece a cada uno. Si apagas algo para dropshippers, también sale de las tiendas que ya lo tenían. Los combos también se activan aquí, para cada uno por separado.</p>
           <div className="flex flex-wrap items-center gap-2">
             {[['todos', 'Todos'], ['mayorista', `📦 Activos mayoristas (${totales.mayorista})`], ['dropshipping', `🚀 Activos drop (${totales.dropshipping})`], ['ninguno', 'Sin activar']].map(([id, t]) => (
               <button key={id} onClick={() => setFiltro(id)} className={`rounded-full border px-3 py-1 text-xs font-extrabold ${filtro === id ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{t}</button>
@@ -441,7 +439,6 @@ function Precios({ inventario, precios, combos }) {
             {productos.map((p) => {
               const costo = Number(p.costo) || 0;
               const celda = (campo) => {
-                if (!aplicaA(p, campo)) return <td className="p-2 text-xs text-tinta-300">Solo dropshipping</td>;
                 const v = valor(p.id, campo);
                 const bajo = v && num(v) <= costo;
                 const on = activo(campo, p);

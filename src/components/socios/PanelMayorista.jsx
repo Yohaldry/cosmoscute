@@ -42,7 +42,10 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         indicaciones: entrega === 'envio' ? d.indicaciones || '' : '',
         quienrecibe: 'TITULAR',
         nota: nota.trim(),
-        productos: lineas.map(({ p, cantidad }) => ({ inventarioId: p.id, codigo: p.codigo || '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio })),
+        productos: lineas.map(({ p, cantidad }) => (p.esCombo
+          // Un combo aparta las unidades de cada producto que lo forma
+          ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
+          : { inventarioId: p.id, codigo: p.codigo || '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio })),
         cantidadPartidas: lineas.reduce((s, l) => s + l.cantidad, 0),
         precio: total,
         estado: 'recibido',
@@ -53,8 +56,7 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         clienteFoto: perfil.foto || '',
       };
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido, { reservar: true });
-      const fotos = Object.fromEntries(lineas.map(({ p }) => [p.id, p.imagen || p.img || '']));
-      correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l) => ({ ...l, imagen: fotos[l.inventarioId] || '' })) }, {
+      correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l, i) => ({ ...l, imagen: lineas[i].p.imagen || lineas[i].p.img || '' })) }, {
         socio: {
           nombre: `${perfil.nombre || ''} ${perfil.apellido || ''}`.trim(), telefono: perfil.telefono, correo: perfil.correo,
           documento: `${perfil.tipoDocumento || ''} ${perfil.documento || ''}`.trim(), ciudad: d.ciudad || '',
@@ -143,7 +145,7 @@ function Catalogo({ catalogo, perfil, uid }) {
               </button>
               <div className="min-w-0 flex-1">
                 <button onClick={() => setViendo(p)} className="text-left"><p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p></button>
-                <p className="text-[11px] text-tinta-300">{p.codigo} · {stock ? `${stock} disponibles` : 'Agotado'}</p>
+                <p className="text-[11px] text-tinta-300">{p.esCombo ? '🎁 Combo' : p.codigo} · {stock ? `${stock} disponibles` : 'Agotado'}</p>
                 <p className="text-sm"><strong className="text-lavanda-600">{formatearPrecio(p.precioSocio)}</strong> <span className="text-xs text-tinta-300 line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>
                 <button onClick={() => setViendo(p)} className="text-xs font-bold text-lavanda-600 underline underline-offset-2">Ver más</button>
               </div>

@@ -10,20 +10,19 @@ export const unidadesDe = (p) => disponiblesDe(p);
 
 /**
  * Catálogo con el precio especial del socio (campo: 'mayorista' | 'dropshipping'); solo productos con precio.
- * Solo lo que la administradora activó para ese tipo de socio (los combos, solo para dropshipping).
+ * Solo lo que la administradora activó para ese tipo de socio, combos incluidos.
  */
 export function useCatalogoSocio(campo, uid) {
   const [estado, setEstado] = useState({ cargando: true, productos: [], precios: {}, config: null, bono: 0, error: '' });
   useEffect(() => {
     let vigente = true;
     const conBono = campo === 'dropshipping' && uid;
-    const esDrop = campo === 'dropshipping';
-    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios(), conBono ? leerBonosDrop() : {}, leerHabilitados(campo), esDrop ? obtenerCombos().catch(() => []) : []])
+    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios(), conBono ? leerBonosDrop() : {}, leerHabilitados(campo), obtenerCombos().catch(() => [])])
       .then(([productosInv, precios, config, bonos, habilitados, combos]) => {
         if (!vigente) return;
         // Dropshipper con porcentaje extra: su precio base (mínimo) baja ese porcentaje
         const bono = conBono ? Number(bonos[uid]) || 0 : 0;
-        const catalogo = esDrop ? [...combos.map(comboComoProducto), ...productosInv] : productosInv;
+        const catalogo = [...combos.map(comboComoProducto), ...productosInv];
         const productos = catalogo
           .filter((p) => Number(precios[p.id]?.[campo]) > 0)
           .filter((p) => habilitadoDrop(habilitados, p.id, precios[p.id]?.[campo]))
