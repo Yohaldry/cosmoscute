@@ -17,12 +17,20 @@ export async function subirImagen(archivo) {
   formData.append("file", archivo);
   formData.append("upload_preset", CLOUDINARY_PRESET);
 
-  const res = await fetch(CLOUDINARY_UPLOAD_URL, { method: "POST", body: formData });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.secure_url) {
-    throw new Error(data?.error?.message || "No se pudo subir la imagen a Cloudinary");
+  // Un segundo intento por si la red falló un momento
+  let ultimoError;
+  for (let intento = 0; intento < 2; intento++) {
+    try {
+      const res = await fetch(CLOUDINARY_UPLOAD_URL, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.secure_url) return data.secure_url;
+      ultimoError = new Error(data?.error?.message || `Cloudinary respondió ${res.status}`);
+      if (res.status >= 400 && res.status < 500) break; // error del archivo o de la cuenta: no sirve repetir
+    } catch (e) {
+      ultimoError = e;
+    }
   }
-  return data.secure_url;
+  throw ultimoError;
 }
 
 /**
