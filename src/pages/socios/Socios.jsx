@@ -300,12 +300,35 @@ function ListaSocios({ clientes, precios }) {
 }
 
 /* ───────── Precios especiales (copia del inventario) ───────── */
+// Qué puede ver cada tipo de socio: se activa por separado para mayoristas y dropshippers
+const LISTAS = {
+  mayorista: { doc: 'mayorista_habilitados', titulo: 'mayoristas', corto: 'Mayoristas', emoji: '📦' },
+  dropshipping: { doc: 'drop_habilitados', titulo: 'dropshippers', corto: 'Dropshippers', emoji: '🚀' },
+};
+const CAMPOS = ['mayorista', 'dropshipping'];
+// Los mayoristas piden productos sueltos; los combos solo se ofrecen a dropshippers
+const aplicaA = (p, campo) => campo === 'dropshipping' || !p.esCombo;
+
+function Interruptor({ activo, cambiado, onClick, etiqueta }) {
+  return (
+    <button onClick={onClick} role="switch" aria-checked={activo} aria-label={etiqueta} title={activo ? 'Activado' : 'Sin activar'}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition ${activo ? 'bg-lavanda-500' : 'bg-tinta-100'} ${cambiado ? 'ring-2 ring-lavanda-300' : ''}`}>
+      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${activo ? 'left-6' : 'left-1'}`} />
+    </button>
+  );
+}
+
 function Precios({ inventario, precios, combos }) {
   const [editados, setEditados] = useState({}); // { id: { mayorista, dropshipping } }
-  const [drop, setDrop] = useState({}); // { id: true|false } interruptores cambiados sin guardar
-  const [habilitados, setHabilitados] = useState(undefined); // { id: true } guardados (null = aún no se ha configurado)
-  useEffect(() => onSnapshot(doc(db, 'config_socios', 'drop_habilitados'), (s) => setHabilitados(s.exists() ? s.data().ids || {} : null), () => setHabilitados(null)), []);
-  const [filtroDrop, setFiltroDrop] = useState('todos');
+  const [interruptores, setInterruptores] = useState({ mayorista: {}, dropshipping: {} }); // cambios sin guardar
+  const [habilitados, setHabilitados] = useState({ mayorista: undefined, dropshipping: undefined }); // guardados (null = aún sin configurar)
+  useEffect(() => {
+    const quitar = CAMPOS.map((campo) => onSnapshot(doc(db, 'config_socios', LISTAS[campo].doc),
+      (s) => setHabilitados((h) => ({ ...h, [campo]: s.exists() ? s.data().ids || {} : null })),
+      () => setHabilitados((h) => ({ ...h, [campo]: null }))));
+    return () => quitar.forEach((f) => f());
+  }, []);
+  const [filtro, setFiltro] = useState('todos');
   const [texto, setTexto] = useState('');
   const [pctM, setPctM] = useState('25');
   const [pctD, setPctD] = useState('15');
@@ -313,6 +336,7 @@ function Precios({ inventario, precios, combos }) {
 
   const valor = (id, campo) => editados[id]?.[campo] ?? (precios[id]?.[campo] ? String(precios[id][campo]) : '');
   const cambiar = (id, campo, v) => setEditados((e) => ({ ...e, [id]: { mayorista: valor(id, 'mayorista'), dropshipping: valor(id, 'dropshipping'), ...e[id], [campo]: v.replace(/\D/g, '') } }));
+
   // Productos del inventario + combos (Inventario › Combos), con la misma clave que usa el carrito: combo-<id>
   const filas = useMemo(() => {
     const inv = new Map((inventario || []).map((p) => [p.id, p]));
@@ -326,16 +350,16 @@ function Precios({ inventario, precios, combos }) {
     });
     return [...deCombos, ...(inventario || [])];
   }, [inventario, combos]);
-  const activoDrop = (id) => drop[id] ?? (habilitados ? habilitados[id] === true : num(valor(id, 'dropshipping')) > 0);
-  const productos = useMemo(() => filas
+
+  const activo = (campo, p) => aplicaA(p, campo) && (interruptores[campo][p.id]
+    ?? (habilitados[campo] ? habilitados[campo][p.id] === true : num(valor(p.id, campo)) > 0));
+  const productos = filas
     .filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()))
-    .filter((p) => filtroDrop === 'todos' || (filtroDrop === 'activos') === activoDrop(p.id))
-    .sort((a, b) => (b.esCombo === true) - (a.esCombo === true) || String(a.categoria).localeCompare(String(b.categoria)) || String(a.nombre).localeCompare(String(b.nombre))),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [filas, texto, filtroDrop, drop, habilitados, editados, precios]);
-  const totalActivos = filas.filter((p) => activoDrop(p.id)).length;
-  const alternarDrop = (id) => setDrop((d) => ({ ...d, [id]: !activoDrop(id) }));
-  const todosDrop = (valorNuevo) => setDrop((d) => ({ ...d, ...Object.fromEntries(productos.map((p) => [p.id, valorNuevo])) }));
+    .filter((p) => filtro === 'todos' || (filtro === 'ninguno' ? !activo('mayorista', p) && !activo('dropshipping', p) : activo(filtro, p)))
+    .sort((a, b) => (b.esCombo === true) - (a.esCombo === true) || String(a.categoria).localeCompare(String(b.categoria)) || String(a.nombre).localeCompare(String(b.nombre)));
+  const totales = Object.fromEntries(CAMPOS.map((c) => [c, filas.filter((p) => activo(c, p)).length]));
+  const alternar = (campo, p) => setInterruptores((x) => ({ ...x, [campo]: { ...x[campo], [p.id]: !activo(campo, p) } }));
+  const enBloque = (campo, v) => setInterruptores((x) => ({ ...x, [campo]: { ...x[campo], ...Object.fromEntries(productos.filter((p) => aplicaA(p, campo)).map((p) => [p.id, v])) } }));
 
   const aplicar = (campo, pct) => {
     const f = 1 - (Number(pct) || 0) / 100;
@@ -351,15 +375,18 @@ function Precios({ inventario, precios, combos }) {
     notificar.info(`Precios ${campo === 'mayorista' ? 'mayoristas' : 'de dropshipping'} calculados (${pct}% menos que la web). Revísalos y guarda.`);
   };
 
-  const cambios = new Set([...Object.keys(editados), ...Object.keys(drop)]).size;
+  const cambios = new Set([...Object.keys(editados), ...CAMPOS.flatMap((c) => Object.keys(interruptores[c]))]).size;
   const guardar = async () => {
-    const sinPrecio = filas.filter((p) => activoDrop(p.id) && !num(valor(p.id, 'dropshipping')));
-    if (sinPrecio.length) return notificar.aviso(`Ponle precio de dropshipping a lo que activaste: ${sinPrecio.slice(0, 3).map((p) => p.nombre).join(', ')}${sinPrecio.length > 3 ? ` y ${sinPrecio.length - 3} más` : ''}.`);
+    for (const campo of CAMPOS) {
+      const sinPrecio = filas.filter((p) => activo(campo, p) && !num(valor(p.id, campo)));
+      if (sinPrecio.length) return notificar.aviso(`Ponle precio ${campo === 'mayorista' ? 'mayorista' : 'de dropshipping'} a lo que activaste: ${sinPrecio.slice(0, 3).map((p) => p.nombre).join(', ')}${sinPrecio.length > 3 ? ` y ${sinPrecio.length - 3} más` : ''}.`);
+    }
     setGuardando(true);
     try {
-      // Lista pública de lo que los dropshippers pueden poner en su catálogo
-      const ids = Object.fromEntries(filas.filter((p) => activoDrop(p.id)).map((p) => [p.id, true]));
-      await setDoc(doc(db, 'config_socios', 'drop_habilitados'), { ids, actualizado: serverTimestamp() });
+      // Listas públicas de lo que cada tipo de socio puede ver
+      await Promise.all(CAMPOS.map((campo) => setDoc(doc(db, 'config_socios', LISTAS[campo].doc), {
+        ids: Object.fromEntries(filas.filter((p) => activo(campo, p)).map((p) => [p.id, true])), actualizado: serverTimestamp(),
+      })));
       const cambiados = Object.keys(editados);
       for (let i = 0; i < cambiados.length; i += 400) {
         const lote = writeBatch(db);
@@ -367,10 +394,10 @@ function Precios({ inventario, precios, combos }) {
         await lote.commit();
       }
       setEditados({});
-      setDrop({});
-      notificar.exito('Precios y productos para dropshipping guardados ✨');
+      setInterruptores({ mayorista: {}, dropshipping: {} });
+      notificar.exito('Precios y productos activados guardados ✨');
     } catch {
-      notificar.error('No se pudieron guardar los precios.');
+      notificar.error('No se pudieron guardar los cambios.');
     } finally {
       setGuardando(false);
     }
@@ -385,48 +412,55 @@ function Precios({ inventario, precios, combos }) {
         </label>
         <div className="flex items-end gap-2"><label className="block flex-1"><span className="etiqueta">Mayorista: % menos que la web</span><input value={pctM} onChange={(e) => setPctM(e.target.value.replace(/\D/g, ''))} className="campo py-2" /></label><button onClick={() => aplicar('mayorista', pctM)} className="btn-secundario py-2 text-xs">Aplicar a todos</button></div>
         <div className="flex items-end gap-2"><label className="block flex-1"><span className="etiqueta">Dropshipping: % menos que la web</span><input value={pctD} onChange={(e) => setPctD(e.target.value.replace(/\D/g, ''))} className="campo py-2" /></label><button onClick={() => aplicar('dropshipping', pctD)} className="btn-secundario py-2 text-xs">Aplicar a todos</button></div>
-        <p className="self-center text-xs text-tinta-300">Sin precio (vacío o 0) el producto no aparece en el panel mayorista. El precio de dropshipping es el <strong>mínimo</strong> al que el dropshipper puede vender.</p>
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-lavanda-50 p-3 md:col-span-3">
-          <span className="text-sm font-bold text-lavanda-700">🚀 Disponibles para dropshippers: {totalActivos}</span>
-          <span className="w-full text-xs text-tinta-500 sm:w-auto sm:flex-1">Solo lo que tenga el interruptor <strong>Drop</strong> prendido le sale al dropshipper para su catálogo. Si lo apagas, desaparece también de las tiendas que ya lo tenían.</span>
-          {[['todos', 'Todos'], ['activos', 'Activados'], ['inactivos', 'Sin activar']].map(([id, t]) => (
-            <button key={id} onClick={() => setFiltroDrop(id)} className={`rounded-full border px-3 py-1 text-xs font-extrabold ${filtroDrop === id ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{t}</button>
-          ))}
-          <button onClick={() => todosDrop(true)} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-menta-600 shadow-sm">Activar los de la lista</button>
-          <button onClick={() => todosDrop(false)} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-chicle-600 shadow-sm">Apagar los de la lista</button>
+        <p className="self-center text-xs text-tinta-300">El precio de dropshipping es el <strong>mínimo</strong> al que el dropshipper puede vender.</p>
+        <div className="space-y-2 rounded-2xl bg-lavanda-50 p-3 md:col-span-3">
+          <p className="text-xs text-tinta-500">Cada producto se activa <strong>por separado</strong> para mayoristas y para dropshippers con su interruptor. Solo lo activado le aparece a cada uno. Si apagas algo para dropshippers, también sale de las tiendas que ya lo tenían. Los combos son solo para dropshippers.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {[['todos', 'Todos'], ['mayorista', `📦 Activos mayoristas (${totales.mayorista})`], ['dropshipping', `🚀 Activos drop (${totales.dropshipping})`], ['ninguno', 'Sin activar']].map(([id, t]) => (
+              <button key={id} onClick={() => setFiltro(id)} className={`rounded-full border px-3 py-1 text-xs font-extrabold ${filtro === id ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-100 bg-white text-tinta-500'}`}>{t}</button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {CAMPOS.map((campo) => (
+              <span key={campo} className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-white px-2 py-1.5 shadow-sm">
+                <span className="text-xs font-bold text-tinta">{LISTAS[campo].emoji} {LISTAS[campo].corto}:</span>
+                <button onClick={() => enBloque(campo, true)} className="rounded-full px-2 py-0.5 text-xs font-bold text-menta-600 hover:bg-menta-50">Activar los de la lista</button>
+                <button onClick={() => enBloque(campo, false)} className="rounded-full px-2 py-0.5 text-xs font-bold text-chicle-600 hover:bg-chicle-50">Apagar los de la lista</button>
+              </span>
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="overflow-x-auto rounded-3xl border-2 border-tinta-50 bg-white">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-papel text-left text-[11px] uppercase tracking-wider text-tinta-300">
-            <tr><th className="p-3">Producto</th><th className="p-3 text-right">Costo</th><th className="p-3 text-right">Web</th><th className="p-3">Mayorista</th><th className="p-3">Dropshipping (mín.)</th><th className="p-3 text-center">Drop</th></tr>
+            <tr><th className="p-3">Producto</th><th className="p-3 text-right">Costo</th><th className="p-3 text-right">Web</th><th className="p-3">📦 Mayorista</th><th className="p-3">🚀 Dropshipping (mín.)</th></tr>
           </thead>
           <tbody className="divide-y divide-tinta-50">
             {productos.map((p) => {
               const costo = Number(p.costo) || 0;
               const celda = (campo) => {
+                if (!aplicaA(p, campo)) return <td className="p-2 text-xs text-tinta-300">Solo dropshipping</td>;
                 const v = valor(p.id, campo);
                 const bajo = v && num(v) <= costo;
+                const on = activo(campo, p);
                 return (
                   <td className="p-2">
-                    <input value={v} onChange={(e) => cambiar(p.id, campo, e.target.value)} inputMode="numeric" placeholder="—" className={`campo w-28 py-1.5 text-sm ${editados[p.id] ? 'border-lavanda-300' : ''} ${bajo ? 'border-chicle-400 text-chicle-600' : ''}`} title={bajo ? 'Está por debajo del costo' : ''} />
+                    <div className={`flex items-center gap-2 rounded-2xl p-1 ${on ? 'bg-lavanda-50' : ''}`}>
+                      <input value={v} onChange={(e) => cambiar(p.id, campo, e.target.value)} inputMode="numeric" placeholder="—" className={`campo w-24 py-1.5 text-sm ${editados[p.id] ? 'border-lavanda-300' : ''} ${bajo ? 'border-chicle-400 text-chicle-600' : ''}`} title={bajo ? 'Está por debajo del costo' : ''} />
+                      <Interruptor activo={on} cambiado={interruptores[campo][p.id] !== undefined} onClick={() => alternar(campo, p)} etiqueta={`Disponible para ${LISTAS[campo].titulo}: ${p.nombre}`} />
+                    </div>
                   </td>
                 );
               };
               return (
-                <tr key={p.id} className={activoDrop(p.id) ? 'bg-lavanda-50/40' : ''}>
+                <tr key={p.id}>
                   <td className="p-3"><p className="font-bold text-tinta">{p.esCombo && <span className="mr-1 rounded-full bg-chicle-100 px-1.5 py-0.5 text-[10px] font-black text-chicle-600">🎁 COMBO</span>}{p.nombre}</p><p className="text-[11px] text-tinta-300">{p.esCombo ? 'Combo' : `${p.codigo} · ${p.categoria}`} · {Number(p.udisponibles) || 0} {p.esCombo ? 'disp.' : 'und.'}</p></td>
                   <td className="p-3 text-right text-tinta-500">{pesos(costo)}</td>
                   <td className="p-3 text-right font-bold text-tinta">{pesos(precioWeb(p))}</td>
                   {celda('mayorista')}
                   {celda('dropshipping')}
-                  <td className="p-2 text-center">
-                    <button onClick={() => alternarDrop(p.id)} role="switch" aria-checked={activoDrop(p.id)} aria-label={`Disponible para dropshippers: ${p.nombre}`}
-                      className={`relative h-7 w-12 rounded-full transition ${activoDrop(p.id) ? 'bg-lavanda-500' : 'bg-tinta-100'} ${drop[p.id] !== undefined ? 'ring-2 ring-lavanda-300' : ''}`}>
-                      <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${activoDrop(p.id) ? 'left-6' : 'left-1'}`} />
-                    </button>
-                  </td>
                 </tr>
               );
             })}

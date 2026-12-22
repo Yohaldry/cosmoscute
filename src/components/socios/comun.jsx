@@ -4,13 +4,13 @@ import FotoZoom from '../ui/FotoZoom';
 import HojaModal from '../ui/HojaModal';
 import { obtenerCatalogo, obtenerCombos, disponiblesDe, formatearPrecio, precioProducto } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { leerPreciosSocios, leerConfigSocios, leerBonosDrop, precioBaseDrop, leerHabilitadosDrop, habilitadoDrop, comboComoProducto } from '../../lib/socios';
+import { leerPreciosSocios, leerConfigSocios, leerBonosDrop, precioBaseDrop, leerHabilitados, habilitadoDrop, comboComoProducto } from '../../lib/socios';
 
 export const unidadesDe = (p) => disponiblesDe(p);
 
 /**
  * Catálogo con el precio especial del socio (campo: 'mayorista' | 'dropshipping'); solo productos con precio.
- * Para dropshipping: solo lo que la administradora activó, combos incluidos.
+ * Solo lo que la administradora activó para ese tipo de socio (los combos, solo para dropshipping).
  */
 export function useCatalogoSocio(campo, uid) {
   const [estado, setEstado] = useState({ cargando: true, productos: [], precios: {}, config: null, bono: 0, error: '' });
@@ -18,7 +18,7 @@ export function useCatalogoSocio(campo, uid) {
     let vigente = true;
     const conBono = campo === 'dropshipping' && uid;
     const esDrop = campo === 'dropshipping';
-    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios(), conBono ? leerBonosDrop() : {}, esDrop ? leerHabilitadosDrop() : null, esDrop ? obtenerCombos().catch(() => []) : []])
+    Promise.all([obtenerCatalogo(), leerPreciosSocios(), leerConfigSocios(), conBono ? leerBonosDrop() : {}, leerHabilitados(campo), esDrop ? obtenerCombos().catch(() => []) : []])
       .then(([productosInv, precios, config, bonos, habilitados, combos]) => {
         if (!vigente) return;
         // Dropshipper con porcentaje extra: su precio base (mínimo) baja ese porcentaje
@@ -26,7 +26,7 @@ export function useCatalogoSocio(campo, uid) {
         const catalogo = esDrop ? [...combos.map(comboComoProducto), ...productosInv] : productosInv;
         const productos = catalogo
           .filter((p) => Number(precios[p.id]?.[campo]) > 0)
-          .filter((p) => !esDrop || habilitadoDrop(habilitados, p.id, precios[p.id]?.[campo]))
+          .filter((p) => habilitadoDrop(habilitados, p.id, precios[p.id]?.[campo]))
           .map((p) => ({ ...p, precioSocio: bono ? precioBaseDrop(precios[p.id][campo], bono) : Number(precios[p.id][campo]) }))
           .sort((a, b) => (unidadesDe(b) > 0) - (unidadesDe(a) > 0) || String(a.categoria).localeCompare(String(b.categoria)) || a.nombre.localeCompare(b.nombre));
         setEstado({ cargando: false, productos, precios, config, bono, habilitados, error: '' });

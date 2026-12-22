@@ -50,13 +50,16 @@ export async function leerBonosDrop() {
 }
 
 /**
- * Productos y combos que la administradora activó para dropshipping: { [id]: true }.
- * null si aún no los ha configurado (entonces vale todo lo que tenga precio de dropshipping).
+ * Productos (y combos) que la administradora activó para cada tipo de socio: { [id]: true }.
+ * Mayoristas y dropshippers tienen listas separadas. null si aún no se ha configurado
+ * (entonces vale todo lo que tenga precio para ese socio).
  */
-export async function leerHabilitadosDrop() {
-  const snap = await getDoc(doc(db, 'config_socios', 'drop_habilitados')).catch(() => null);
+export async function leerHabilitados(campo = 'dropshipping') {
+  const nombre = campo === 'mayorista' ? 'mayorista_habilitados' : 'drop_habilitados';
+  const snap = await getDoc(doc(db, 'config_socios', nombre)).catch(() => null);
   return snap?.exists() ? snap.data().ids || {} : null;
 }
+export const leerHabilitadosDrop = () => leerHabilitados('dropshipping');
 export const habilitadoDrop = (habilitados, id, precio = 1) => (habilitados ? habilitados[id] === true : Number(precio) > 0);
 
 /** Un combo del panel con forma de producto, para los catálogos de dropshipping (clave combo-<id>). */
