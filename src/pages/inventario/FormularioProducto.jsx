@@ -19,6 +19,21 @@ export const margenDe = (costo, precio) => (num(precio) > 0 ? Math.round(((num(p
 /** Precio final con el descuento aplicado. */
 export const precioConDescuento = (precio, porcentaje) => Math.round(num(precio) * (1 - Math.min(90, Math.max(0, num(porcentaje))) / 100));
 
+/** Explica en palabras simples por qué no se guardó (para saber qué revisar). */
+function motivoError(err, paso) {
+  const codigo = String(err?.code || '');
+  const texto = String(err?.message || '');
+  if (!navigator.onLine) return 'No hay internet. Revisa la conexión e inténtalo de nuevo.';
+  if (paso === 'foto') {
+    if (/failed to fetch|network|load failed/i.test(texto)) return 'No se pudo conectar con el servicio de fotos (Cloudinary). Puede ser la conexión, un bloqueador de anuncios o el antivirus. Prueba en otra red o en el celular.';
+    return `No se pudo subir la foto${texto ? ` (${texto})` : ''}. Prueba con otra foto o tómale una captura de pantalla y súbela.`;
+  }
+  if (/unavailable|failed to fetch|network/i.test(`${codigo} ${texto}`)) return 'Se perdió la conexión con la base de datos. Recarga la página e inténtalo de nuevo.';
+  if (codigo.includes('permission-denied')) return 'Tu sesión no tiene permiso para crear productos. Cierra sesión, vuelve a entrar con la cuenta de administradora e inténtalo otra vez.';
+  if (codigo.includes('unauthenticated')) return 'Tu sesión se cerró. Vuelve a iniciar sesión e inténtalo otra vez.';
+  return `Error al guardar (${codigo || 'sin código'}${texto ? `: ${texto.slice(0, 120)}` : ''}). Recarga la página e inténtalo de nuevo; si sigue, mándame una foto de este mensaje.`;
+}
+
 function Foto({ etiqueta, valor, onCambiar, obligatoria }) {
   const elegir = async (e) => {
     const archivo = e.target.files?.[0];
@@ -88,8 +103,10 @@ export default function FormularioProducto({ producto = null, categorias = [], i
     if (num(f.porcentajeDescuento) < 0 || num(f.porcentajeDescuento) > 90) return notificar.aviso('El descuento debe estar entre 0 y 90 %.');
     if (!f.img) return notificar.aviso('Sube la foto principal del producto.');
     setGuardando(true);
+    let paso = 'foto';
     try {
       const [img, img1] = await Promise.all([asegurarUrlImagen(f.img), asegurarUrlImagen(f.img1)]);
+      paso = 'guardar';
       const datos = {
         nombre: f.nombre.trim(),
         categoria: f.categoria,
@@ -122,8 +139,8 @@ export default function FormularioProducto({ producto = null, categorias = [], i
       }
       onClose();
     } catch (err) {
-      console.error('Error al guardar el producto:', err);
-      notificar.error('No se pudo guardar el producto.');
+      console.error(`Error al guardar el producto (${paso}):`, err);
+      notificar.error(motivoError(err, paso), { titulo: 'No se pudo guardar el producto', duracion: 12000 });
     } finally {
       setGuardando(false);
     }
