@@ -274,3 +274,22 @@ ${caja(`<p style="margin:0;font-size:14px;">${tipo === 'mayorista'
     }),
   });
 }
+
+/** Un dropshipper pide retirar sus ganancias: aviso a la tienda. */
+export function avisoSolicitudRetiro({ nombre, correo, telefono, monto, banco, tipoCuenta, numero }) {
+  const final = String(numero || '').replace(/\D/g, '').slice(-4);
+  return avisarTienda(
+    `💰 ${nombre || 'Un dropshipper'} quiere retirar ${pesosCorreo(monto)}`,
+    marco({
+      titulo: 'Solicitud de retiro de ganancias',
+      cuerpo: `${caja(tablaDatos([
+        ['Dropshipper', nombre], ['Teléfono', telefono], ['Correo', correo],
+        ['Saldo disponible', pesosCorreo(monto)],
+        ['Cuenta', `${banco || ''} · ${tipoCuenta || ''}${final ? ` · termina en ${final}` : ''}`],
+      ]), COLOR.mentaSuave)}
+<p style="margin:0 0 10px;font-size:14px;">Ya subió su certificado bancario. Los datos completos de la cuenta están en Socios.</p>
+<p style="text-align:center;margin:12px 0 0;">${boton('Registrar el pago en Socios', `${SITIO}/admin`)}</p>`,
+    }),
+    correo,
+  );
+}

@@ -112,9 +112,12 @@ export async function guardarDatosBancarios(uid, datos) {
   await setDoc(doc(db, 'datos_bancarios', uid), { ...datos, uid, actualizado: serverTimestamp() });
 }
 
-/** Los pagos de ganancias exigen cuenta, titular y certificado bancario. */
+/** Datos de la cuenta (banco, número, titular y documento). El certificado no es obligatorio aquí. */
 export const datosBancariosCompletos = (d) =>
-  !!(d && d.banco?.trim() && d.tipoCuenta && String(d.numero || '').trim() && d.titular?.trim() && String(d.documento || '').trim() && d.certificado?.datos);
+  !!(d && d.banco?.trim() && d.tipoCuenta && String(d.numero || '').trim() && d.titular?.trim() && String(d.documento || '').trim());
+
+/** Para retirar ganancias sí se exige el certificado bancario. */
+export const listoParaRetirar = (d) => datosBancariosCompletos(d) && !!d.certificado?.datos;
 
 /** Guarda qué estado de cada pedido ya vio el socio (para sus notificaciones). */
 export async function guardarAvisosVistos(uid, vistos) {
