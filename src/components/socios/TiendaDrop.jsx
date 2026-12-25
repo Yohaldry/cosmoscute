@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { anunciarTiendaDrop } from '../../lib/presencia';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { Plus, Minus, Search, Store, ShoppingBag } from 'lucide-react';
 import { FichaProductoSocio } from './comun';
@@ -37,6 +38,7 @@ export default function TiendaDrop() {
       .sort((a, b) => (unidades(b) > 0) - (unidades(a) > 0) || a.nombre.localeCompare(b.nombre));
   }, [tienda, catalogo, texto, habilitados]);
 
+  useEffect(() => { if (tienda?.nombre) anunciarTiendaDrop(tienda.nombre); }, [tienda?.nombre]);
   if (tienda === undefined) return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6"><div className="esqueleto mb-6 h-32" /><EsqueletoProductos /></div>;
   if (tienda === null) {
     return (

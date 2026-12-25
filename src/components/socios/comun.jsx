@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { anunciarProducto } from '../../lib/presencia';
 import { FileText } from 'lucide-react';
 import FotoZoom from '../ui/FotoZoom';
 import HojaModal from '../ui/HojaModal';
@@ -62,6 +63,8 @@ const fotosDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof 
 
 /** Ficha ampliada de un producto para el socio: fotos grandes, descripción y precios. */
 export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', onClose, pie, precio, paraCliente = false }) {
+  // El panel En vivo del admin ve qué producto está mirando
+  useEffect(() => { anunciarProducto(p.id, p.nombre); return () => anunciarProducto('', ''); }, [p.id, p.nombre]);
   const fotos = fotosDe(p);
   const [activa, setActiva] = useState(0);
   const foto = fotos[activa] || IMAGEN_POR_DEFECTO;

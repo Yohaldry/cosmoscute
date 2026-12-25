@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { anunciarPanel } from '../../lib/presencia';
 import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save, Banknote, FileText, Upload } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
@@ -298,6 +299,7 @@ function Contenido() {
   const { usuario, perfil, recargarPerfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('dropshipping', usuario.uid);
   const [vista, setVista] = useState('tienda');
+  useEffect(() => { anunciarPanel(vista); }, [vista]);
   const banco = useDatosBancarios(usuario.uid);
   const slug = perfil?.tiendaSlug;
   const irABanco = () => setVista('banco');

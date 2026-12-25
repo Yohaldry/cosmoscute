@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Smartphone, Laptop, Tablet, Search, ShoppingCart, Home, LayoutGrid, Eye, Radio } from 'lucide-react';
+import { Smartphone, Laptop, Tablet, Search, ShoppingCart, Home, LayoutGrid, Eye, Radio, Store, Handshake } from 'lucide-react';
 
 const VIVA_MS = 90_000;
 const LIMPIAR_MS = 30 * 60_000;
@@ -10,6 +10,11 @@ const LIMPIAR_MS = 30 * 60_000;
 const fechaMs = (v) => (v?.toMillis ? v.toMillis() : v?.seconds ? v.seconds * 1000 : 0);
 const FUENTES = { instagram: '📸 Instagram', tiktok: '🎵 TikTok', whatsapp: '💬 WhatsApp', facebook: '📘 Facebook', directo: '🔗 Directo', otros: '🌍 Otros' };
 const COLORES = ['#9B7BFF', '#FF7FAE', '#5BC8A8', '#FFB36B', '#6BB8FF', '#E9C200'];
+const VISTAS_PANEL = {
+  catalogo: '📦 Catálogo mayorista', pedidos: '🚚 Sus pedidos', terminos: '📄 Términos',
+  tienda: '🛍️ Su tienda', billetera: '💰 Billetera', banco: '🏦 Datos bancarios',
+};
+const SECCIONES_SOCIO = ['mayorista', 'dropshipping'];
 const colorDe = (id) => COLORES[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES.length];
 
 const IconoDisp = ({ tipo, className = 'h-3.5 w-3.5' }) => {
@@ -51,8 +56,15 @@ export default function EnVivo({ inventario = [] }) {
 
   // Zonas del mapa: cada visitante queda en un solo lugar
   const zonas = useMemo(() => {
-    const z = { inicio: [], categorias: [], buscar: [], carrito: [], estantes: new Map() };
+    const z = { inicio: [], categorias: [], buscar: [], carrito: [], estantes: new Map(), mayoristas: [], dropshippers: [], trabaja: [], tiendas: new Map() };
     vivos.forEach((v) => {
+      if (SECCIONES_SOCIO.includes(v.seccion)) return (v.seccion === 'mayorista' ? z.mayoristas : z.dropshippers).push(v);
+      if (v.seccion === 'trabaja') return z.trabaja.push(v);
+      if (v.seccion === 'tiendaDrop') {
+        const clave = `T:${v.tiendaSlug || 'tienda'}`;
+        if (!z.tiendas.has(clave)) z.tiendas.set(clave, { nombre: v.tiendaNombre || v.tiendaSlug || 'Tienda', visitantes: [] });
+        return z.tiendas.get(clave).visitantes.push(v);
+      }
       if (v.carrito) return z.carrito.push(v);
       if (v.seccion === 'categoria' || v.seccion === 'producto') {
         const nombre = (v.seccion === 'categoria' ? v.categoria : v.categoriaProducto) || 'Otros productos';
@@ -69,7 +81,7 @@ export default function EnVivo({ inventario = [] }) {
 
   const productosVistos = useMemo(() => {
     const m = new Map();
-    vivos.filter((v) => v.seccion === 'producto' && v.productoId).forEach((v) => {
+    vivos.filter((v) => v.productoId && (v.seccion === 'producto' || v.productoNombre)).forEach((v) => {
       const e = m.get(v.productoId) || { id: v.productoId, nombre: v.productoNombre, img: porId.get(v.productoId)?.img || porId.get(v.productoId)?.imagen, n: 0 };
       e.n += 1; m.set(v.productoId, e);
     });
@@ -79,10 +91,15 @@ export default function EnVivo({ inventario = [] }) {
   const dispositivos = vivos.reduce((a, v) => ({ ...a, [v.dispositivo || 'computador']: (a[v.dispositivo || 'computador'] || 0) + 1 }), {});
 
   const estantes = [...zonas.estantes.values()].sort((a, b) => b.visitantes.length - a.visitantes.length);
+  const tiendas = [...zonas.tiendas.entries()].sort((a, b) => b[1].visitantes.length - a[1].visitantes.length);
+  const ZONAS_FIJAS = { inicio: 'Inicio', categorias: 'Categorías', buscar: 'Buscador', carrito: 'Carrito', mayoristas: 'Panel de mayoristas', dropshippers: 'Panel de dropshippers', trabaja: 'Trabaja con nosotros (quieren unirse)' };
   const listaZona = zonaSel === null ? vivos
-    : zonaSel === 'inicio' ? zonas.inicio : zonaSel === 'categorias' ? zonas.categorias
-      : zonaSel === 'buscar' ? zonas.buscar : zonaSel === 'carrito' ? zonas.carrito
+    : ZONAS_FIJAS[zonaSel] ? zonas[zonaSel]
+      : zonaSel.startsWith('T:') ? zonas.tiendas.get(zonaSel)?.visitantes || []
         : zonas.estantes.get(zonaSel)?.visitantes || [];
+  const nombreZona = ZONAS_FIJAS[zonaSel] || zonas.tiendas.get(zonaSel)?.nombre || zonas.estantes.get(zonaSel)?.nombre;
+  const socios = vivos.filter((v) => v.socioTipo);
+  const nSocio = (t) => socios.filter((v) => v.socioTipo === t).length;
 
   return (
     <div className="space-y-3 animate-fadeIn">
@@ -95,6 +112,7 @@ export default function EnVivo({ inventario = [] }) {
         <div className="flex-1">
           <p className="text-3xl font-extrabold leading-none text-tinta">{vivos.length}</p>
           <p className="text-xs font-bold text-tinta-500">{vivos.length === 1 ? 'persona mirando la tienda ahora' : 'personas mirando la tienda ahora'}</p>
+          {socios.length > 0 && <p className="mt-1 text-[11px] font-extrabold text-lavanda-600">{[nSocio('mayorista') && `📦 ${nSocio('mayorista')} mayorista${nSocio('mayorista') > 1 ? 's' : ''}`, nSocio('dropshipper') && `🚀 ${nSocio('dropshipper')} dropshipper${nSocio('dropshipper') > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</p>}
         </div>
         <div className="flex gap-1.5 text-[11px] font-bold text-tinta-500">
           {[['movil', 'Celular'], ['computador', 'PC'], ['tablet', 'Tablet']].map(([t, n]) => (
@@ -127,16 +145,37 @@ export default function EnVivo({ inventario = [] }) {
         )}
       </div>
 
+      {/* Socios: paneles de mayoristas y dropshippers, y las tiendas de los dropshippers */}
+      <div className="rounded-2xl border-2 border-tinta/10 bg-papel p-3">
+        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-lavanda-600">🤝 Socios en vivo</h3>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Zona id="mayoristas" titulo="Mayoristas" icono={Handshake} tono="bg-durazno-100" visitantes={zonas.mayoristas} sel={zonaSel} onSel={setZonaSel} conDetalle />
+          <Zona id="dropshippers" titulo="Dropshippers" icono={Handshake} tono="bg-menta-100" visitantes={zonas.dropshippers} sel={zonaSel} onSel={setZonaSel} conDetalle />
+          <Zona id="trabaja" titulo="Quieren unirse" icono={Eye} tono="bg-lavanda-100" visitantes={zonas.trabaja} sel={zonaSel} onSel={setZonaSel} />
+        </div>
+        <p className="mb-1.5 mt-3 text-[11px] font-extrabold uppercase tracking-wider text-tinta-300">Tiendas de dropshippers (sus clientes)</p>
+        {tiendas.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-tinta-100 py-4 text-center text-xs text-tinta-300">Nadie está en la tienda de un dropshipper en este momento.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {tiendas.map(([clave, t]) => (
+              <Zona key={clave} id={clave} titulo={t.nombre} icono={Store} tono="bg-chicle-100" visitantes={t.visitantes} sel={zonaSel} onSel={setZonaSel} conProductos />
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="grid gap-3 lg:grid-cols-2">
         {/* Visitantes */}
         <div className="rounded-2xl border border-tinta-50 bg-white p-3">
-          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-lavanda-600">👀 {zonaSel === null ? 'Quién está en la tienda' : `En: ${zonaSel === 'inicio' ? 'Inicio' : zonaSel === 'categorias' ? 'Categorías' : zonaSel === 'buscar' ? 'Buscador' : zonaSel === 'carrito' ? 'Carrito' : zonas.estantes.get(zonaSel)?.nombre}`}</h3>
+          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-lavanda-600">👀 {zonaSel === null ? 'Quién está en la tienda' : `En: ${nombreZona || ''}`}</h3>
           {listaZona.length === 0 ? <p className="py-3 text-center text-xs text-tinta-300">Sin visitantes aquí ahora.</p> : (
             <ul className="space-y-1.5">
               {listaZona.map((v, i) => (
                 <li key={v.id} className="flex items-center gap-2 rounded-xl bg-papel px-2.5 py-2">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[10px] font-extrabold text-white" style={{ background: colorDe(v.id) }}>{i + 1}</span>
                   <div className="min-w-0 flex-1">
+                    {v.socioTipo && <p className="truncate text-[11px] font-extrabold text-lavanda-600">{v.socioTipo === 'mayorista' ? '📦 Mayorista' : '🚀 Dropshipper'} · {v.socioNombre || 'Sin nombre'}</p>}
                     <p className="truncate text-xs font-bold text-tinta">{describir(v)}</p>
                     <p className="flex items-center gap-1 truncate text-[11px] text-tinta-500"><IconoDisp tipo={v.dispositivo} className="h-3 w-3" /> {v.dispositivo === 'movil' ? 'Celular' : v.dispositivo === 'tablet' ? 'Tablet' : 'Computador'} · {FUENTES[v.fuente] || FUENTES.otros}{v.articulosCarrito ? ` · 🛍️ ${v.articulosCarrito} en carrito` : ''}</p>
                   </div>
@@ -163,12 +202,22 @@ export default function EnVivo({ inventario = [] }) {
           )}
         </div>
       </div>
-      <p className="text-center text-[10px] text-tinta-300">Se actualiza solo. Una persona cuenta como “en vivo” si tuvo la tienda abierta y visible en el último minuto y medio. No incluye el panel de administración.</p>
+      <p className="text-center text-[10px] text-tinta-300">Se actualiza solo. Una persona cuenta como “en vivo” si tuvo la tienda abierta y visible en el último minuto y medio. Incluye a los mayoristas y dropshippers en sus paneles y a los clientes de las tiendas de dropshippers. No incluye el panel de administración.</p>
     </div>
   );
 }
 
 function describir(v) {
+  if (SECCIONES_SOCIO.includes(v.seccion)) {
+    const vista = VISTAS_PANEL[v.panelVista] || (v.seccion === 'mayorista' ? 'Panel de mayorista' : 'Panel de dropshipper');
+    return v.productoNombre ? `${vista} · Mirando: ${v.productoNombre}` : `En ${vista}`;
+  }
+  if (v.seccion === 'trabaja') return 'Leyendo “Trabaja con nosotros”';
+  if (v.seccion === 'tiendaDrop') {
+    const t = v.tiendaNombre || 'la tienda de un dropshipper';
+    if (v.carrito) return `Revisando su carrito en ${t}`;
+    return v.productoNombre ? `En ${t} · Mirando: ${v.productoNombre}` : `En ${t}`;
+  }
   if (v.carrito) return `Revisando su carrito${v.productoNombre ? ` (venía de ${v.productoNombre})` : ''}`;
   if (v.seccion === 'producto') return `Mirando: ${v.productoNombre}`;
   if (v.seccion === 'categoria') return `En la categoría ${v.categoria}`;
@@ -177,7 +226,7 @@ function describir(v) {
   return 'En la página de inicio';
 }
 
-function Zona({ id, titulo, icono: Icono, tono, visitantes, sel, onSel, conProductos = false }) {
+function Zona({ id, titulo, icono: Icono, tono, visitantes, sel, onSel, conProductos = false, conDetalle = false }) {
   const activa = sel === id;
   const productos = conProductos ? [...new Set(visitantes.filter((v) => v.productoNombre).map((v) => v.productoNombre))] : [];
   return (
@@ -198,6 +247,9 @@ function Zona({ id, titulo, icono: Icono, tono, visitantes, sel, onSel, conProdu
         {visitantes.length > 18 && <span className="text-[10px] font-bold text-tinta-500">+{visitantes.length - 18}</span>}
       </div>
       {productos.length > 0 && <p className="mt-1.5 line-clamp-2 text-[10px] font-semibold text-tinta-500">👀 {productos.join(' · ')}</p>}
+      {conDetalle && visitantes.slice(0, 4).map((v) => (
+        <p key={v.id} className="mt-1 truncate text-[10px] font-semibold text-tinta-600"><strong>{(v.socioNombre || 'Socio').split(' ')[0]}</strong> · {describir(v).replace(/^En /, '')}</p>
+      ))}
     </button>
   );
 }
