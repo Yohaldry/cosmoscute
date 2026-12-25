@@ -1,12 +1,12 @@
-import { Suspense, Component } from 'react';
+import { Suspense, Component, useEffect } from 'react';
 import { lazyConReintento as lazy, vigilarActualizaciones, recargarUnaVez } from './lib/actualizacion';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import PaginaPrincipal from './pages/PaginaPrincipal';
 import LayoutTienda from './components/tienda/LayoutTienda';
 import Notificaciones from './components/ui/Notificaciones';
 import EfectosTemporada from './components/ui/EfectosTemporada';
 import { CartProvider } from './components/cartcontent/CartContext';
-import { SesionClienteProvider } from './components/cliente/SesionCliente';
+import { SesionClienteProvider, useSesionCliente } from './components/cliente/SesionCliente';
 import { AvisosSocioProvider } from './components/socios/AvisosSocio';
 import useContadorVisitas, { detectarFuente } from './pages/estadisticas_web/useContadorVisitas';
 import { usePresenciaTienda } from './lib/presencia';
@@ -65,6 +65,25 @@ function ContadorVisitas() {
   return null;
 }
 
+// Mayoristas y dropshippers con sesión iniciada solo navegan en su panel:
+// cualquier otra página de la tienda (incluso con el botón atrás) los devuelve a su panel.
+function SoloPanelSocio() {
+  const { pathname } = useLocation();
+  const navegar = useNavigate();
+  const { cargando, perfil, esMayorista, esDropshipper } = useSesionCliente();
+  useEffect(() => {
+    if (cargando || (!esMayorista && !esDropshipper) || pathname.startsWith('/admin')) return;
+    const permitidas = ['/confirmar-entrega'];
+    if (esMayorista) permitidas.push('/mayorista');
+    if (esDropshipper) permitidas.push('/dropshipping');
+    if (esDropshipper && perfil?.tiendaSlug) permitidas.push(`/t/${perfil.tiendaSlug}`); // vista previa de su propia tienda
+    const ruta = pathname.replace(/\/+$/, '') || '/';
+    if (permitidas.some((p) => ruta === p || ruta.startsWith(`${p}/`))) return;
+    navegar(esDropshipper ? '/dropshipping' : '/mayorista', { replace: true });
+  }, [cargando, esMayorista, esDropshipper, perfil?.tiendaSlug, pathname, navegar]);
+  return null;
+}
+
 export default function App() {
   return (
     <Router>
@@ -72,6 +91,7 @@ export default function App() {
       <SesionClienteProvider>
       <AvisosSocioProvider>
         <ContadorVisitas />
+        <SoloPanelSocio />
         <Notificaciones />
         <EfectosTemporada />
         <SiFalla>
