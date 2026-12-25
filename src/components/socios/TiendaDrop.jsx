@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { anunciarTiendaDrop } from '../../lib/presencia';
+import { registrarEventoDrop } from '../../lib/eventosDrop';
+import { useSesionCliente } from '../cliente/SesionCliente';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { Plus, Minus, Search, Store, ShoppingBag } from 'lucide-react';
 import { FichaProductoSocio } from './comun';
@@ -15,6 +17,7 @@ const unidades = (p) => disponiblesDe(p);
 export default function TiendaDrop() {
   const { slug } = useParams();
   const { addToCart } = useCart();
+  const { usuario, cargando: cargandoSesion } = useSesionCliente();
   const [params, setParams] = useSearchParams();
   const [cantidad, setCantidad] = useState(1);
   const [tienda, setTienda] = useState(undefined);
@@ -39,6 +42,15 @@ export default function TiendaDrop() {
   }, [tienda, catalogo, texto, habilitados]);
 
   useEffect(() => { if (tienda?.nombre) anunciarTiendaDrop(tienda.nombre); }, [tienda?.nombre]);
+  // Avisa al dropshipper que abrieron su link (una vez por visita)
+  const esDueno = !!usuario && usuario.uid === tienda?.uid; // el dropshipper mirando su propia tienda no cuenta
+  useEffect(() => { if (tienda?.uid && !cargandoSesion && !esDueno) registrarEventoDrop(tienda.uid, tienda.slug, 'visita'); }, [tienda?.uid, tienda?.slug, esDueno, cargandoSesion]);
+  const idViendo = params.get('p');
+  useEffect(() => {
+    if (!tienda?.uid || !idViendo || esDueno || cargandoSesion) return;
+    const p = catalogo.find((x) => x.id === idViendo);
+    if (p) registrarEventoDrop(tienda.uid, tienda.slug, 'producto', { producto: p.nombre, productoId: p.id });
+  }, [tienda?.uid, tienda?.slug, idViendo, catalogo, esDueno, cargandoSesion]);
   if (tienda === undefined) return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6"><div className="esqueleto mb-6 h-32" /><EsqueletoProductos /></div>;
   if (tienda === null) {
     return (
@@ -56,7 +68,11 @@ export default function TiendaDrop() {
   const cerrar = () => setParams({}, { replace: true });
 
   const datosTienda = { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre, ...(tienda.duenoNombre ? { duenoNombre: tienda.duenoNombre } : {}) };
-  const agregar = (p, opciones) => (p.esCombo ? addToCart({ ...comboParaCarrito(p.combo), precio: p.precioDrop, tiendaDrop: datosTienda }, opciones) : addToCart({
+  const agregar = (p, opciones) => {
+    if (usuario?.uid !== tienda.uid) registrarEventoDrop(tienda.uid, tienda.slug, 'carrito', { producto: p.nombre, productoId: p.id, cantidad: opciones?.cantidad || 1 });
+    return agregarAlCarrito(p, opciones);
+  };
+  const agregarAlCarrito = (p, opciones) => (p.esCombo ? addToCart({ ...comboParaCarrito(p.combo), precio: p.precioDrop, tiendaDrop: datosTienda }, opciones) : addToCart({
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
     udisponibles: p.udisponibles, reservado: p.reservado,

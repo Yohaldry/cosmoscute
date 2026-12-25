@@ -12,7 +12,7 @@ const FUENTES = { instagram: '📸 Instagram', tiktok: '🎵 TikTok', whatsapp: 
 const COLORES = ['#9B7BFF', '#FF7FAE', '#5BC8A8', '#FFB36B', '#6BB8FF', '#E9C200'];
 const VISTAS_PANEL = {
   catalogo: '📦 Catálogo mayorista', pedidos: '🚚 Sus pedidos', terminos: '📄 Términos',
-  tienda: '🛍️ Su tienda', billetera: '💰 Billetera', banco: '🏦 Datos bancarios',
+  resumen: '📊 Su resumen', tienda: '🛍️ Su tienda', billetera: '💰 Billetera', banco: '🏦 Datos bancarios',
 };
 const SECCIONES_SOCIO = ['mayorista', 'dropshipping'];
 const colorDe = (id) => COLORES[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES.length];

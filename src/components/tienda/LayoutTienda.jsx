@@ -77,7 +77,7 @@ function BotonCuenta() {
   );
 }
 
-function Encabezado({ modoDrop = false }) {
+function Encabezado({ modoDrop = false, modoSocio = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [texto, setTexto] = useState('');
@@ -102,14 +102,14 @@ function Encabezado({ modoDrop = false }) {
   return (
     <header className={`sticky top-0 z-40 pt-[env(safe-area-inset-top)] transition-all duration-300 ${scroll ? 'bg-papel/85 shadow-papel backdrop-blur-xl' : 'bg-papel'}`}>
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:gap-6 lg:py-3">
-        {modoDrop
+        {modoDrop || modoSocio
           ? <div className="shrink-0"><Logo tamano="md" subtitulo="papelería cute · universo" /></div>
           : (
             <Link to="/" className="group shrink-0" aria-label="Ir al inicio">
               <Logo tamano="md" subtitulo="papelería cute · universo" />
             </Link>
           )}
-        {modoDrop ? <div className="ml-auto"><BotonCarrito /></div> : (<>
+        {modoSocio ? <div className="ml-auto flex items-center gap-2"><CampanaAvisos /><BotonCuenta /></div> : modoDrop ? <div className="ml-auto"><BotonCarrito /></div> : (<>
 
         <nav className="ml-2 hidden items-center gap-1 lg:flex">
           {ENLACES.map((e) => (
@@ -266,11 +266,14 @@ export default function LayoutTienda() {
   const { pathname } = useLocation();
   // El link de un dropshipper protege su venta: sin enlaces que lleven al resto de Cosmos Cute
   const modoDrop = pathname.startsWith('/t/');
+  // Socios en su panel: sin enlaces a la tienda (solo navegan en su panel)
+  const { esMayorista, esDropshipper } = useSesionCliente();
+  const modoSocio = (esMayorista || esDropshipper) && (pathname.startsWith('/mayorista') || pathname.startsWith('/dropshipping'));
   return (
     <div className="bg-estrellas-lila flex min-h-screen flex-col bg-papel">
       <ScrollArriba />
-      {!modoDrop && <Cinta />}
-      <Encabezado modoDrop={modoDrop} />
+      {!modoDrop && !modoSocio && <Cinta />}
+      <Encabezado modoDrop={modoDrop} modoSocio={modoSocio} />
       <main className="flex-1">
         <Suspense fallback={<CargandoTienda />}>
           {/* key: cada vista entra con una transición suave */}
@@ -279,8 +282,8 @@ export default function LayoutTienda() {
           </div>
         </Suspense>
       </main>
-      {!modoDrop && <PieDePagina />}
-      <NavegacionMovil modoDrop={modoDrop} />
+      {!modoDrop && !modoSocio && <PieDePagina />}
+      <NavegacionMovil modoDrop={modoDrop || modoSocio} />
       {modoDrop && <CarritoFlotante />}
       <Suspense fallback={null}>
         <CartDrawer />
