@@ -1,5 +1,6 @@
-import { Link } from 'react-router-dom';
-import { ShoppingBag } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingBag, Globe } from 'lucide-react';
+import { confirmar } from '../ui/Notificaciones';
 import { useSesionCliente } from './SesionCliente';
 import { infoEstado, fechaDe } from '../../lib/socios';
 import { formatearPrecio } from '../../lib/tienda';
@@ -43,17 +44,34 @@ export function ListaPedidos({ pedidos, cargando, vacio = 'Aún no tienes pedido
 /** Envuelve una página de la cuenta: pide sesión si no la hay. */
 export function PaginaCuenta({ titulo, subtitulo, icono: Icono = ShoppingBag, children, requiere }) {
   const sesion = useSesionCliente();
-  const { usuario, cargando, abrirAcceso } = sesion;
+  const { usuario, cargando, abrirAcceso, salir } = sesion;
+  const navegar = useNavigate();
+  const esSocio = sesion.esMayorista || sesion.esDropshipper;
+  const verWebPrincipal = async () => {
+    const ok = await confirmar({
+      titulo: '¿Quieres ver la web principal? 🌐',
+      mensaje: 'Para ver la tienda principal de Cosmos Cute tienes que cerrar sesión. Cuando quieras volver a tu panel, solo entra de nuevo con tu cuenta 💜',
+      textoConfirmar: 'Cerrar sesión e ir', textoCancelar: 'Seguir en mi panel',
+    });
+    if (!ok) return;
+    await salir();
+    navegar('/', { replace: true });
+  };
   if (cargando) return <div className="mx-auto max-w-3xl px-4 py-10"><div className="esqueleto h-40" /></div>;
   const bloqueado = !usuario ? 'sesion' : requiere && !requiere(sesion) ? 'permiso' : null;
   return (
     <div className="mx-auto max-w-3xl px-4 pb-32 pt-6 sm:px-6">
       <div className="mb-5 flex items-center gap-3">
         <span className="grid h-12 w-12 place-items-center rounded-2xl border-2 border-tinta bg-lavanda-200 text-tinta shadow-sticker-sm"><Icono className="h-6 w-6" /></span>
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="font-display text-2xl font-bold text-tinta">{titulo}</h1>
           {subtitulo && <p className="text-sm text-tinta-500">{subtitulo}</p>}
         </div>
+        {esSocio && !bloqueado && (
+          <button onClick={verWebPrincipal} className="btn-fantasma shrink-0 px-3 py-2 text-xs" title="Ver la web principal">
+            <Globe className="h-4 w-4" /> <span className="hidden sm:inline">Ver la web principal</span><span className="sm:hidden">Ver web</span>
+          </button>
+        )}
       </div>
       {bloqueado === 'sesion' ? (
         <div className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center">
