@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { anunciarPanel } from '../../lib/presencia';
 import { Package, Search, Minus, Plus, Truck, Store, ShoppingCart } from 'lucide-react';
 import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { db } from '../../firebaseTienda';
@@ -210,6 +211,7 @@ function Contenido() {
   const { usuario, perfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('mayorista');
   const [vista, setVista] = useState('catalogo');
+  useEffect(() => { anunciarPanel(vista); }, [vista]);
   return (
     <>
       <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />

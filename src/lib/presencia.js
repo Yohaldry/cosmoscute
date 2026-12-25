@@ -7,6 +7,7 @@ import { useLocation } from 'react-router-dom';
 import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore/lite';
 import { db } from '../firebaseTienda';
 import { useCart } from '../components/cartcontent/CartContext';
+import { useSesionCliente } from '../components/cliente/SesionCliente';
 
 const LATIDO_MS = 25_000;
 export const PRESENCIA_VIVA_MS = 90_000;
@@ -38,11 +39,15 @@ export function seccionDeRuta(pathname) {
   if (partes[0] === 'categoria') return { seccion: 'categoria', categoria: partes[1] || '' };
   if (partes[0] === 'producto') return { seccion: 'producto', productoId: partes[1] || '' };
   if (partes[0] === 'buscar') return { seccion: 'buscar' };
+  if (partes[0] === 'mayorista') return { seccion: 'mayorista' };
+  if (partes[0] === 'dropshipping') return { seccion: 'dropshipping' };
+  if (partes[0] === 'trabaja-con-nosotros') return { seccion: 'trabaja' };
+  if (partes[0] === 't') return { seccion: 'tiendaDrop', tiendaSlug: partes[1] || '' };
   return { seccion: 'inicio' };
 }
 
 // Estado actual del visitante (se completa con lo que cada vista anuncia)
-const estado = { ruta: '/', seccion: 'inicio', categoria: '', productoId: '', productoNombre: '', carrito: false, articulosCarrito: 0 };
+const estado = { ruta: '/', seccion: 'inicio', categoria: '', productoId: '', productoNombre: '', carrito: false, articulosCarrito: 0, panelVista: '', socioTipo: '', socioNombre: '', tiendaSlug: '', tiendaNombre: '' };
 let fuente = 'directo';
 let programado = null;
 let ultimoEnvio = 0;
@@ -76,10 +81,32 @@ export function anunciarProducto(id, nombre) {
   actualizar({ productoId: id, productoNombre: nombre || '' });
 }
 
+/** Los paneles de socios anuncian la pestaña que se está mirando (catálogo, billetera…). */
+export function anunciarPanel(vista) {
+  if (estado.panelVista === vista) return;
+  actualizar({ panelVista: vista || '' });
+}
+
+/** La tienda de un dropshipper anuncia su nombre. */
+export function anunciarTiendaDrop(nombre) {
+  if (estado.tiendaNombre === nombre) return;
+  actualizar({ tiendaNombre: nombre || '' });
+}
+
 /** Se monta una vez en la tienda pública. */
 export function usePresenciaTienda(habilitado, fuenteVisita) {
   const { pathname } = useLocation();
   const { isCartOpen, totalItems } = useCart();
+  const { perfil, esMayorista, esDropshipper } = useSesionCliente();
+  const socioTipo = esDropshipper ? 'dropshipper' : esMayorista ? 'mayorista' : '';
+  const socioNombre = socioTipo ? `${perfil?.nombre || ''} ${perfil?.apellido || ''}`.trim() : '';
+
+  // Quién es (solo si es mayorista o dropshipper con sesión iniciada)
+  useEffect(() => {
+    if (!habilitado) return;
+    if (estado.socioTipo === socioTipo && estado.socioNombre === socioNombre) return;
+    actualizar({ socioTipo, socioNombre });
+  }, [socioTipo, socioNombre, habilitado]);
 
   useEffect(() => { if (fuenteVisita) fuente = fuenteVisita; }, [fuenteVisita]);
 
@@ -111,6 +138,8 @@ export function usePresenciaTienda(habilitado, fuenteVisita) {
     actualizar({
       ruta: pathname, seccion: s.seccion, categoria: s.categoria || '',
       productoId: s.productoId || '', productoNombre: s.productoId && s.productoId === estado.productoId ? estado.productoNombre : '',
+      ...(s.seccion === 'mayorista' || s.seccion === 'dropshipping' ? {} : { panelVista: '' }),
+      tiendaSlug: s.tiendaSlug || '', ...(s.tiendaSlug && s.tiendaSlug === estado.tiendaSlug ? {} : { tiendaNombre: '' }),
     });
   }, [pathname, habilitado]);
 
