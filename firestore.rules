@@ -168,6 +168,17 @@ service cloud.firestore {
       allow read: if true;
       allow write: if esAdmin();
     }
+    // Actividad de la tienda de un dropshipper (visitas, productos vistos, carrito): la crea
+    // cualquier visitante de su link; solo el dropshipper dueño y el admin la leen.
+    match /eventos_drop/{uid}/lista/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['tipo', 'slug', 'sesion', 'producto', 'productoId', 'cantidad', 'fecha'])
+                    && request.resource.data.tipo in ['visita', 'producto', 'carrito']
+                    && request.resource.data.producto is string && request.resource.data.producto.size() <= 120
+                    && request.resource.data.slug is string && request.resource.data.slug.size() <= 40
+                    && request.resource.data.fecha == request.time;
+      allow read: if esDueno(uid) || esAdmin();
+      allow delete: if esAdmin();
+    }
     match /tiendas_drop/{slug} {
       allow read: if true;
       allow create: if esDropshipper() && request.resource.data.uid == request.auth.uid;

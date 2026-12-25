@@ -6,6 +6,7 @@ import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import { notificar, confirmar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import DatosBancarios, { useDatosBancarios, AvisoDatosBancarios } from './DatosBancarios';
+import ResumenDrop from './ResumenDrop';
 import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, estaEnCurso, estaEntregado, grupoEstado, fechaDe } from '../../lib/socios';
 import { guardarPerfil } from '../../lib/clientes';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
@@ -298,7 +299,7 @@ function Billetera({ uid, precios, bono = 0, banco, perfil, onIrABanco }) {
 function Contenido() {
   const { usuario, perfil, recargarPerfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('dropshipping', usuario.uid);
-  const [vista, setVista] = useState('tienda');
+  const [vista, setVista] = useState(perfil?.tiendaSlug ? 'resumen' : 'tienda');
   useEffect(() => { anunciarPanel(vista); }, [vista]);
   const banco = useDatosBancarios(usuario.uid);
   const slug = perfil?.tiendaSlug;
@@ -306,7 +307,8 @@ function Contenido() {
   return (
     <>
       {catalogo.bono > 0 && <p className="mb-4 rounded-2xl border-2 border-menta-200 bg-menta-50 px-4 py-2.5 text-sm font-bold text-menta-600">✨ Tienes un {catalogo.bono}% extra de ganancia: tu precio Cosmos (mínimo) ya tiene ese descuento.</p>}
-      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.conCertificado ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      <Pestanas opciones={[...(slug ? [['resumen', '📊 Resumen']] : []), ['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.conCertificado ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      {vista === 'resumen' && slug && <ResumenDrop uid={usuario.uid} perfil={perfil} precios={catalogo.precios} bono={catalogo.bono} onIr={setVista} onCompartir={() => setVista('tienda')} />}
       {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
         <>
           {!banco.completos && <div className="mb-4"><AvisoDatosBancarios onCompletar={irABanco} /></div>}

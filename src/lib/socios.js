@@ -119,6 +119,11 @@ export const datosBancariosCompletos = (d) =>
 /** Para retirar ganancias sí se exige el certificado bancario. */
 export const listoParaRetirar = (d) => datosBancariosCompletos(d) && !!d.certificado?.datos;
 
+/** Hasta cuándo vio el dropshipper la actividad de su tienda (visitas, carrito). */
+export async function guardarEventosVistos(uid, ms) {
+  await setDoc(doc(db, 'clientes', uid), { eventosVistosHasta: ms }, { merge: true });
+}
+
 /** Guarda qué estado de cada pedido ya vio el socio (para sus notificaciones). */
 export async function guardarAvisosVistos(uid, vistos) {
   await setDoc(doc(db, 'clientes', uid), { avisosVistos: vistos }, { merge: true });

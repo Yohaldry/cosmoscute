@@ -36,8 +36,8 @@ vigilarActualizaciones();
 
 // Si una vista falla al cargar, ofrece recargar en vez de dejar la pantalla en blanco
 class SiFalla extends Component {
-  state = { error: false };
-  static getDerivedStateFromError() { return { error: true }; }
+  state = { error: false, detalle: '' };
+  static getDerivedStateFromError(error) { return { error: true, detalle: String(error?.message || error || '').slice(0, 140) }; }
   componentDidCatch(error) {
     if (/dynamically imported module|Failed to fetch|Importing a module script failed|ChunkLoadError/i.test(String(error?.message))) recargarUnaVez();
   }
@@ -49,7 +49,11 @@ class SiFalla extends Component {
           <p className="text-5xl">🪐</p>
           <p className="mt-3 font-display text-xl font-semibold text-tinta">Algo no cargó bien</p>
           <p className="mt-1 text-sm text-tinta-500">Puede ser la conexión. Vuelve a intentarlo.</p>
-          <button onClick={() => window.location.reload()} className="btn-primario mt-5">Recargar</button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button onClick={() => this.setState({ error: false, detalle: '' })} className="btn-secundario">Reintentar</button>
+            <button onClick={() => window.location.reload()} className="btn-primario">Recargar</button>
+          </div>
+          {this.state.detalle && <p className="mx-auto mt-4 max-w-xs break-words text-[10px] text-tinta-300">Código: {this.state.detalle}</p>}
         </div>
       </div>
     );
