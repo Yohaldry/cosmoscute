@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Landmark, FileText, Upload, ShieldCheck, Eye } from 'lucide-react';
 import { notificar } from '../ui/Notificaciones';
-import { leerDatosBancarios, guardarDatosBancarios, datosBancariosCompletos, TIPOS_CUENTA } from '../../lib/socios';
+import { leerDatosBancarios, guardarDatosBancarios, datosBancariosCompletos, listoParaRetirar, TIPOS_CUENTA } from '../../lib/socios';
 import { abrirArchivo } from '../../lib/sociosComun';
 import { comprimirImagen } from '../../lib/cloudinary';
 
@@ -20,7 +20,7 @@ export function useDatosBancarios(uid) {
   const [datos, setDatos] = useState(undefined);
   const recargar = () => leerDatosBancarios(uid).then(setDatos).catch(() => setDatos(null));
   useEffect(() => { if (uid) recargar(); }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { datos, cargando: datos === undefined, completos: datosBancariosCompletos(datos), recargar };
+  return { datos, cargando: datos === undefined, completos: datosBancariosCompletos(datos), conCertificado: listoParaRetirar(datos), recargar };
 }
 
 /** Aviso cuando faltan los datos bancarios: sin ellos no se crea ni se comparte la tienda. */
@@ -30,7 +30,7 @@ export function AvisoDatosBancarios({ onCompletar }) {
       <p className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><Landmark className="h-5 w-5 text-durazno-500" /> Primero, tus datos bancarios</p>
       <p className="mt-2 text-sm text-tinta-600">
         Para <strong>pagarte tus ganancias</strong> necesitamos saber a qué cuenta consignarte. Mientras no completes tus datos bancarios
-        y subas tu <strong>certificado bancario</strong>, no puedes crear tu tienda ni compartir tu link.
+        no puedes crear tu tienda ni compartir tu link. El certificado bancario lo puedes subir después, cuando vayas a retirar tus ganancias.
       </p>
       <button onClick={onCompletar} className="btn-primario mt-4"><Landmark className="h-4 w-4" /> Completar mis datos bancarios</button>
     </div>
@@ -79,11 +79,11 @@ export default function DatosBancarios({ uid, perfil, inicial, onGuardado }) {
   const guardar = async (e) => {
     e.preventDefault();
     const datos = { ...f, banco: f.banco.trim(), numero: String(f.numero).replace(/\s/g, ''), titular: f.titular.trim(), documento: String(f.documento).trim() };
-    if (!datosBancariosCompletos(datos)) return notificar.aviso('Completa todos los campos y sube tu certificado bancario.');
+    if (!datosBancariosCompletos(datos)) return notificar.aviso('Completa todos los campos de tu cuenta.');
     setGuardando(true);
     try {
       await guardarDatosBancarios(uid, datos);
-      notificar.exito('Datos bancarios guardados. Ya podemos pagarte tus ganancias 💜');
+      notificar.exito(listoParaRetirar(datos) ? 'Datos bancarios guardados. Ya puedes retirar tus ganancias 💜' : 'Datos bancarios guardados 💜 Recuerda subir tu certificado antes de retirar tus ganancias.');
       onGuardado?.();
     } catch {
       notificar.error('No se pudieron guardar. Si el certificado es muy pesado, sube una foto.');
@@ -96,7 +96,7 @@ export default function DatosBancarios({ uid, perfil, inicial, onGuardado }) {
     <form onSubmit={guardar} className="space-y-4 rounded-3xl border-2 border-lavanda-200 bg-white p-5">
       <div>
         <p className="flex items-center gap-2 font-display text-lg font-bold text-tinta"><Landmark className="h-5 w-5 text-lavanda-500" /> Datos para pagarte tus ganancias</p>
-        <p className="mt-1 text-sm text-tinta-500">Aquí te consignamos lo que ganes con tu tienda. Todos los campos son obligatorios.</p>
+        <p className="mt-1 text-sm text-tinta-500">Aquí te consignamos lo que ganes con tu tienda. Los campos con * son obligatorios.</p>
         <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-menta-600"><ShieldCheck className="h-4 w-4" /> Solo tú y el equipo de Cosmos Cute pueden ver esta información.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -118,8 +118,8 @@ export default function DatosBancarios({ uid, perfil, inicial, onGuardado }) {
       </div>
 
       <div className="rounded-2xl border-2 border-dashed border-tinta-100 p-4">
-        <p className="etiqueta">Certificado bancario *</p>
-        <p className="mb-3 text-xs text-tinta-400">Descárgalo de la app de tu banco. En PDF (máx. 700 KB) o una foto clara.</p>
+        <p className="etiqueta">Certificado bancario <span className="font-normal normal-case text-tinta-300">(lo pedimos para retirar ganancias)</span></p>
+        <p className="mb-3 text-xs text-tinta-400">Puedes subirlo ahora o después. Lo necesitas el día que quieras retirar tus ganancias. Descárgalo de la app de tu banco, en PDF (máx. 700 KB) o como foto clara.</p>
         {f.certificado?.datos ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex min-w-0 items-center gap-2 rounded-xl bg-menta-50 px-3 py-2 text-sm font-bold text-menta-600"><FileText className="h-4 w-4 shrink-0" /> <span className="truncate">{f.certificado.nombre || 'Certificado'}</span></span>

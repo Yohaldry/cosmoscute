@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save } from 'lucide-react';
+import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save, Banknote, FileText, Upload } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
-import { notificar } from '../ui/Notificaciones';
+import { notificar, confirmar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import DatosBancarios, { useDatosBancarios, AvisoDatosBancarios } from './DatosBancarios';
 import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPagosDrop, gananciaPedido, estaEnCurso, estaEntregado, grupoEstado, fechaDe } from '../../lib/socios';
 import { guardarPerfil } from '../../lib/clientes';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import HojaModal from '../ui/HojaModal';
+import { avisoSolicitudRetiro } from '../../lib/correos';
 
 const enlaceTienda = (slug) => `${window.location.origin}/t/${slug}`;
 
@@ -180,7 +182,37 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
   );
 }
 
-function Billetera({ uid, precios, bono = 0 }) {
+/** Alerta cute: falta el certificado bancario para poder retirar. */
+function AlertaCertificado({ sinCuenta, onSubir, onClose }) {
+  return (
+    <HojaModal onClose={onClose} ancho="sm:max-w-md" zIndex="z-[70]"
+      pie={<div className="flex flex-col gap-2 sm:flex-row-reverse">
+        <button onClick={onSubir} className="btn-primario flex-1 py-3"><Upload className="h-4 w-4" /> {sinCuenta ? 'Completar mis datos' : 'Subir mi certificado'}</button>
+        <button onClick={onClose} className="btn-fantasma flex-1 py-3">Ahora no</button>
+      </div>}>
+      <div className="relative overflow-hidden px-6 pb-6 pt-8 text-center">
+        <span className="pointer-events-none absolute left-6 top-5 animate-pulse text-xl" aria-hidden="true">✨</span>
+        <span className="pointer-events-none absolute right-7 top-9 animate-pulse text-lg [animation-delay:.6s]" aria-hidden="true">💜</span>
+        <span className="pointer-events-none absolute bottom-6 left-9 animate-pulse text-base [animation-delay:1.1s]" aria-hidden="true">⭐</span>
+        <div className="mx-auto grid h-24 w-24 animate-bounce place-items-center rounded-[2rem] border-2 border-tinta bg-gradient-to-br from-lavanda-100 to-chicle-100 text-5xl shadow-sticker [animation-duration:2.4s]">🏦</div>
+        <h3 className="mt-5 font-display text-2xl font-bold text-tinta">¡Ya casi tienes tu dinero!</h3>
+        <p className="mt-2 text-sm text-tinta-500">
+          {sinCuenta
+            ? <>Para retirar tus ganancias necesitamos tus <strong>datos bancarios</strong> y tu <strong>certificado bancario</strong>. Así sabemos a qué cuenta consignarte.</>
+            : <>Para retirar tus fondos, sube tu <strong>certificado bancario</strong>. Con él confirmamos que la cuenta es tuya y te <strong>depositamos tus ganancias</strong> sin problema.</>}
+        </p>
+        <div className="mt-4 flex items-start gap-2 rounded-2xl border-2 border-dashed border-lavanda-200 bg-lavanda-50 px-4 py-3 text-left text-xs text-tinta-500">
+          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-lavanda-500" />
+          <span>Descárgalo gratis desde la app de tu banco. Sirve en PDF o como una foto clara.</span>
+        </div>
+      </div>
+    </HojaModal>
+  );
+}
+
+function Billetera({ uid, precios, bono = 0, banco, perfil, onIrABanco }) {
+  const [alerta, setAlerta] = useState(false);
+  const [pidiendo, setPidiendo] = useState(false);
   const [pedidos, setPedidos] = useState(null);
   const [pagos, setPagos] = useState([]);
   useEffect(() => {
@@ -194,6 +226,28 @@ function Billetera({ uid, precios, bono = 0 }) {
   const pagado = pagos.reduce((s, x) => s + (Number(x.monto) || 0), 0);
   const disponible = ganado - pagado;
 
+  const retirar = async () => {
+    if (!banco?.conCertificado) { setAlerta(true); return; }
+    if (disponible <= 0) { notificar.aviso('Aún no tienes saldo disponible para retirar. Tus ganancias se liberan cuando el pedido se entrega y se paga 💜'); return; }
+    const clave = `retiro-${uid}-${new Date().toISOString().slice(0, 10)}`;
+    if (localStorage.getItem(clave)) { notificar.info('Ya enviaste tu solicitud de retiro hoy. Cosmos Cute te consigna pronto 💜'); return; }
+    const ok = await confirmar({ titulo: '¿Retirar tus ganancias?', mensaje: `Le pediremos a Cosmos Cute que te consigne ${formatearPrecio(disponible)} a tu cuenta ${banco.datos?.banco || ''}.`, textoConfirmar: 'Sí, retirar' });
+    if (!ok) return;
+    setPidiendo(true);
+    try {
+      await avisoSolicitudRetiro({
+        nombre: `${perfil?.nombre || ''} ${perfil?.apellido || ''}`.trim(), correo: perfil?.correo || perfil?.email || '', telefono: perfil?.telefono || '',
+        monto: disponible, banco: banco.datos?.banco, tipoCuenta: banco.datos?.tipoCuenta, numero: banco.datos?.numero,
+      });
+      localStorage.setItem(clave, '1');
+      notificar.exito('¡Solicitud enviada! 🎉 Cosmos Cute te consignará tus ganancias y lo verás en "Pagos recibidos".');
+    } catch {
+      notificar.error('No se pudo enviar la solicitud. Revisa tu conexión e inténtalo de nuevo.');
+    } finally {
+      setPidiendo(false);
+    }
+  };
+
   return (
     <>
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -201,6 +255,9 @@ function Billetera({ uid, precios, bono = 0 }) {
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-lavanda-200"><Wallet className="h-4 w-4" /> Saldo disponible</p>
           <p className="mt-1 font-display text-3xl font-bold">{formatearPrecio(disponible)}</p>
           <p className="text-[11px] text-white/70">Ganancias de pedidos finalizados y pagados, menos lo que Cosmos ya te pagó.</p>
+          <button onClick={retirar} disabled={pidiendo} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-tinta bg-limon-300 px-4 py-2.5 font-display text-sm font-bold text-tinta shadow-sticker transition hover:-translate-y-0.5 disabled:opacity-60">
+            <Banknote className="h-4 w-4" /> {pidiendo ? 'Enviando…' : 'Retirar ganancias'}
+          </button>
         </div>
         <div className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-durazno-500"><Clock className="h-4 w-4" /> Pendiente</p>
@@ -225,6 +282,7 @@ function Billetera({ uid, precios, bono = 0 }) {
         </div>
       )}
 
+      {alerta && <AlertaCertificado sinCuenta={!banco?.completos} onClose={() => setAlerta(false)} onSubir={() => { setAlerta(false); onIrABanco?.(); }} />}
       <p className="mb-2 font-display font-bold text-tinta">Ventas de tu tienda</p>
       <ListaPedidos pedidos={conGanancia} vacio="Aún no hay ventas. ¡Comparte tu link! 🚀"
         extra={(p) => (
@@ -246,7 +304,7 @@ function Contenido() {
   return (
     <>
       {catalogo.bono > 0 && <p className="mb-4 rounded-2xl border-2 border-menta-200 bg-menta-50 px-4 py-2.5 text-sm font-bold text-menta-600">✨ Tienes un {catalogo.bono}% extra de ganancia: tu precio Cosmos (mínimo) ya tiene ese descuento.</p>}
-      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.completos ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      <Pestanas opciones={[['tienda', '🛍️ Mi tienda'], ['billetera', '💰 Billetera'], ['banco', `🏦 Datos bancarios${!banco.cargando && !banco.conCertificado ? ' ⚠️' : ''}`], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
       {vista === 'tienda' && (banco.cargando ? <div className="esqueleto h-40" /> : slug ? (
         <>
           {!banco.completos && <div className="mb-4"><AvisoDatosBancarios onCompletar={irABanco} /></div>}
@@ -254,7 +312,7 @@ function Contenido() {
         </>
       ) : banco.completos ? <CrearTienda perfil={perfil} uid={usuario.uid} onCreada={() => recargarPerfil()} /> : <AvisoDatosBancarios onCompletar={irABanco} />)}
       {vista === 'banco' && (banco.cargando ? <div className="esqueleto h-40" /> : <DatosBancarios uid={usuario.uid} perfil={perfil} inicial={banco.datos} onGuardado={() => { banco.recargar(); setVista('tienda'); }} />)}
-      {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} bono={catalogo.bono} />}
+      {vista === 'billetera' && <Billetera uid={usuario.uid} precios={catalogo.precios} bono={catalogo.bono} banco={banco} perfil={perfil} onIrABanco={irABanco} />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosDropshipping} />}
     </>
   );
