@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { anunciarPanel } from '../../lib/presencia';
-import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save, Banknote, FileText, Upload } from 'lucide-react';
+import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save, Banknote, FileText, Upload, X, Check, Minus } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { PaginaCuenta, ListaPedidos } from '../cliente/MisPedidos';
 import { notificar, confirmar } from '../ui/Notificaciones';
@@ -66,6 +66,7 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
   const [guardando, setGuardando] = useState(false);
   const [cambios, setCambios] = useState(false);
   const [viendo, setViendo] = useState(null);
+  const [filtro, setFiltro] = useState('todos'); // todos | activos | inactivos
 
   useEffect(() => {
     leerTiendaDrop(slug).then((t) => { setTienda(t); setPrecios(Object.fromEntries(Object.entries(t?.productos || {}).map(([k, v]) => [k, String(v)]))); });
@@ -82,6 +83,23 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
       if (p.id in x) { const { [p.id]: _fuera, ...resto } = x; return resto; }
       return { ...x, [p.id]: String(Math.max(p.precioSocio, precioProducto(p).precio)) };
     });
+  };
+
+  const precioInicial = (p) => String(Math.max(p.precioSocio, precioProducto(p).precio));
+  // Activa o quita de una vez todos los productos que se ven en la lista (según la búsqueda y el filtro)
+  const activarTodos = (lista) => {
+    const faltan = lista.filter((p) => !(p.id in precios));
+    if (!faltan.length) return;
+    setCambios(true);
+    setPrecios((x) => ({ ...x, ...Object.fromEntries(faltan.map((p) => [p.id, precioInicial(p)])) }));
+    notificar.exito(`${faltan.length} producto${faltan.length === 1 ? '' : 's'} agregado${faltan.length === 1 ? '' : 's'} con el precio de la web. Ajusta tus precios y guarda 💜`);
+  };
+  const quitarTodos = async (lista) => {
+    const quitar = lista.filter((p) => p.id in precios);
+    if (!quitar.length) return;
+    if (quitar.length > 1 && !(await confirmar({ titulo: `¿Quitar ${quitar.length} productos de tu tienda?`, mensaje: 'Dejarán de verse en tu link cuando guardes los cambios. Puedes volver a activarlos cuando quieras.', textoConfirmar: 'Sí, quitarlos', peligro: true }))) return;
+    setCambios(true);
+    setPrecios((x) => { const n = { ...x }; quitar.forEach((p) => { delete n[p.id]; }); return n; });
   };
 
   const guardar = async () => {
@@ -109,7 +127,12 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
   };
 
   if (!tienda || cargando) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="esqueleto h-20" />)}</div>;
-  const lista = productos.filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()));
+  const normal = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const palabras = normal(texto).split(/\s+/).filter(Boolean);
+  const coincide = (p) => { const h = normal(`${p.nombre} ${p.categoria} ${p.codigo}`); return palabras.every((w) => h.includes(w)); };
+  const lista = productos.filter((p) => coincide(p) && (filtro === 'todos' || (filtro === 'activos' ? p.id in precios : !(p.id in precios))));
+  const activosEnLista = lista.filter((p) => p.id in precios).length;
+  const todosActivos = lista.length > 0 && activosEnLista === lista.length;
 
   return (
     <>
@@ -132,13 +155,34 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
         )}
       </div>
 
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-sm text-tinta-500"><strong className="text-tinta">{enTienda}</strong> productos en tu tienda</p>
-        <label className="relative max-w-xs flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
-          <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2 pl-9 text-sm" />
+      <div className="sticky top-[4.6rem] z-20 -mx-1 mb-3 space-y-2.5 rounded-3xl border-2 border-tinta-50 bg-white/95 p-3 backdrop-blur sm:top-[5.2rem]">
+        <p className="text-sm text-tinta-500"><strong className="text-tinta">{enTienda}</strong> de {productos.length} productos están en tu tienda</p>
+        <label className="relative block">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+          <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por nombre, categoría o código…" className="campo rounded-full py-2.5 pl-10 pr-10 text-sm" />
+          {texto && <button onClick={() => setTexto('')} className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-tinta-50 text-tinta-500" aria-label="Borrar búsqueda"><X className="h-3.5 w-3.5" /></button>}
         </label>
+        <div className="flex gap-1.5 overflow-x-auto">
+          {[['todos', `Todos (${productos.filter(coincide).length})`], ['activos', `En mi tienda (${productos.filter((p) => coincide(p) && p.id in precios).length})`], ['inactivos', `Sin activar (${productos.filter((p) => coincide(p) && !(p.id in precios)).length})`]].map(([id, t]) => (
+            <button key={id} onClick={() => setFiltro(id)} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition ${filtro === id ? 'bg-lavanda-500 text-white' : 'bg-lavanda-50 text-lavanda-700'}`}>{t}</button>
+          ))}
+        </div>
+        {lista.length > 0 && (
+          <div className="flex items-center gap-2 rounded-2xl bg-papel p-2">
+            <button onClick={() => (todosActivos ? quitarTodos(lista) : activarTodos(lista))} role="checkbox" aria-checked={todosActivos ? 'true' : activosEnLista ? 'mixed' : 'false'}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-bold text-tinta">
+              <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border-2 ${todosActivos ? 'border-lavanda-500 bg-lavanda-500 text-white' : activosEnLista ? 'border-lavanda-500 bg-lavanda-100 text-lavanda-600' : 'border-tinta-200 bg-white'}`}>
+                {todosActivos ? <Check className="h-4 w-4" /> : activosEnLista ? <Minus className="h-4 w-4" /> : null}
+              </span>
+              <span className="truncate">{todosActivos ? 'Deseleccionar todos' : 'Seleccionar todos'}{palabras.length || filtro !== 'todos' ? (lista.length === 1 ? ' (1 resultado)' : ` los ${lista.length} de la lista`) : ` (${lista.length})`}</span>
+            </button>
+            {activosEnLista > 0 && !todosActivos && (
+              <button onClick={() => quitarTodos(lista)} className="shrink-0 rounded-xl bg-white px-2.5 py-1.5 text-xs font-bold text-chicle-600 shadow-sm">Quitar {activosEnLista}</button>
+            )}
+          </div>
+        )}
       </div>
+      {lista.length === 0 && <p className="rounded-3xl border-2 border-dashed border-tinta-100 py-8 text-center text-sm text-tinta-300">No hay productos que coincidan{texto ? ` con "${texto}"` : ''}.</p>}
 
       <ul className="space-y-2 pb-24">
         {lista.map((p) => {
@@ -176,7 +220,7 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
 
       {viendo && <FichaProductoSocio producto={viendo} etiquetaPrecio="Precio Cosmos (mínimo)" onClose={() => setViendo(null)} />}
       {cambios && (
-        <div className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-3xl sm:bottom-4">
+        <div className="fixed inset-x-3 bottom-4 z-30 mx-auto max-w-3xl pb-[env(safe-area-inset-bottom)]">
           <button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 shadow-flotante"><Save className="h-4 w-4" /> {guardando ? 'Guardando…' : 'Guardar cambios de mi tienda'}</button>
         </div>
       )}
