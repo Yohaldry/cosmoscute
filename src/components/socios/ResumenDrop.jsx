@@ -193,7 +193,7 @@ export default function ResumenDrop({ uid, perfil, precios, bono = 0, onIr, onCo
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Lo más vendido */}
         <div className="rounded-3xl border-2 border-tinta-50 bg-white p-4">
           <p className="mb-2 font-display font-bold text-tinta">🏆 Lo que más vendes</p>

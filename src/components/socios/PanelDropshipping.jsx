@@ -148,9 +148,9 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
         ) : (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-lavanda-50 p-3">
           <Store className="h-4 w-4 shrink-0 text-lavanda-500" />
-          <span className="min-w-0 flex-1 truncate text-sm font-bold text-lavanda-700">{enlaceTienda(slug)}</span>
-          <button onClick={copiar} className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-tinta shadow-sm"><Copy className="h-3.5 w-3.5" /> Copiar</button>
-          <button onClick={compartir} className="inline-flex items-center gap-1 rounded-xl bg-lavanda-500 px-3 py-1.5 text-xs font-bold text-white"><Share2 className="h-3.5 w-3.5" /> Compartir</button>
+          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] truncate text-sm font-bold text-lavanda-700">{enlaceTienda(slug)}</span>
+          <button onClick={copiar} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-tinta shadow-sm"><Copy className="h-3.5 w-3.5" /> Copiar</button>
+          <button onClick={compartir} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-lavanda-500 px-3 py-2 text-xs font-bold text-white"><Share2 className="h-3.5 w-3.5" /> Compartir</button>
         </div>
         )}
       </div>
