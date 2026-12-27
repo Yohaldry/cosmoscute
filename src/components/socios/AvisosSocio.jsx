@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
 import { notificar } from '../ui/Notificaciones';
-import { leerPedidosDe, guardarAvisosVistos, guardarEventosVistos, fechaDe, grupoEstado } from '../../lib/socios';
+import { leerPedidosDe, leerPagosDrop, guardarAvisosVistos, guardarEventosVistos, fechaDe, grupoEstado } from '../../lib/socios';
 import { leerEventosDrop } from '../../lib/eventosDrop';
 import { numeroDePedido } from '../../lib/numeroPedido';
 import { formatearPrecio } from '../../lib/tienda';
@@ -38,6 +38,7 @@ function textoAviso(p, rol, nuevo) {
 
 /** Movimientos de la tienda del dropshipper: visitas, productos vistos y carrito. */
 export function textoEvento(e) {
+  if (e.tipo === 'pago') return { icono: '💸', titulo: '¡Te pagamos!', texto: `Cosmos te consignó ${formatearPrecio(e.monto)}${e.medio ? ` por ${e.medio}` : ''}. Toca para ver el comprobante.` };
   if (e.tipo === 'carrito') return { icono: '🛒', titulo: '¡Agregaron al carrito!', texto: `Un cliente agregó ${e.cantidad > 1 ? `${e.cantidad} × ` : ''}${e.producto || 'un producto'} en tu tienda.` };
   if (e.tipo === 'producto') return { icono: '✨', titulo: 'Están mirando un producto', texto: `Un cliente abrió ${e.producto || 'un producto'} en tu tienda.` };
   return { icono: '👀', titulo: 'Alguien abrió tu tienda', texto: 'Un cliente entró a tu link de catálogo.' };
@@ -65,7 +66,11 @@ export function AvisosSocioProvider({ children }) {
       ]);
       setPedidos([...listas[0], ...listas[1]]);
       setCargados(true);
-      if (esDropshipper) setEventos(await leerEventosDrop(uid, 60).catch(() => []));
+      if (esDropshipper) {
+        const [ev, pagos] = await Promise.all([leerEventosDrop(uid, 60).catch(() => []), leerPagosDrop(uid).catch(() => [])]);
+        const dePagos = pagos.filter((x) => x.fecha?.seconds).map((x) => ({ id: `pago-${x.id}`, tipo: 'pago', monto: x.monto, medio: x.medio, ms: x.fecha.seconds * 1000 }));
+        setEventos([...ev, ...dePagos]);
+      }
     } catch { /* sin conexión: se intenta en la próxima vuelta */ }
   }, [uid, esMayorista, esDropshipper]);
 
@@ -203,7 +208,7 @@ export function CampanaAvisos() {
               const nueva = resaltar.has(a.id);
               return (
                 <li key={a.id}>
-                  <button type="button" onClick={() => { setAbierta(false); ir(a.pedido?._rol === 'mayorista' ? '/mayorista' : '/dropshipping'); }}
+                  <button type="button" onClick={() => { setAbierta(false); ir(a.evento?.tipo === 'pago' ? '/dropshipping?vista=billetera' : a.pedido?._rol === 'mayorista' ? '/mayorista' : '/dropshipping'); }}
                     className={`flex w-full gap-3 px-3 py-2.5 text-left transition hover:bg-lavanda-50 ${nueva ? 'bg-menta-50/70' : ''}`}>
                     <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-lavanda-100 text-xl" aria-hidden="true">{a.icono}</span>
                     <span className="min-w-0 flex-1">
