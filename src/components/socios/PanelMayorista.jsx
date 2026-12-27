@@ -11,7 +11,8 @@ import { notificar } from '../ui/Notificaciones';
 import { useCatalogoSocio, Pestanas, Terminos, unidadesDe, FichaProductoSocio } from './comun';
 import { leerPedidosDe, estaEnCurso } from '../../lib/socios';
 import { correosPedidoNuevo } from '../../lib/correos';
-import { formatearPrecio, precioProducto } from '../../lib/tienda';
+import { formatearPrecio, precioProducto, tieneColores, coloresDe, disponiblesColor } from '../../lib/tienda';
+import { PuntosColores } from '../tienda/SelectorColores';
 import { direccionElegida } from '../../lib/clientes';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 
@@ -43,10 +44,10 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         indicaciones: entrega === 'envio' ? d.indicaciones || '' : '',
         quienrecibe: 'TITULAR',
         nota: nota.trim(),
-        productos: lineas.map(({ p, cantidad }) => (p.esCombo
+        productos: lineas.map(({ p, cantidad, color }) => (p.esCombo
           // Un combo aparta las unidades de cada producto que lo forma
           ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
-          : { inventarioId: p.id, codigo: p.codigo || '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio })),
+          : { inventarioId: p.id, codigo: p.codigo || '', name: String(color ? `${p.nombre} · ${color}` : p.nombre).toUpperCase(), ...(color ? { color } : {}), quantity: cantidad, price: p.precioSocio })),
         cantidadPartidas: lineas.reduce((s, l) => s + l.cantidad, 0),
         precio: total,
         estado: 'recibido',
@@ -99,8 +100,8 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         )}
         <label className="block"><span className="etiqueta">Nota para Cosmos (opcional)</span><textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} className="campo" placeholder="Ej. Necesito el pedido antes del viernes" /></label>
         <ul className="divide-y divide-tinta-50 rounded-2xl border border-tinta-100 text-sm">
-          {lineas.map(({ p, cantidad }) => (
-            <li key={p.id} className="flex justify-between gap-2 px-3 py-2"><span className="truncate">{cantidad}× {p.nombre}</span><span className="shrink-0 font-bold">{formatearPrecio(cantidad * p.precioSocio)}</span></li>
+          {lineas.map(({ p, cantidad, color, clave }) => (
+            <li key={clave} className="flex justify-between gap-2 px-3 py-2"><span className="truncate">{cantidad}× {p.nombre}{color ? ` · ${color}` : ''}</span><span className="shrink-0 font-bold">{formatearPrecio(cantidad * p.precioSocio)}</span></li>
           ))}
         </ul>
       </div>
@@ -110,7 +111,8 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
 
 function Catalogo({ catalogo, perfil, uid }) {
   const { productos, config, cargando, error } = catalogo;
-  const [carrito, setCarrito] = useState(leerGuardado); // { [id]: cantidad }
+  const [carrito, setCarrito] = useState(leerGuardado); // { [id] o [id::color]: cantidad }
+  const [colorVisto, setColorVisto] = useState('');
   const [texto, setTexto] = useState('');
   const [confirmando, setConfirmando] = useState(false);
   const [viendo, setViendo] = useState(null);
@@ -119,10 +121,18 @@ function Catalogo({ catalogo, perfil, uid }) {
   useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify(carrito)); } catch { /* nada */ } }, [carrito]);
 
   const porId = useMemo(() => Object.fromEntries(productos.map((p) => [p.id, p])), [productos]);
-  const lineas = Object.entries(carrito).filter(([id, c]) => porId[id] && c > 0).map(([id, cantidad]) => ({ p: porId[id], cantidad }));
+  const lineas = Object.entries(carrito).map(([clave, cantidad]) => {
+    const [id, color = ''] = clave.split('::');
+    return { clave, p: porId[id], color, cantidad };
+  }).filter((l) => l.p && l.cantidad > 0 && (!l.color || coloresDe(l.p).some((c) => c.nombre === l.color)));
   const total = lineas.reduce((s, l) => s + l.cantidad * l.p.precioSocio, 0);
   const falta = Math.max(0, minimo - total);
-  const cambiar = (p, n) => setCarrito((c) => ({ ...c, [p.id]: Math.max(0, Math.min(unidadesDe(p), n)) }));
+  // Con colores, cada color lleva su cantidad y su tope de unidades
+  const claveDe = (p, color) => (color ? `${p.id}::${color}` : p.id);
+  const stockDe = (p, color) => (color ? disponiblesColor(p, color) : unidadesDe(p));
+  const cambiar = (p, n, color = '') => setCarrito((c) => ({ ...c, [claveDe(p, color)]: Math.max(0, Math.min(stockDe(p, color), n)) }));
+  const enCarrito = (p) => lineas.filter((l) => l.p.id === p.id).reduce((s, l) => s + l.cantidad, 0);
+  const ver = (p) => { setViendo(p); setColorVisto(tieneColores(p) ? (coloresDe(p).find((c) => disponiblesColor(p, c.nombre) > 0)?.nombre || '') : ''); };
   const lista = productos.filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()));
 
   if (cargando) return <div className="space-y-3">{[0, 1, 2, 3].map((i) => <div key={i} className="esqueleto h-20" />)}</div>;
@@ -137,24 +147,30 @@ function Catalogo({ catalogo, perfil, uid }) {
       </label>
       <ul className="space-y-2">
         {lista.map((p) => {
-          const c = carrito[p.id] || 0;
+          const conColores = tieneColores(p);
+          const c = conColores ? enCarrito(p) : carrito[p.id] || 0;
           const stock = unidadesDe(p);
           return (
             <li key={p.id} className={`flex items-center gap-3 rounded-3xl border-2 bg-white p-2.5 ${c ? 'border-lavanda-300' : 'border-tinta-50'}`}>
-              <button onClick={() => setViendo(p)} className="shrink-0 rounded-2xl transition active:scale-95" aria-label={`Ver más de ${p.nombre}`}>
+              <button onClick={() => ver(p)} className="shrink-0 rounded-2xl transition active:scale-95" aria-label={`Ver más de ${p.nombre}`}>
                 <img src={optimizarImg(p.img || IMAGEN_POR_DEFECTO, 160)} alt="" loading="lazy" className={`h-16 w-16 rounded-2xl object-cover ${stock ? '' : 'opacity-40 grayscale'}`} />
               </button>
               <div className="min-w-0 flex-1">
-                <button onClick={() => setViendo(p)} className="text-left"><p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p></button>
+                <button onClick={() => ver(p)} className="text-left"><p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p></button>
+                <PuntosColores producto={p} className="my-0.5" />
                 <p className="text-[11px] text-tinta-300">{p.esCombo ? '🎁 Combo' : p.codigo} · {stock ? `${stock} disponibles` : 'Agotado'}</p>
                 <p className="text-sm"><strong className="text-lavanda-600">{formatearPrecio(p.precioSocio)}</strong> <span className="text-xs text-tinta-300 line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>
-                <button onClick={() => setViendo(p)} className="text-xs font-bold text-lavanda-600 underline underline-offset-2">Ver más</button>
+                <button onClick={() => ver(p)} className="text-xs font-bold text-lavanda-600 underline underline-offset-2">Ver más</button>
               </div>
+              {conColores ? (
+                <button onClick={() => ver(p)} disabled={!stock} className="shrink-0 rounded-xl border-2 border-lavanda-200 px-3 py-2 text-xs font-bold text-lavanda-600 disabled:opacity-40">{c ? `${c} en pedido` : 'Elegir colores'}</button>
+              ) : (
               <div className="flex shrink-0 items-center rounded-xl border border-tinta-100">
                 <button onClick={() => cambiar(p, c - 1)} disabled={!c} className="grid h-9 w-9 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
                 <input value={c || ''} onChange={(e) => cambiar(p, Number(e.target.value.replace(/\D/g, '')) || 0)} inputMode="numeric" placeholder="0" className="w-10 bg-transparent text-center text-sm font-black" aria-label="Cantidad" disabled={!stock} />
                 <button onClick={() => cambiar(p, c + 1)} disabled={c >= stock} className="grid h-9 w-9 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
               </div>
+              )}
             </li>
           );
         })}
@@ -172,18 +188,19 @@ function Catalogo({ catalogo, perfil, uid }) {
       </div>
 
       {viendo && (() => {
-        const c = carrito[viendo.id] || 0;
-        const stock = unidadesDe(viendo);
+        const c = carrito[claveDe(viendo, colorVisto)] || 0;
+        const stock = stockDe(viendo, colorVisto);
+        const total = enCarrito(viendo);
         return (
-          <FichaProductoSocio producto={viendo} etiquetaPrecio="Precio mayorista" onClose={() => setViendo(null)}
-            pie={stock ? (
+          <FichaProductoSocio producto={viendo} etiquetaPrecio="Precio mayorista" onClose={() => setViendo(null)} color={colorVisto} onColor={setColorVisto}
+            pie={stock || total ? (
               <div className="flex items-center gap-3">
                 <div className="flex shrink-0 items-center rounded-xl border-2 border-tinta-100">
-                  <button onClick={() => cambiar(viendo, c - 1)} disabled={!c} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
+                  <button onClick={() => cambiar(viendo, c - 1, colorVisto)} disabled={!c} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Menos"><Minus className="h-4 w-4" /></button>
                   <span className="w-10 text-center font-black">{c}</span>
-                  <button onClick={() => cambiar(viendo, c + 1)} disabled={c >= stock} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
+                  <button onClick={() => cambiar(viendo, c + 1, colorVisto)} disabled={c >= stock} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
                 </div>
-                <button onClick={() => setViendo(null)} className="btn-primario flex-1 py-3">{c ? `Listo · ${formatearPrecio(c * viendo.precioSocio)}` : 'Cerrar'}</button>
+                <button onClick={() => setViendo(null)} className="btn-primario flex-1 py-3">{total ? `Listo · ${total} ${total === 1 ? 'unidad' : 'unidades'} · ${formatearPrecio(total * viendo.precioSocio)}` : 'Cerrar'}</button>
               </div>
             ) : <p className="text-center text-sm font-bold text-chicle-600">Producto agotado</p>} />
         );

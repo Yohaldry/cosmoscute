@@ -39,6 +39,24 @@ export function AvisoStock({ producto, className = "" }) {
   return chipApartadas || null;
 }
 
+/** Unidades de cada color del producto (bolita del color + unidades; en rojo si se acabó). */
+export function ColoresStock({ producto, className = "" }) {
+  const colores = Array.isArray(producto?.colores) ? producto.colores.filter((c) => c?.nombre) : [];
+  if (!colores.length) return null;
+  return (
+    <span className={`flex flex-wrap gap-1 ${className}`}>
+      {colores.map((c) => {
+        const u = Number(c.udisponibles) || 0;
+        return (
+          <span key={c.nombre} title={`${c.nombre}: ${u} unidades`} className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${u > 0 ? 'border-tinta-100 bg-white text-tinta-600' : 'border-rose-200 bg-rose-50 text-rose-500 line-through'}`}>
+            <span className="h-2.5 w-2.5 rounded-full border border-tinta/20" style={{ background: c.hex || '#c4b5fd' }} />{c.nombre} {u}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export default function InventarioGeneral({
   onNuevoCombo,
   inventario,
@@ -453,6 +471,7 @@ export default function InventarioGeneral({
                       {item.udisponibles ?? item.stockactual ?? 0}
                     </span>
                     <AvisoStock producto={item} />
+                    <ColoresStock producto={item} className="max-w-[12rem]" />
                   </span>
                 )}
               </td>
@@ -629,6 +648,7 @@ export default function InventarioGeneral({
         <div className="bg-sky-50/60 border border-sky-100 p-2 rounded-xl">
           <span className="text-xs font-bold uppercase tracking-wider text-sky-600/80 block">Stock Disponible</span>
           <p className="font-extrabold text-sky-700 text-xs">{detailModal.item.udisponibles ?? detailModal.item.stockactual ?? 0} unids</p>
+          <ColoresStock producto={detailModal.item} className="mt-1" />
         </div>
         <div className="bg-amber-50/60 border border-amber-100 p-2 rounded-xl">
           <span className="text-xs font-bold uppercase tracking-wider text-amber-600/80 block">Vendidas</span>

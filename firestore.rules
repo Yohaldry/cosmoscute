@@ -35,7 +35,8 @@ service cloud.firestore {
       let antes = resource.data;
       let despues = request.resource.data;
       let pedido = /databases/$(database)/documents/pedidos/$(despues.reservaPedido);
-      return despues.diff(antes).affectedKeys().hasOnly(['reservado', 'reservaPedido'])
+      return despues.diff(antes).affectedKeys().hasOnly(['reservado', 'reservaPedido', 'reservadoColores'])
+        && despues.get('reservadoColores', {}) is map
         && despues.reservado is int
         && despues.reservaPedido is string
         && despues.reservado <= antes.get('udisponibles', 0)

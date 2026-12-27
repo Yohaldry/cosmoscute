@@ -363,7 +363,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         && (!pedidoTieneCombos(pedido) || pedidoData.combosDescontados || marcas.combosDescontados);
       if (pedidoData.reservas && !pedidoData.reservaLiberada && (descontado || nuevoEstado === "cancelado")) {
         try {
-          await liberarReservas(pedidoData.reservas);
+          await liberarReservas(pedidoData.reservas, pedidoData.reservasColor);
           marcas.reservaLiberada = true;
         } catch (e) {
           console.error("No se pudieron liberar las unidades apartadas:", e);

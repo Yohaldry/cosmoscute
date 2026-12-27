@@ -3,7 +3,8 @@ import { anunciarProducto } from '../../lib/presencia';
 import { FileText } from 'lucide-react';
 import FotoZoom from '../ui/FotoZoom';
 import HojaModal from '../ui/HojaModal';
-import { obtenerCatalogo, obtenerCombos, disponiblesDe, formatearPrecio, precioProducto } from '../../lib/tienda';
+import { obtenerCatalogo, obtenerCombos, disponiblesDe, formatearPrecio, precioProducto, coloresDe, disponiblesColor, tieneColores } from '../../lib/tienda';
+import SelectorColores from '../tienda/SelectorColores';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { leerPreciosSocios, leerConfigSocios, leerBonosDrop, precioBaseDrop, leerHabilitados, habilitadoDrop, comboComoProducto } from '../../lib/socios';
 
@@ -62,13 +63,15 @@ export function Terminos({ texto }) {
 const fotosDe = (p) => [p?.img, p?.img1, p?.image].filter((v, i, arr) => typeof v === 'string' && v.startsWith('http') && arr.indexOf(v) === i);
 
 /** Ficha ampliada de un producto para el socio: fotos grandes, descripción y precios. */
-export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', onClose, pie, precio, paraCliente = false }) {
+export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', onClose, pie, precio, paraCliente = false, color = '', onColor }) {
   // El panel En vivo del admin ve qué producto está mirando
   useEffect(() => { anunciarProducto(p.id, p.nombre); return () => anunciarProducto('', ''); }, [p.id, p.nombre]);
-  const fotos = fotosDe(p);
+  const colorActual = coloresDe(p).find((c) => c.nombre === color);
+  const fotos = [...new Set([colorActual?.img, ...fotosDe(p)].filter((f) => typeof f === 'string' && f.startsWith('http')))];
   const [activa, setActiva] = useState(0);
+  useEffect(() => { setActiva(0); }, [color]);
   const foto = fotos[activa] || IMAGEN_POR_DEFECTO;
-  const stock = unidadesDe(p);
+  const stock = colorActual ? disponiblesColor(p, colorActual.nombre) : unidadesDe(p);
   return (
     <HojaModal titulo={p.nombre} subtitulo={[p.codigo, p.categoria].filter(Boolean).join(' · ')} onClose={onClose} ancho="sm:max-w-2xl" pie={pie}>
       <div className="space-y-4 p-5">
@@ -87,6 +90,7 @@ export function FichaProductoSocio({ producto: p, etiquetaPrecio = 'Tu precio', 
           {!paraCliente && <p className="pb-1 text-sm text-tinta-400">Precio web <span className="line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>}
           <p className={`pb-1 text-sm font-bold ${stock ? 'text-menta-600' : 'text-chicle-600'}`}>{!stock ? 'Agotado' : paraCliente ? (stock <= 3 ? `¡${stock === 1 ? 'Queda 1' : `Quedan ${stock}`}!` : 'Disponible') : `${stock} disponibles`}</p>
         </div>
+        {tieneColores(p) && onColor && <SelectorColores producto={p} elegido={color} onElegir={onColor} mostrarUnidades={!paraCliente} />}
         {p.descripcion && <p className="whitespace-pre-line rounded-2xl bg-papel p-4 text-sm leading-6 text-tinta-700">{p.descripcion}</p>}
       </div>
     </HojaModal>

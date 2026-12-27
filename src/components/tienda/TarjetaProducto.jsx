@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, Check } from 'lucide-react';
 import { useCart } from '../cartcontent/CartContext';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { precioProducto, paraCarrito, formatearPrecio, esPromocion, TONOS, disponiblesDe } from '../../lib/tienda';
+import { precioProducto, paraCarrito, formatearPrecio, esPromocion, TONOS, disponiblesDe, tieneColores } from '../../lib/tienda';
+import { PuntosColores } from './SelectorColores';
 
 export function EsqueletoProductos({ cantidad = 8 }) {
   return (
@@ -32,6 +33,8 @@ export default function TarjetaProducto({ producto, indice = 0 }) {
   const agregar = (e) => {
     e.stopPropagation();
     if (agotado) return;
+    // Con colores hay que elegir uno: se abre el detalle
+    if (tieneColores(producto)) { abrir(); return; }
     addToCart(paraCarrito(producto));
     setAgregado(true);
     setTimeout(() => setAgregado(false), 1400);
@@ -70,6 +73,7 @@ export default function TarjetaProducto({ producto, indice = 0 }) {
       <div className={`flex flex-1 flex-col px-1 pb-0.5 pt-2.5 ${agotado ? 'opacity-60' : ''}`}>
         <span className={`font-display text-[10px] font-semibold uppercase tracking-wider ${tono.texto}`}>{producto.categoria || 'Cosmos Cute'}</span>
         <h3 className="mt-0.5 line-clamp-2 text-[13px] font-bold leading-snug text-tinta sm:text-sm">{producto.nombre || 'Producto'}</h3>
+        <PuntosColores producto={producto} className="mt-1" />
         <div className="mt-auto flex items-end justify-between gap-2 pt-2">
           <div className="leading-none">
             {precioAntes && <span className="block text-[11px] font-semibold text-tinta-300 line-through">{formatearPrecio(precioAntes)}</span>}

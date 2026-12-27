@@ -111,6 +111,7 @@ export default function Movimientos({ productoSeleccionado, compacto = false }) 
                           <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-tinta-300">
                             <span className={`rounded-full px-2 py-0.5 font-bold ${t.chip}`}>{t.texto}</span>
                             {m.codigo && <span className="font-mono">{m.codigo}</span>}
+                            {m.color && <span className="rounded-full bg-lavanda-50 px-2 py-0.5 font-bold text-lavanda-600">🎨 {m.color}</span>}
                             <span>{formatearFecha(m.fecha)}</span>
                           </p>
                         </div>

@@ -53,6 +53,9 @@ export function CartProvider({ children }) {
       image: imagenFinal,
       img: imagenFinal,
       descripcion: product.descripcion || '',
+      ...(product.codigo ? { codigo: product.codigo } : {}),
+      // Producto con colores: cada color es una línea propia que apunta al mismo producto del inventario
+      ...(product.color ? { color: product.color, inventarioId: product.inventarioId } : {}),
       ...(product.tiendaDrop ? { tiendaDrop: product.tiendaDrop } : {}),
       ...(product.tipo === 'combo' ? { tipo: 'combo', comboId: product.comboId, componentes: product.componentes || [] } : {}),
     };
