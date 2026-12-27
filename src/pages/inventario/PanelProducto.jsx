@@ -27,8 +27,13 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
   const [autorizado, setAutorizado] = useState('');
   const [clave, setClave] = useState('');
   const [guardando, setGuardando] = useState(false);
+  // Producto con colores: el cargo o descargo se hace sobre un color
+  const colores = Array.isArray(producto.colores) ? producto.colores.filter((c) => c?.nombre) : [];
+  const [color, setColor] = useState('');
+  const colorActual = colores.find((c) => c.nombre === color);
 
-  const stock = Number(producto.udisponibles ?? producto.stock ?? 0) || 0;
+  const stockTotal = Number(producto.udisponibles ?? producto.stock ?? 0) || 0;
+  const stock = colorActual ? Number(colorActual.udisponibles) || 0 : stockTotal;
   const esCarga = pestana === 'carga';
   const stockResultante = esCarga ? stock + cantidad : stock - cantidad;
 
@@ -38,6 +43,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
   const guardar = async (e) => {
     e.preventDefault();
     if (!cantidad || cantidad < 1) return notificar.aviso('La cantidad debe ser mayor a 0.');
+    if (colores.length && !colorActual) return notificar.aviso('Elige el color al que le vas a hacer el movimiento.');
     let justificacion = '';
     if (esCarga) {
       if (!detalle.trim()) return notificar.aviso('Escribe el motivo del cargo (ej. compra a proveedor).');
@@ -55,7 +61,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
 
     const ok = await confirmar({
       titulo: esCarga ? '¿Registrar el cargo?' : '¿Registrar el descargo?',
-      mensaje: `${esCarga ? 'Se sumarán' : 'Se descontarán'} ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'} de "${producto.nombre}". El stock quedará en ${stockResultante}.`,
+      mensaje: `${esCarga ? 'Se sumarán' : 'Se descontarán'} ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'} de "${producto.nombre}${colorActual ? ` · ${colorActual.nombre}` : ''}". ${colorActual ? `Ese color quedará con ${stockResultante}.` : `El stock quedará en ${stockResultante}.`}`,
       textoConfirmar: esCarga ? 'Sí, cargar' : 'Sí, descargar',
       peligro: !esCarga,
     });
@@ -63,7 +69,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
 
     setGuardando(true);
     try {
-      await registrarMovimiento({ productoId: producto.id, tipo: pestana, cantidad, justificacion });
+      await registrarMovimiento({ productoId: producto.id, tipo: pestana, cantidad, justificacion: colorActual ? `${justificacion} · color ${colorActual.nombre}` : justificacion, color: colorActual?.nombre || '' });
       notificar.exito(`${esCarga ? 'Cargo' : 'Descargo'} registrado: ${esCarga ? '+' : '−'}${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}`);
       limpiar();
       setPestana('historial');
@@ -83,7 +89,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
           <p className="font-mono text-[11px] font-bold text-lavanda-500">{producto.codigo || 'Sin código'}</p>
           <h3 className="truncate text-lg font-bold leading-tight text-tinta">{producto.nombre}</h3>
           <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-bold">
-            <span className={`rounded-full px-2 py-0.5 ${stock > 0 ? 'bg-menta-50 text-menta-600' : 'bg-rose-50 text-rose-500'}`}>Disponibles: {stock}</span>
+            <span className={`rounded-full px-2 py-0.5 ${stockTotal > 0 ? 'bg-menta-50 text-menta-600' : 'bg-rose-50 text-rose-500'}`}>Disponibles: {stockTotal}</span>
             <span className="rounded-full bg-tinta-50 px-2 py-0.5 text-tinta-500">Ingresadas: {Number(producto.uingresadas) || 0}</span>
             <span className="rounded-full bg-lavanda-50 px-2 py-0.5 text-lavanda-600">Vendidas: {Number(producto.uvendidas) || 0}</span>
           </div>
@@ -107,6 +113,21 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
         <Movimientos productoSeleccionado={producto} compacto />
       ) : (
         <form onSubmit={guardar} className="space-y-4 p-5" key={pestana}>
+          {colores.length > 0 && (
+            <div>
+              <span className="etiqueta">Color *</span>
+              <div className="flex flex-wrap gap-2">
+                {colores.map((c) => (
+                  <button key={c.nombre} type="button" onClick={() => setColor(c.nombre)}
+                    className={`flex items-center gap-2 rounded-2xl border-2 py-1.5 pl-1.5 pr-3 text-sm font-bold transition ${color === c.nombre ? 'border-tinta bg-lavanda-50 shadow-sticker-sm' : 'border-tinta-100'}`}>
+                    <span className="h-6 w-6 rounded-full border-2 border-white shadow ring-1 ring-tinta/10" style={{ background: c.hex || '#c4b5fd' }} />
+                    {c.nombre}
+                    <span className={`rounded-full px-1.5 text-[11px] ${Number(c.udisponibles) > 0 ? 'bg-menta-50 text-menta-600' : 'bg-rose-50 text-rose-500'}`}>{Number(c.udisponibles) || 0}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div>
             <label className="etiqueta">Cantidad</label>
             <div className="flex items-center gap-3">
@@ -115,7 +136,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
                 <input type="number" inputMode="numeric" min="1" value={cantidad} onChange={(e) => setCantidad(Math.max(1, parseInt(e.target.value, 10) || 1))} className="w-16 bg-transparent text-center font-display text-xl font-bold text-tinta focus:outline-none" aria-label="Cantidad" />
                 <button type="button" onClick={() => setCantidad((c) => c + 1)} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tinta-50" aria-label="Más"><Plus className="h-4 w-4" /></button>
               </div>
-              <p className="text-sm text-tinta-500">Stock: {stock} → <strong className={stockResultante < 0 ? 'text-rose-500' : 'text-tinta'}>{stockResultante}</strong></p>
+              <p className="text-sm text-tinta-500">{colorActual ? colorActual.nombre : 'Stock'}: {stock} → <strong className={stockResultante < 0 ? 'text-rose-500' : 'text-tinta'}>{stockResultante}</strong></p>
             </div>
           </div>
 

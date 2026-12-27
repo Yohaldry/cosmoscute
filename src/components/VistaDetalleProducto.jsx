@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { anunciarProducto } from '../lib/presencia';
-import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Plus, Minus, Check, ShieldCheck, Truck, Gift, MessageCircle } from 'lucide-react';
 import { useCart } from './cartcontent/CartContext';
 import { db, consultaCacheada } from '../firebaseTienda';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore/lite';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../lib/cloudinary';
-import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria, disponiblesDe, agotadosAlFinal } from '../lib/tienda';
+import { precioProducto, paraCarrito, formatearPrecio, enlaceWhatsApp, estaActivo, emojiCategoria, disponiblesDe, agotadosAlFinal, coloresDe, disponiblesColor, conColor } from '../lib/tienda';
+import SelectorColores from './tienda/SelectorColores';
 import TarjetaProducto from './tienda/TarjetaProducto';
 import FotoZoom from './ui/FotoZoom';
 
@@ -26,12 +27,15 @@ export default function VistaDetalleProducto() {
   const [isAdded, setIsAdded] = useState(false);
   const [fotoActiva, setFotoActiva] = useState(0);
   const [relacionados, setRelacionados] = useState([]);
+  const [params] = useSearchParams();
+  const [color, setColor] = useState(params.get('color') || '');
 
   useEffect(() => {
     let activo = true;
     setFotoActiva(0);
     setCantidad(1);
     if (!productoPrevio) setLoading(true);
+    setColor(params.get('color') || '');
     getDoc(doc(db, 'inventario', id))
       .then((snap) => { if (activo) setProducto(snap.exists() ? { id: snap.id, ...snap.data() } : null); })
       .catch((error) => console.error('Error al cargar el producto:', error))
@@ -82,14 +86,21 @@ export default function VistaDetalleProducto() {
   }
 
   const { precio, precioAntes, porcentaje } = precioProducto(producto);
-  const fotos = imagenesDe(producto);
+  // Con colores: se elige uno (por defecto el primero que tenga unidades) y la foto cambia a la de ese color
+  const colores = coloresDe(producto);
+  const colorActual = colores.find((c) => c.nombre === color && disponiblesColor(producto, c.nombre) > 0)
+    || colores.find((c) => disponiblesColor(producto, c.nombre) > 0) || null;
+  const fotoColor = colorActual?.img && colorActual.img.startsWith('http') ? colorActual.img : null;
+  const fotos = [...new Set([fotoColor, ...imagenesDe(producto), ...colores.map((c) => c.img).filter((f) => f?.startsWith('http'))].filter(Boolean))];
   const fotoPrincipal = fotos[fotoActiva] || fotos[0] || IMAGEN_POR_DEFECTO;
-  const stock = disponiblesDe(producto);
-  const agotado = stock <= 0;
+  const stockTotal = disponiblesDe(producto);
+  const stock = colorActual ? disponiblesColor(producto, colorActual.nombre) : colores.length ? 0 : stockTotal;
+  const agotado = stockTotal <= 0;
+  const elegirColor = (nombre) => { setColor(nombre); setFotoActiva(0); setCantidad(1); };
 
   const agregar = () => {
-    if (agotado) return;
-    addToCart(paraCarrito(producto), { cantidad });
+    if (agotado || stock <= 0) return;
+    addToCart(colorActual ? conColor(paraCarrito(producto), colorActual.nombre) : paraCarrito(producto), { cantidad });
     setIsAdded(true);
     setTimeout(() => setIsAdded(false), 1800);
   };
@@ -146,9 +157,15 @@ export default function VistaDetalleProducto() {
             {producto.descripcion || 'Un artículo especial seleccionado para ti, con detalles únicos de nuestra colección cute. ✨'}
           </div>
 
+          {colores.length > 0 && (
+            <div className="mt-6">
+              <SelectorColores producto={producto} elegido={colorActual?.nombre} onElegir={elegirColor} />
+            </div>
+          )}
+
           {stock > 0 && stock <= 3 && (
             <p className="mt-4 inline-flex items-center gap-2 self-start rounded-full bg-durazno-50 px-3 py-1 text-sm font-bold text-durazno-500">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-durazno-400" /> ¡Solo {stock === 1 ? 'queda 1' : `quedan ${stock}`}!
+              <span className="h-2 w-2 animate-pulse rounded-full bg-durazno-400" /> ¡Solo {stock === 1 ? 'queda 1' : `quedan ${stock}`}{colorActual ? ` en ${colorActual.nombre.toLowerCase()}` : ''}!
             </p>
           )}
 
@@ -171,7 +188,7 @@ export default function VistaDetalleProducto() {
               </button>
             </div>
             <button onClick={agregar} className={`btn flex-1 py-4 text-base text-white ${isAdded ? 'bg-menta-500' : 'bg-lavanda-500 shadow-brillo hover:bg-lavanda-600'}`}>
-              {isAdded ? <><Check className="h-5 w-5 animate-pop" /> ¡Agregado al carrito!</> : <><ShoppingBag className="h-5 w-5" /> Agregar · {formatearPrecio(precio * cantidad)}</>}
+              {isAdded ? <><Check className="h-5 w-5 animate-pop" /> ¡Agregado al carrito!</> : <><ShoppingBag className="h-5 w-5" /> Agregar{colorActual ? ` ${colorActual.nombre.toLowerCase()}` : ''} · {formatearPrecio(precio * cantidad)}</>}
             </button>
           </div>
           )}

@@ -55,7 +55,7 @@ export async function asignarCodigosFaltantes(inventario, categorias) {
  *    y resta las vendidas y su dinero.
  * valorTotal: dinero de la venta de esas unidades (solo para "venta").
  */
-export async function registrarMovimiento({ productoId, tipo, cantidad, justificacion = '', valorTotal, pedidoId = null, origen = 'manual' }) {
+export async function registrarMovimiento({ productoId, tipo, cantidad, justificacion = '', valorTotal, pedidoId = null, origen = 'manual', color = '' }) {
   const cant = Math.abs(Math.round(num(cantidad)));
   if (!productoId || !cant) return null;
   const ref = doc(db, 'inventario', productoId);
@@ -90,6 +90,32 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       }
     }
     cambios.udisponibles = stockNuevo;
+    // Producto con colores: el movimiento va al color indicado y el total es la suma de los colores.
+    // Si no se indica color (p. ej. compras viejas), lo que sale se toma de los colores con más unidades
+    // y lo que entra va al primer color, para que el total y los colores sigan cuadrando.
+    const colores = Array.isArray(p.colores) && p.colores.length ? p.colores.map((c) => ({ ...c, udisponibles: num(c.udisponibles) })) : null;
+    let colorMovido = '';
+    if (colores) {
+      const suma = stockNuevo - stockAnterior;
+      const i = colores.findIndex((c) => c.nombre === color);
+      if (i >= 0) {
+        colores[i].udisponibles = Math.max(0, colores[i].udisponibles + suma);
+        colorMovido = colores[i].nombre;
+      } else if (suma > 0) {
+        colores[0].udisponibles += suma;
+        colorMovido = colores[0].nombre;
+      } else {
+        let falta = -suma;
+        [...colores].sort((a, b) => b.udisponibles - a.udisponibles).forEach((c) => {
+          const quita = Math.min(falta, c.udisponibles);
+          c.udisponibles -= quita;
+          falta -= quita;
+        });
+      }
+      cambios.colores = colores;
+      cambios.udisponibles = colores.reduce((s, c) => s + c.udisponibles, 0);
+      stockNuevo = cambios.udisponibles;
+    }
     tx.update(ref, cambios);
 
     const movimiento = {
@@ -107,6 +133,7 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       fecha: serverTimestamp(),
     };
     if (pedidoId) movimiento.pedidoId = pedidoId;
+    if (colorMovido) movimiento.color = colorMovido;
     if ((tipo === 'venta' || tipo === 'devolucion') && valorTotal !== undefined && valorTotal !== null) {
       movimiento.valorTotal = num(valorTotal);
       movimiento.valorUnitario = Math.round(num(valorTotal) / cant);
@@ -130,16 +157,18 @@ function lineasNormales(pedido, inventario) {
     const n = String(item.nombre || '').trim().toLowerCase();
     if (n && !porNombre.has(n)) porNombre.set(n, item.id);
   }
-  const ventas = new Map(); // id → { cantidad, valor }
+  const ventas = new Map(); // "id|color" → { id, color, cantidad, valor }
   for (const linea of pedido.productos || []) {
     if (esLineaCombo(linea)) continue;
     const idGuardado = typeof linea === 'object' ? linea.inventarioId : null;
     const id = (idGuardado && ids.has(idGuardado) ? idGuardado : null) || porNombre.get(nombreLinea(linea));
     if (!id) continue;
+    const color = (typeof linea === 'object' && linea.color) || '';
     const cant = typeof linea === 'object' ? cantidadLinea(linea) : 1;
     const valor = typeof linea === 'object' ? precioLinea(linea) * cant : 0;
-    const actual = ventas.get(id) || { cantidad: 0, valor: 0 };
-    ventas.set(id, { cantidad: actual.cantidad + cant, valor: actual.valor + valor });
+    const clave = `${id}|${color}`;
+    const actual = ventas.get(clave) || { id, color, cantidad: 0, valor: 0 };
+    ventas.set(clave, { ...actual, cantidad: actual.cantidad + cant, valor: actual.valor + valor });
   }
   return ventas;
 }
@@ -171,10 +200,11 @@ function lineasCombos(pedido) {
  */
 export async function descontarProductosPedido(pedido, inventario) {
   const ventas = lineasNormales(pedido, inventario);
-  await Promise.all([...ventas.entries()].map(([id, v]) => registrarMovimiento({
-    productoId: id, tipo: 'venta', cantidad: v.cantidad, valorTotal: v.valor,
+  // En secuencia: varias líneas pueden ser colores del mismo producto
+  for (const v of ventas.values()) await registrarMovimiento({
+    productoId: v.id, color: v.color, tipo: 'venta', cantidad: v.cantidad, valorTotal: v.valor,
     justificacion: `Venta · pedido de ${pedido.nombre || 'cliente'}`.trim(), pedidoId: pedido.firebaseId || null, origen: 'pedido',
-  })));
+  });
   return ventas.size;
 }
 
@@ -194,12 +224,12 @@ export async function descontarCombosPedido(pedido) {
  */
 export async function devolverPedidoAlInventario(pedido, inventario, { productos = true, combos = true, motivo = '' } = {}) {
   const lista = [];
-  if (productos) for (const [id, v] of lineasNormales(pedido, inventario)) lista.push([id, v]);
+  if (productos) for (const v of lineasNormales(pedido, inventario).values()) lista.push([v.id, v]);
   if (combos) for (const [id, v] of lineasCombos(pedido)) lista.push([id, v]);
-  await Promise.all(lista.map(([id, v]) => registrarMovimiento({
-    productoId: id, tipo: 'devolucion', cantidad: v.cantidad, valorTotal: Math.round(v.valor),
+  for (const [id, v] of lista) await registrarMovimiento({
+    productoId: id, color: v.color || '', tipo: 'devolucion', cantidad: v.cantidad, valorTotal: Math.round(v.valor),
     justificacion: `Devolución · pedido de ${pedido.nombre || 'cliente'}${motivo ? ` · ${motivo}` : ''}`, pedidoId: pedido.firebaseId || null, origen: 'pedido',
-  })));
+  });
   return lista.length;
 }
 
@@ -210,7 +240,7 @@ export const pedidoTieneCombos = (pedido) => (pedido?.productos || []).some(esLi
  * (campo `reservado`). Se llama cuando el pedido se cobra (el stock real se descuenta
  * en ese momento) o cuando se cancela.
  */
-export async function liberarReservas(reservas = {}) {
+export async function liberarReservas(reservas = {}, reservasColor = {}) {
   const ids = Object.keys(reservas || {});
   if (!ids.length) return;
   await runTransaction(db, async (tx) => {
@@ -218,7 +248,14 @@ export async function liberarReservas(reservas = {}) {
     snaps.forEach((s, i) => {
       if (!s.exists()) return;
       const actual = num(s.data().reservado);
-      tx.update(s.ref, { reservado: Math.max(0, actual - num(reservas[ids[i]])) });
+      const cambios = { reservado: Math.max(0, actual - num(reservas[ids[i]])) };
+      const colores = reservasColor?.[ids[i]];
+      if (colores) {
+        const apartados = { ...(s.data().reservadoColores || {}) };
+        Object.entries(colores).forEach(([c, n]) => { apartados[c] = Math.max(0, num(apartados[c]) - num(n)); });
+        cambios.reservadoColores = apartados;
+      }
+      tx.update(s.ref, cambios);
     });
   });
 }

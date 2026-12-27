@@ -40,9 +40,39 @@ export function precioProducto(p) {
   return { precio: rebajado, precioAntes: precio, porcentaje };
 }
 
+/** Colores del producto: [{ nombre, hex, img, udisponibles }] (vacío si no maneja colores). */
+export const coloresDe = (p) => (Array.isArray(p?.colores) ? p.colores.filter((c) => c && String(c.nombre || '').trim()) : []);
+export const tieneColores = (p) => coloresDe(p).length > 0;
+
+/** Unidades de un color que se pueden vender: las suyas menos las apartadas por pedidos sin cobrar. */
+export const disponiblesColor = (p, nombre) => {
+  const c = coloresDe(p).find((x) => x.nombre === nombre);
+  if (!c) return 0;
+  return Math.max(0, Math.floor((Number(c.udisponibles) || 0) - (Number(p?.reservadoColores?.[nombre]) || 0)));
+};
+
 /** Unidades que se pueden vender: las del inventario menos las apartadas por pedidos sin cobrar. */
-export const disponiblesDe = (p) =>
-  Math.max(0, Math.floor((Number(p?.udisponibles ?? p?.stock ?? 0) || 0) - (Number(p?.reservado) || 0)));
+export const disponiblesDe = (p) => {
+  const total = Math.max(0, Math.floor((Number(p?.udisponibles ?? p?.stock ?? 0) || 0) - (Number(p?.reservado) || 0)));
+  if (!tieneColores(p)) return total;
+  return Math.min(total, coloresDe(p).reduce((s, c) => s + disponiblesColor(p, c.nombre), 0));
+};
+
+/**
+ * Línea de carrito para un color del producto: lleva su propio id, el del inventario,
+ * el nombre con el color, la foto del color y su tope de unidades.
+ */
+export const conColor = (p, nombreColor, extra = {}) => {
+  const c = coloresDe(p).find((x) => x.nombre === nombreColor);
+  return {
+    ...p, ...extra,
+    id: `${p.id}::${nombreColor}`, inventarioId: p.id, color: nombreColor,
+    nombre: `${p.nombre} · ${nombreColor}`,
+    img: c?.img || p.img,
+    udisponibles: undefined, stock: undefined, reservado: undefined,
+    maximo: disponiblesColor(p, nombreColor),
+  };
+};
 
 export const estaAgotado = (p) => disponiblesDe(p) <= 0;
 

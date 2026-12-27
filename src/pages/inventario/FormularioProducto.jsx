@@ -2,8 +2,8 @@
 // Costo y precio se escriben a mano; el margen de ganancia se calcula solo y no se puede editar.
 // El descuento (%) muestra el precio final que verá el cliente en la tienda y en el panel.
 import { useMemo, useState } from 'react';
-import { addDoc, collection, doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { Package, Camera, X, Sparkles } from 'lucide-react';
+import { addDoc, collection, doc, setDoc, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { Package, Camera, X, Sparkles, Palette, Plus, Trash2 } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar } from '../../components/ui/Notificaciones';
@@ -60,6 +60,26 @@ function Foto({ etiqueta, valor, onCambiar, obligatoria }) {
   );
 }
 
+// Colores sugeridos para elegir rápido
+const SUGERIDOS = [['Rosado', '#f9a8d4'], ['Lila', '#c4b5fd'], ['Azul', '#93c5fd'], ['Verde', '#86efac'], ['Amarillo', '#fde047'], ['Blanco', '#ffffff'], ['Negro', '#1f2937'], ['Rojo', '#f87171'], ['Gris', '#9ca3af'], ['Café', '#a16207']];
+const nuevoColor = (nombre = '', hex = '#c4b5fd') => ({ clave: Math.random().toString(36).slice(2), nombre, hex, img: '', unidades: '', nuevo: true });
+
+/** Foto pequeña de un color (opcional). */
+function FotoColor({ valor, onCambiar }) {
+  const elegir = async (e) => {
+    const archivo = e.target.files?.[0];
+    if (!archivo) return;
+    try { onCambiar(await comprimirImagen(archivo)); } catch { notificar.error('No se pudo leer la foto'); }
+  };
+  return (
+    <label className="relative grid h-11 w-11 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed border-lavanda-200 bg-white" title="Foto de este color">
+      {valor ? <img src={valor.startsWith('data:') ? valor : optimizarImg(valor, 120)} alt="" className="h-full w-full object-cover" /> : <Camera className="h-5 w-5 text-lavanda-400" />}
+      <input type="file" accept="image/*" onChange={elegir} className="sr-only" />
+      {valor && <button type="button" onClick={(e) => { e.preventDefault(); onCambiar(''); }} className="absolute right-0.5 top-0.5 grid h-5 w-5 place-items-center rounded-full bg-white/90 text-tinta-500 shadow" aria-label="Quitar foto"><X className="h-3 w-3" /></button>}
+    </label>
+  );
+}
+
 /**
  * @param producto  null para crear; el producto para editar
  * @param conStock  si false, el producto nuevo se crea con 0 unidades (p. ej. desde una compra)
@@ -81,6 +101,31 @@ export default function FormularioProducto({ producto = null, categorias = [], i
     img: producto?.img || '',
     img1: producto?.img1 || '',
   }));
+  // Colores: cada uno con su nombre, su tono, su foto y sus unidades
+  const coloresGuardados = (Array.isArray(producto?.colores) ? producto.colores : []).filter((c) => c?.nombre);
+  const [conColores, setConColores] = useState(coloresGuardados.length > 0);
+  const [colores, setColores] = useState(() => coloresGuardados.map((c) => ({ clave: c.nombre, nombre: c.nombre, hex: c.hex || '#c4b5fd', img: c.img || '', unidades: String(Number(c.udisponibles) || 0), nuevo: false })));
+  // Editando un producto que aún no tenía colores: se reparten entre los colores las unidades que ya tiene
+  const convirtiendo = editando && coloresGuardados.length === 0;
+  const stockActual = Number(producto?.udisponibles ?? producto?.stockactual ?? 0) || 0;
+  const unidadesEditables = () => (!editando && conStock) || convirtiendo;
+  const sumaColores = colores.reduce((s, c) => s + num(c.unidades), 0);
+  const cambiarColor = (clave, campo, valor) => setColores((l) => l.map((c) => (c.clave === clave ? { ...c, [campo]: valor } : c)));
+  const agregarColor = (nombre, hex) => setColores((l) => [...l, nuevoColor(nombre, hex)]);
+  const quitarColor = (c) => {
+    if (!c.nuevo && num(c.unidades) > 0) return notificar.aviso(`${c.nombre} todavía tiene ${num(c.unidades)} unidades. Descárgalas primero para poder quitar el color.`);
+    if (!c.nuevo && Number(producto?.reservadoColores?.[c.nombre]) > 0) return notificar.aviso(`Hay pedidos sin despachar con el color ${c.nombre}. Quítalo cuando salgan.`);
+    setColores((l) => l.filter((x) => x.clave !== c.clave));
+  };
+  const activarColores = () => {
+    if (conColores) {
+      if (editando && coloresGuardados.some((c) => Number(c.udisponibles) > 0)) return notificar.aviso('Este producto tiene unidades en sus colores. Descárgalas antes de quitar los colores.');
+      setConColores(false);
+      return;
+    }
+    setConColores(true);
+    if (!colores.length) setColores([nuevoColor()]);
+  };
   const [guardando, setGuardando] = useState(false);
   const cambiar = (campo) => (e) => setF((x) => ({ ...x, [campo]: e?.target ? e.target.value : e }));
 
@@ -102,11 +147,22 @@ export default function FormularioProducto({ producto = null, categorias = [], i
     if (num(f.precio) <= 0) return notificar.aviso('Escribe el precio de venta.');
     if (num(f.porcentajeDescuento) < 0 || num(f.porcentajeDescuento) > 90) return notificar.aviso('El descuento debe estar entre 0 y 90 %.');
     if (!f.img) return notificar.aviso('Sube la foto principal del producto.');
+    const listaColores = conColores ? colores.map((c) => ({ ...c, nombre: c.nombre.trim().replace(/\s+/g, ' ') })) : [];
+    if (conColores) {
+      if (!listaColores.length) return notificar.aviso('Agrega al menos un color o quita la opción de colores.');
+      if (listaColores.some((c) => !c.nombre)) return notificar.aviso('Escribe el nombre de cada color.');
+      const nombres = listaColores.map((c) => c.nombre.toLowerCase());
+      if (new Set(nombres).size !== nombres.length) return notificar.aviso('Hay dos colores con el mismo nombre.');
+      if (convirtiendo && listaColores.reduce((s, c) => s + num(c.unidades), 0) !== stockActual) {
+        return notificar.aviso(`Reparte las ${stockActual} unidades que tiene el producto entre los colores (ahora suman ${listaColores.reduce((s, c) => s + num(c.unidades), 0)}).`);
+      }
+    }
     setGuardando(true);
     let paso = 'foto';
     try {
-      const [img, img1] = await Promise.all([asegurarUrlImagen(f.img), asegurarUrlImagen(f.img1)]);
+      const [img, img1, ...fotosColores] = await Promise.all([asegurarUrlImagen(f.img), asegurarUrlImagen(f.img1), ...listaColores.map((c) => asegurarUrlImagen(c.img))]);
       paso = 'guardar';
+      const coloresListos = listaColores.map((c, i) => ({ nombre: c.nombre, hex: c.hex || '#c4b5fd', img: fotosColores[i] || '', udisponibles: num(c.unidades) }));
       const datos = {
         nombre: f.nombre.trim(),
         categoria: f.categoria,
@@ -122,12 +178,35 @@ export default function FormularioProducto({ producto = null, categorias = [], i
         img: img || '',
         img1: img1 || '',
       };
-      if (editando) {
+      if (editando && (conColores || coloresGuardados.length)) {
+        // Las unidades de los colores que ya existían se toman de la base en el momento de guardar,
+        // así no se pisa una venta o un cargo que haya pasado mientras se editaba
+        const ref = doc(db, 'inventario', producto.id);
+        const final = await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          const actual = snap.data() || {};
+          const previos = new Map((Array.isArray(actual.colores) ? actual.colores : []).map((c) => [c.nombre, Number(c.udisponibles) || 0]));
+          const stockBase = Number(actual.udisponibles ?? actual.stockactual ?? 0) || 0;
+          let lista = coloresListos;
+          if (previos.size) {
+            lista = coloresListos.map((c) => ({ ...c, udisponibles: previos.has(c.nombre) ? previos.get(c.nombre) : 0 }));
+          } else if (lista.length && lista.reduce((s, c) => s + c.udisponibles, 0) !== stockBase) {
+            throw Object.assign(new Error(`Las unidades cambiaron mientras editabas: ahora hay ${stockBase}. Vuelve a repartirlas.`), { code: 'colores' });
+          }
+          const cambios = { ...datos, colores: lista };
+          if (lista.length) cambios.udisponibles = lista.reduce((s, c) => s + c.udisponibles, 0);
+          tx.set(ref, cambios, { merge: true });
+          return cambios;
+        });
+        notificar.exito('¡Producto actualizado! ✨');
+        onGuardado?.(producto.id, { ...producto, ...final });
+      } else if (editando) {
         await setDoc(doc(db, 'inventario', producto.id), datos, { merge: true });
         notificar.exito('¡Producto actualizado! ✨');
         onGuardado?.(producto.id, { ...producto, ...datos });
       } else {
-        const stock = conStock ? num(f.stock) : 0;
+        const stock = conColores ? (conStock ? coloresListos.reduce((s, c) => s + c.udisponibles, 0) : 0) : conStock ? num(f.stock) : 0;
+        if (conColores) datos.colores = coloresListos.map((c) => ({ ...c, udisponibles: conStock ? c.udisponibles : 0 }));
         const codigo = await reservarCodigo(f.categoria, categorias, inventario);
         const ref = await addDoc(collection(db, 'inventario'), {
           ...datos, codigo,
@@ -140,6 +219,7 @@ export default function FormularioProducto({ producto = null, categorias = [], i
       onClose();
     } catch (err) {
       console.error(`Error al guardar el producto (${paso}):`, err);
+      if (err?.code === 'colores') { notificar.aviso(err.message); return; }
       notificar.error(motivoError(err, paso), { titulo: 'No se pudo guardar el producto', duracion: 12000 });
     } finally {
       setGuardando(false);
@@ -225,7 +305,7 @@ export default function FormularioProducto({ producto = null, categorias = [], i
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          {!editando && conStock && (
+          {!editando && conStock && !conColores && (
             <div>
               <label className="etiqueta">Unidades iniciales</label>
               <input type="number" inputMode="numeric" min="0" value={f.stock} onChange={cambiar('stock')} className="campo" placeholder="0" />
@@ -234,7 +314,7 @@ export default function FormularioProducto({ producto = null, categorias = [], i
           {editando && (
             <div>
               <span className="etiqueta">Unidades disponibles</span>
-              <div className="campo bg-tinta-50 text-tinta-500">{num(producto.udisponibles ?? producto.stockactual)} · cámbialas con Cargo o Descargo</div>
+              <div className="campo bg-tinta-50 text-tinta-500">{num(producto.udisponibles ?? producto.stockactual)} · cámbialas con Cargo o Descargo{coloresGuardados.length ? ' (por color)' : ''}</div>
             </div>
           )}
           <div className="flex items-end gap-2">
@@ -247,6 +327,53 @@ export default function FormularioProducto({ producto = null, categorias = [], i
               <Sparkles className="h-3.5 w-3.5" /> {f.promocion ? 'En promoción' : 'Sin promoción'}
             </button>
           </div>
+        </div>
+
+        {/* Colores */}
+        <div className={`rounded-3xl border-2 p-4 transition ${conColores ? 'border-chicle-200 bg-chicle-50/40' : 'border-tinta-100'}`}>
+          <button type="button" onClick={activarColores} className="flex w-full items-center gap-3 text-left">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-chicle-200 via-lavanda-200 to-cielo-200"><Palette className="h-5 w-5 text-tinta" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-extrabold text-tinta">Este producto viene en varios colores</span>
+              <span className="block text-xs text-tinta-400">Una sola publicación con todos sus colores, cada uno con sus unidades y su foto.</span>
+            </span>
+            <span className={`relative h-7 w-12 shrink-0 rounded-full transition ${conColores ? 'bg-chicle-500' : 'bg-tinta-100'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${conColores ? 'left-6' : 'left-1'}`} /></span>
+          </button>
+
+          {conColores && (
+            <div className="mt-4 space-y-2">
+              {convirtiendo && stockActual > 0 && (
+                <p className="rounded-2xl bg-limon-100 px-3 py-2 text-xs font-bold text-tinta-600">Este producto tiene {stockActual} unidades: repártelas entre los colores (van {sumaColores} de {stockActual}).</p>
+              )}
+              {colores.map((c) => (
+                <div key={c.clave} className="flex items-center gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm">
+                  <FotoColor valor={c.img} onCambiar={(v) => cambiarColor(c.clave, 'img', v)} />
+                  <label className="relative h-8 w-8 shrink-0 cursor-pointer overflow-hidden rounded-full border-2 border-white shadow ring-1 ring-tinta/10" style={{ background: c.hex }} title="Tono del color">
+                    <input type="color" value={c.hex} onChange={(e) => cambiarColor(c.clave, 'hex', e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`Tono de ${c.nombre || 'este color'}`} />
+                  </label>
+                  <input value={c.nombre} onChange={(e) => cambiarColor(c.clave, 'nombre', e.target.value)} disabled={!c.nuevo} placeholder="Nombre del color" className="campo min-w-0 flex-1 px-2.5 py-2 disabled:bg-tinta-50 disabled:text-tinta-500" aria-label="Nombre del color" />
+                  {unidadesEditables(c) ? (
+                    <input type="number" inputMode="numeric" min="0" value={c.unidades} onChange={(e) => cambiarColor(c.clave, 'unidades', e.target.value)} placeholder="Unid." className="campo w-14 px-1 py-2 text-center" aria-label={`Unidades de ${c.nombre || 'este color'}`} />
+                  ) : (
+                    <span className="w-14 shrink-0 rounded-xl bg-tinta-50 py-2 text-center text-sm font-bold text-tinta-500" title="Se cambian con Cargo o Descargo">{c.nuevo ? 0 : num(c.unidades)} u.</span>
+                  )}
+                  <button type="button" onClick={() => quitarColor(c)} className="grid h-8 w-7 shrink-0 place-items-center rounded-xl text-tinta-300 hover:bg-rose-50 hover:text-rose-500" aria-label={`Quitar ${c.nombre || 'color'}`}><Trash2 className="h-4 w-4" /></button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button type="button" onClick={() => agregarColor()} className="inline-flex items-center gap-1 rounded-full bg-lavanda-500 px-3 py-1.5 text-xs font-bold text-white"><Plus className="h-3.5 w-3.5" /> Agregar color</button>
+                {SUGERIDOS.filter(([n]) => !colores.some((c) => c.nombre.toLowerCase() === n.toLowerCase())).slice(0, 6).map(([n, hex]) => (
+                  <button key={n} type="button" onClick={() => agregarColor(n, hex)} className="inline-flex items-center gap-1 rounded-full border border-tinta-100 bg-white px-2.5 py-1 text-xs font-bold text-tinta-500">
+                    <span className="h-3 w-3 rounded-full border border-tinta/20" style={{ background: hex }} /> {n}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-tinta-400">
+                {editando && !convirtiendo ? 'Las unidades de cada color se cambian con Cargo o Descargo (eligiendo el color). Un color nuevo empieza en 0.' : `Total: ${sumaColores} unidades. `}
+                Cuando un color se acaba, en la tienda sale agotado solo ese color.
+              </p>
+            </div>
+          )}
         </div>
 
         <div>

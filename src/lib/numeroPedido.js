@@ -32,6 +32,18 @@ export function reservasDe(productos = []) {
   return reservas;
 }
 
+/** Unidades por color de los productos que manejan colores: { inventarioId: { color: cantidad } }. */
+export function reservasColorDe(productos = []) {
+  const r = {};
+  for (const p of productos) {
+    if (!p?.inventarioId || !p?.color || p?.tipo === 'combo') continue;
+    const cant = Math.max(1, Math.round(Number(p?.quantity) || 1));
+    r[p.inventarioId] = r[p.inventarioId] || {};
+    r[p.inventarioId][p.color] = (r[p.inventarioId][p.color] || 0) + cant;
+  }
+  return r;
+}
+
 /**
  * Crea el pedido reservando el siguiente número en una sola operación.
  * Con `reservar`, en la misma operación aparta las unidades de cada producto
@@ -46,6 +58,7 @@ export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } =
   const refPedido = doc(collection(db, 'pedidos'));
   const reservas = reservar ? reservasDe(datos.productos) : {};
   const ids = Object.keys(reservas);
+  const porColor = reservar ? reservasColorDe(datos.productos) : {};
   try {
     const n = await runTransaction(db, async (tx) => {
       const snap = await tx.get(refContador);
@@ -59,7 +72,17 @@ export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } =
         if (!ps.exists() || reservas[ids[i]] > disponibles) {
           faltantes.push({ id: ids[i], nombre: datosP.nombre || 'Producto', disponibles: ps.exists() ? disponibles : 0 });
         }
-        return reservado + reservas[ids[i]];
+        // Cada color tiene sus propias unidades: se revisa y se aparta color por color
+        const colores = porColor[ids[i]];
+        if (!colores) return { reservado: reservado + reservas[ids[i]] };
+        const apartados = { ...(datosP.reservadoColores || {}) };
+        Object.entries(colores).forEach(([color, n]) => {
+          const c = (datosP.colores || []).find((x) => x?.nombre === color);
+          const libres = Math.max(0, (Number(c?.udisponibles) || 0) - (Number(apartados[color]) || 0));
+          if (!c || n > libres) faltantes.push({ id: ids[i], color, nombre: `${datosP.nombre || 'Producto'} · ${color}`, disponibles: c ? libres : 0 });
+          apartados[color] = (Number(apartados[color]) || 0) + n;
+        });
+        return { reservado: reservado + reservas[ids[i]], reservadoColores: apartados };
       });
       if (faltantes.length) throw new ErrorAgotado(faltantes);
       const siguiente = (snap.exists() ? Number(snap.data().ultimo) || 0 : 0) + 1;
@@ -69,8 +92,9 @@ export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } =
         numero: formatoNumero(siguiente),
         consecutivo: siguiente,
         ...(ids.length ? { reservas } : {}),
+        ...(Object.keys(porColor).length ? { reservasColor: porColor } : {}),
       });
-      ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { reservado: nuevos[i], reservaPedido: refPedido.id }));
+      ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { ...nuevos[i], reservaPedido: refPedido.id }));
       return siguiente;
     });
     return { id: refPedido.id, numero: formatoNumero(n) };

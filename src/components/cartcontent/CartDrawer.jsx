@@ -11,7 +11,7 @@ import { db } from '../../firebaseTienda';
 import { collection, addDoc, doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { formatearPrecio, disponiblesDe } from '../../lib/tienda';
+import { formatearPrecio, disponiblesDe, disponiblesColor } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
 import { correosListos, correosPedidoNuevo, correoPedidoAnterior, SITIO } from '../../lib/correos';
 
@@ -66,14 +66,26 @@ export default function CartDrawer() {
   const hayFaltantes = cartItems.some(sinStock);
 
   // Al abrir el carrito se consulta el stock real: otro cliente pudo llevarse las últimas unidades
-  const idsCarrito = cartItems.filter(esDeInventario).map((i) => i.id).sort().join(',');
+  // Cada línea con su producto del inventario y, si aplica, su color: "lineaId|inventarioId|color"
+  const lineasStock = cartItems.filter(esDeInventario).map((i) => [i.id, i.inventarioId || i.id, i.color || ''].join('|')).sort().join(',');
   useEffect(() => {
-    if (!isCartOpen || !idsCarrito) return;
+    if (!isCartOpen || !lineasStock) return;
     let activo = true;
-    Promise.all(idsCarrito.split(',').map((id) => getDoc(doc(db, 'inventario', id)).then((s) => [id, s.exists() ? disponiblesDe(s.data()) : 0]).catch(() => null)))
-      .then((pares) => { if (activo) actualizarTopes(Object.fromEntries(pares.filter(Boolean))); });
+    const lineas = lineasStock.split(',').map((l) => l.split('|'));
+    const ids = [...new Set(lineas.map((l) => l[1]))];
+    Promise.all(ids.map((id) => getDoc(doc(db, 'inventario', id)).then((s) => [id, s.exists() ? s.data() : null]).catch(() => [id, undefined])))
+      .then((pares) => {
+        if (!activo) return;
+        const datos = Object.fromEntries(pares);
+        const topes = {};
+        lineas.forEach(([lineaId, id, color]) => {
+          if (datos[id] === undefined) return; // sin conexión: se deja el tope que tenía
+          topes[lineaId] = !datos[id] ? 0 : color ? disponiblesColor(datos[id], color) : disponiblesDe(datos[id]);
+        });
+        actualizarTopes(topes);
+      });
     return () => { activo = false; };
-  }, [isCartOpen, idsCarrito, actualizarTopes]);
+  }, [isCartOpen, lineasStock, actualizarTopes]);
   // Si quien compra es una socia con sesión, se llenan sus datos; si no, se compra sin cuenta como siempre
   const { usuario, perfil } = useSesionCliente();
   const [direccionIndice, setDireccionIndice] = useState(0);
@@ -224,7 +236,8 @@ export default function CartDrawer() {
       ...(descuento ? { descuentoCantidad: descuento } : {}),
       productos: cartItems.map(item => ({
         // id del inventario para descontar el producto exacto; los combos llevan sus productos
-        ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.id } : {}),
+        ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.inventarioId || item.id } : {}),
+        ...(item.color ? { color: item.color } : {}),
         ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [] } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         ...(item.codigo ? { codigo: item.codigo } : {}),
@@ -267,7 +280,7 @@ export default function CartDrawer() {
     } catch (error) {
       if (error instanceof ErrorAgotado) {
         // Otro cliente alcanzó a llevarse las unidades: se ajusta el carrito y se avisa
-        const topes = Object.fromEntries(error.faltantes.map((f) => [f.id, f.disponibles]));
+        const topes = Object.fromEntries(error.faltantes.map((f) => [f.color ? `${f.id}::${f.color}` : f.id, f.disponibles]));
         // Un combo alcanza para tantos como permita el producto que más le falte
         cartItems.filter((i) => i.tipo === 'combo').forEach((i) => {
           const limites = (i.componentes || []).filter((c) => c.id in topes).map((c) => Math.floor(topes[c.id] / (Number(c.cantidad) || 1)));
@@ -297,8 +310,10 @@ export default function CartDrawer() {
   // Ruta de la vista de detalle de un producto del carrito (los combos no tienen).
   const rutaDe = (item) => {
     if (String(item.id).startsWith('combo-')) return null;
-    if (item.tiendaDrop?.slug) return `/t/${item.tiendaDrop.slug}?p=${encodeURIComponent(item.id)}`;
-    return `/producto/${item.id}`;
+    const id = item.inventarioId || item.id;
+    const conColor = item.color ? `color=${encodeURIComponent(item.color)}` : '';
+    if (item.tiendaDrop?.slug) return `/t/${item.tiendaDrop.slug}?p=${encodeURIComponent(id)}${conColor ? `&${conColor}` : ''}`;
+    return `/producto/${id}${conColor ? `?${conColor}` : ''}`;
   };
   const verProducto = (item) => {
     const ruta = rutaDe(item);

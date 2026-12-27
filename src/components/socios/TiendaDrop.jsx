@@ -7,7 +7,8 @@ import { Plus, Minus, Search, Store, ShoppingBag } from 'lucide-react';
 import { FichaProductoSocio } from './comun';
 import { useCart } from '../cartcontent/CartContext';
 import { leerTiendaDrop, leerHabilitadosDrop, habilitadoDrop, comboComoProducto } from '../../lib/socios';
-import { obtenerCatalogo, obtenerCombos, comboParaCarrito, formatearPrecio, disponiblesDe } from '../../lib/tienda';
+import { obtenerCatalogo, obtenerCombos, comboParaCarrito, formatearPrecio, disponiblesDe, coloresDe, disponiblesColor, tieneColores, conColor } from '../../lib/tienda';
+import { PuntosColores } from '../tienda/SelectorColores';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { EsqueletoProductos } from '../tienda/TarjetaProducto';
 
@@ -65,14 +66,21 @@ export default function TiendaDrop() {
 
   const viendo = productos.find((p) => p.id === params.get('p')) || null;
   const abrir = (p) => { setCantidad(1); setParams({ p: p.id }); };
+  // Color elegido en la ficha (viene en el link si se abre desde el carrito)
+  const colorVisto = viendo && tieneColores(viendo)
+    ? (coloresDe(viendo).find((c) => c.nombre === params.get('color') && disponiblesColor(viendo, c.nombre) > 0) || coloresDe(viendo).find((c) => disponiblesColor(viendo, c.nombre) > 0))?.nombre || ''
+    : '';
+  const elegirColor = (nombre) => { setCantidad(1); setParams({ p: viendo.id, color: nombre }, { replace: true }); };
   const cerrar = () => setParams({}, { replace: true });
 
   const datosTienda = { slug: tienda.slug, uid: tienda.uid, nombre: tienda.nombre, ...(tienda.duenoNombre ? { duenoNombre: tienda.duenoNombre } : {}) };
   const agregar = (p, opciones) => {
-    if (usuario?.uid !== tienda.uid) registrarEventoDrop(tienda.uid, tienda.slug, 'carrito', { producto: p.nombre, productoId: p.id, cantidad: opciones?.cantidad || 1 });
+    if (usuario?.uid !== tienda.uid) registrarEventoDrop(tienda.uid, tienda.slug, 'carrito', { producto: opciones?.color ? `${p.nombre} · ${opciones.color}` : p.nombre, productoId: p.id, cantidad: opciones?.cantidad || 1 });
     return agregarAlCarrito(p, opciones);
   };
-  const agregarAlCarrito = (p, opciones) => (p.esCombo ? addToCart({ ...comboParaCarrito(p.combo), precio: p.precioDrop, tiendaDrop: datosTienda }, opciones) : addToCart({
+  const agregarAlCarrito = (p, opciones) => (p.esCombo ? addToCart({ ...comboParaCarrito(p.combo), precio: p.precioDrop, tiendaDrop: datosTienda }, opciones) : opciones?.color ? addToCart(
+    conColor(p, opciones.color, { precio: p.precioDrop, tiendaDrop: datosTienda }), opciones,
+  ) : addToCart({
     id: p.id, nombre: p.nombre, img: p.img, descripcion: p.descripcion, codigo: p.codigo,
     precio: p.precioDrop,
     udisponibles: p.udisponibles, reservado: p.reservado,
@@ -111,9 +119,10 @@ export default function TiendaDrop() {
                 </button>
                 <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-lavanda-500">{p.categoria}</p>
                 <button type="button" onClick={() => abrir(p)} className="line-clamp-2 flex-1 text-left font-display text-sm font-semibold leading-snug text-tinta hover:text-lavanda-600">{p.nombre}</button>
+                <PuntosColores producto={p} className="mt-1" />
                 <div className="mt-2 flex items-center justify-between">
                   <span className="font-display text-lg font-bold text-tinta">{formatearPrecio(p.precioDrop)}</span>
-                  <button onClick={() => agregar(p)} disabled={agotado} className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-lavanda-500 text-white shadow-sticker-sm transition active:translate-y-0.5 disabled:opacity-40" aria-label={`Agregar ${p.nombre} al carrito`}>
+                  <button onClick={() => (tieneColores(p) ? abrir(p) : agregar(p))} disabled={agotado} className="grid h-10 w-10 place-items-center rounded-xl border-2 border-tinta bg-lavanda-500 text-white shadow-sticker-sm transition active:translate-y-0.5 disabled:opacity-40" aria-label={`Agregar ${p.nombre} al carrito`}>
                     <Plus className="h-5 w-5" />
                   </button>
                 </div>
@@ -123,9 +132,9 @@ export default function TiendaDrop() {
         </div>
       )}
       {viendo && (() => {
-        const stock = unidades(viendo);
+        const stock = colorVisto ? disponiblesColor(viendo, colorVisto) : unidades(viendo);
         return (
-          <FichaProductoSocio producto={viendo} precio={viendo.precioDrop} etiquetaPrecio="Precio" paraCliente onClose={cerrar}
+          <FichaProductoSocio producto={viendo} precio={viendo.precioDrop} etiquetaPrecio="Precio" paraCliente onClose={cerrar} color={colorVisto} onColor={elegirColor}
             pie={stock ? (
               <div className="flex items-center gap-3">
                 <div className="flex shrink-0 items-center rounded-xl border-2 border-tinta-100">
@@ -133,7 +142,7 @@ export default function TiendaDrop() {
                   <span className="w-9 text-center font-black">{cantidad}</span>
                   <button onClick={() => setCantidad((c) => Math.min(stock, c + 1))} disabled={cantidad >= stock} className="grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Más"><Plus className="h-4 w-4" /></button>
                 </div>
-                <button onClick={async () => { await agregar(viendo, { cantidad }); cerrar(); }} className="btn-primario flex-1 py-3"><ShoppingBag className="h-4 w-4" /> Agregar · {formatearPrecio(cantidad * viendo.precioDrop)}</button>
+                <button onClick={async () => { await agregar(viendo, { cantidad, ...(colorVisto ? { color: colorVisto } : {}) }); cerrar(); }} className="btn-primario flex-1 py-3"><ShoppingBag className="h-4 w-4" /> Agregar{colorVisto ? ` ${colorVisto.toLowerCase()}` : ''} · {formatearPrecio(cantidad * viendo.precioDrop)}</button>
               </div>
             ) : <p className="text-center text-sm font-bold text-chicle-600">Producto agotado</p>} />
         );
