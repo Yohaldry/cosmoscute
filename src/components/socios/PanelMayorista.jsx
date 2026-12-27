@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { anunciarPanel } from '../../lib/presencia';
-import { Package, Search, Minus, Plus, Truck, Store, ShoppingCart } from 'lucide-react';
+import { Package, Search, Minus, Plus, Truck, Store, ShoppingCart, X } from 'lucide-react';
+import ResumenMayorista from './ResumenMayorista';
 import { collection, addDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { db } from '../../firebaseTienda';
 import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
@@ -109,22 +110,26 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
   );
 }
 
-function Catalogo({ catalogo, perfil, uid }) {
+// Búsqueda sin importar tildes ni mayúsculas
+const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Líneas del carrito mayorista: { clave, p, color, cantidad }. */
+const lineasDe = (carrito, porId) => Object.entries(carrito).map(([clave, cantidad]) => {
+  const [id, color = ''] = clave.split('::');
+  return { clave, p: porId[id], color, cantidad };
+}).filter((l) => l.p && l.cantidad > 0 && (!l.color || coloresDe(l.p).some((c) => c.nombre === l.color)));
+
+function Catalogo({ catalogo, perfil, uid, carrito, setCarrito }) {
   const { productos, config, cargando, error } = catalogo;
-  const [carrito, setCarrito] = useState(leerGuardado); // { [id] o [id::color]: cantidad }
   const [colorVisto, setColorVisto] = useState('');
+  const [filtro, setFiltro] = useState('todos');
   const [texto, setTexto] = useState('');
   const [confirmando, setConfirmando] = useState(false);
   const [viendo, setViendo] = useState(null);
   const minimo = config?.minimoMayorista || 200000;
 
-  useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify(carrito)); } catch { /* nada */ } }, [carrito]);
-
   const porId = useMemo(() => Object.fromEntries(productos.map((p) => [p.id, p])), [productos]);
-  const lineas = Object.entries(carrito).map(([clave, cantidad]) => {
-    const [id, color = ''] = clave.split('::');
-    return { clave, p: porId[id], color, cantidad };
-  }).filter((l) => l.p && l.cantidad > 0 && (!l.color || coloresDe(l.p).some((c) => c.nombre === l.color)));
+  const lineas = lineasDe(carrito, porId);
   const total = lineas.reduce((s, l) => s + l.cantidad * l.p.precioSocio, 0);
   const falta = Math.max(0, minimo - total);
   // Con colores, cada color lleva su cantidad y su tope de unidades
@@ -133,7 +138,12 @@ function Catalogo({ catalogo, perfil, uid }) {
   const cambiar = (p, n, color = '') => setCarrito((c) => ({ ...c, [claveDe(p, color)]: Math.max(0, Math.min(stockDe(p, color), n)) }));
   const enCarrito = (p) => lineas.filter((l) => l.p.id === p.id).reduce((s, l) => s + l.cantidad, 0);
   const ver = (p) => { setViendo(p); setColorVisto(tieneColores(p) ? (coloresDe(p).find((c) => disponiblesColor(p, c.nombre) > 0)?.nombre || '') : ''); };
-  const lista = productos.filter((p) => !texto.trim() || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(texto.trim().toLowerCase()));
+  const busca = normalizar(texto.trim());
+  const enPedido = (p) => lineas.some((l) => l.p.id === p.id);
+  const FILTROS = [['todos', 'Todos', productos.length], ['stock', 'Con unidades', productos.filter((p) => unidadesDe(p) > 0).length], ['pedido', 'En mi pedido', productos.filter(enPedido).length]];
+  const lista = productos
+    .filter((p) => filtro === 'todos' || (filtro === 'stock' ? unidadesDe(p) > 0 : enPedido(p)))
+    .filter((p) => !busca || normalizar(`${p.nombre} ${p.categoria} ${p.codigo}`).includes(busca));
 
   if (cargando) return <div className="space-y-3">{[0, 1, 2, 3].map((i) => <div key={i} className="esqueleto h-20" />)}</div>;
   if (error) return <p className="text-sm text-chicle-600">{error}</p>;
@@ -143,8 +153,15 @@ function Catalogo({ catalogo, perfil, uid }) {
     <>
       <label className="relative mb-4 block">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
-        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar producto o código…" className="campo rounded-full py-2.5 pl-10" />
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar producto, categoría o código…" className="campo rounded-full py-2.5 pl-10 pr-10" />
+        {texto && <button type="button" onClick={() => setTexto('')} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-tinta-300 hover:bg-tinta-50" aria-label="Borrar búsqueda"><X className="h-4 w-4" /></button>}
       </label>
+      <div className="scroll-suave -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        {FILTROS.map(([id, t, n]) => (
+          <button key={id} onClick={() => setFiltro(id)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${filtro === id ? 'bg-tinta text-white' : 'bg-white text-tinta-500 ring-1 ring-tinta-100'}`}>{t} <span className="opacity-60">{n}</span></button>
+        ))}
+      </div>
+      {lista.length === 0 && <p className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center text-sm text-tinta-300">{filtro === 'pedido' ? 'Aún no has agregado productos a tu pedido.' : 'No encontramos productos con esa búsqueda.'}</p>}
       <ul className="space-y-2">
         {lista.map((p) => {
           const conColores = tieneColores(p);
@@ -227,12 +244,44 @@ function Pedidos({ uid }) {
 function Contenido() {
   const { usuario, perfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('mayorista');
-  const [vista, setVista] = useState('catalogo');
-  useEffect(() => { anunciarPanel(vista); }, [vista]);
+  const [vista, setVista] = useState('resumen');
+  useEffect(() => { anunciarPanel(vista); window.scrollTo({ top: 0 }); }, [vista]);
+  // El carrito vive aquí para que el resumen lo vea y pueda "volver a pedir"
+  const [carrito, setCarrito] = useState(leerGuardado); // { [id] o [id::color]: cantidad }
+  useEffect(() => { try { localStorage.setItem(CLAVE, JSON.stringify(carrito)); } catch { /* nada */ } }, [carrito]);
+  const porId = useMemo(() => Object.fromEntries(catalogo.productos.map((p) => [p.id, p])), [catalogo.productos]);
+  const totalCarrito = lineasDe(carrito, porId).reduce((s, l) => s + l.cantidad * l.p.precioSocio, 0);
+
+  // Pasa al carrito los productos de un pedido anterior, hasta donde alcancen las unidades
+  const repetir = (pedido) => {
+    const nuevo = { ...carrito };
+    const faltan = [];
+    let agregados = 0;
+    (pedido.productos || []).filter((l) => l && typeof l === 'object').forEach((l) => {
+      const id = l.tipo === 'combo' ? `combo-${l.comboId}` : l.inventarioId;
+      const p = porId[id];
+      const nombre = l.name || l.nombre || 'Producto';
+      if (!p) { faltan.push(nombre); return; }
+      const clave = l.color ? `${id}::${l.color}` : id;
+      const stock = l.color ? disponiblesColor(p, l.color) : unidadesDe(p);
+      const quiere = (nuevo[clave] || 0) + (Number(l.quantity) || 1);
+      const queda = Math.min(stock, quiere);
+      if (queda <= (nuevo[clave] || 0)) { faltan.push(nombre); return; }
+      if (queda < quiere) faltan.push(`${nombre} (solo ${stock})`);
+      agregados += queda - (nuevo[clave] || 0);
+      nuevo[clave] = queda;
+    });
+    setCarrito(nuevo);
+    if (agregados) notificar.exito(`Agregamos ${agregados} ${agregados === 1 ? 'unidad' : 'unidades'} a tu pedido. Revísalo y ajusta lo que quieras.`, { titulo: '🔁 Pedido repetido' });
+    if (faltan.length) notificar.aviso(`Sin unidades suficientes o ya no disponibles: ${faltan.join(', ')}.`, { duracion: 9000 });
+    setVista('catalogo');
+  };
+
   return (
     <>
-      <Pestanas opciones={[['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
-      {vista === 'catalogo' && <Catalogo catalogo={catalogo} perfil={perfil} uid={usuario.uid} />}
+      <Pestanas opciones={[['resumen', '📊 Resumen'], ['catalogo', '📦 Catálogo mayorista'], ['pedidos', '🚚 Mis pedidos'], ['terminos', '📄 Términos']]} activa={vista} onCambiar={setVista} />
+      {vista === 'resumen' && <ResumenMayorista perfil={perfil} productos={catalogo.productos} minimo={catalogo.config?.minimoMayorista || 200000} enCarrito={totalCarrito} onIr={setVista} onRepetir={repetir} />}
+      {vista === 'catalogo' && <Catalogo catalogo={catalogo} perfil={perfil} uid={usuario.uid} carrito={carrito} setCarrito={setCarrito} />}
       {vista === 'pedidos' && <Pedidos uid={usuario.uid} />}
       {vista === 'terminos' && <Terminos texto={catalogo.config?.terminosMayorista} />}
     </>
