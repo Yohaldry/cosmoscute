@@ -1,11 +1,11 @@
 // Mayoristas y dropshipping: postulaciones, socios (con su historial y pagos), precios especiales y términos.
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent } from 'lucide-react';
+import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent, Upload, Receipt } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
-import { optimizarImg } from '../../lib/cloudinary';
+import { optimizarImg, comprimirImagen } from '../../lib/cloudinary';
 import { numeroDePedido } from '../../lib/numeroPedido';
 import { correoSocioAprobado } from '../../lib/correos';
 import { gananciaPedido, infoEstado, estaEnCurso, estaEntregado, fechaDe, MINIMO_MAYORISTA, abrirArchivo, PEDIDOS_PARA_BONO } from '../../lib/sociosComun';
@@ -98,22 +98,55 @@ function RegistrarPago({ socio, disponible, onClose }) {
   const [monto, setMonto] = useState(String(Math.max(0, Math.round(disponible))));
   const [medio, setMedio] = useState('NEQUI');
   const [nota, setNota] = useState('');
+  const [comprobante, setComprobante] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const elegir = async (archivo) => {
+    if (!archivo) return;
+    try {
+      if (archivo.type === 'application/pdf') {
+        if (archivo.size > 700 * 1024) return notificar.aviso('El PDF pesa más de 700 KB. Sube una captura o foto del comprobante.');
+        const datos = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(archivo); });
+        setComprobante({ nombre: archivo.name, tipo: 'pdf', datos });
+      } else if (archivo.type.startsWith('image/')) {
+        setComprobante({ nombre: archivo.name, tipo: 'imagen', datos: await comprimirImagen(archivo, 1400) });
+      } else notificar.aviso('Sube el comprobante como foto o PDF.');
+    } catch { notificar.error('No se pudo leer el archivo.'); }
+  };
   const guardar = async (e) => {
     e.preventDefault();
     if (num(monto) <= 0) return notificar.aviso('Escribe el monto pagado.');
+    if (!comprobante && !(await confirmar({ titulo: '¿Registrar sin comprobante?', mensaje: 'El dropshipper no podrá ver la foto del pago. Puedes subirla ahora.', textoConfirmar: 'Registrar sin comprobante' }))) return;
+    setGuardando(true);
     try {
-      await addDoc(collection(db, 'pagos_drop'), { uid: socio.id, nombre: `${socio.nombre} ${socio.apellido}`, monto: num(monto), medio, nota: nota.trim(), fecha: serverTimestamp() });
-      notificar.exito('Pago registrado. Ya se descuenta de su saldo disponible.');
+      await addDoc(collection(db, 'pagos_drop'), { uid: socio.id, nombre: `${socio.nombre} ${socio.apellido}`, monto: num(monto), medio, nota: nota.trim(), ...(comprobante ? { comprobante } : {}), fecha: serverTimestamp() });
+      notificar.exito('Pago registrado. Ya se descuenta de su saldo disponible y le llega el aviso con el comprobante.');
       onClose();
     } catch { notificar.error('No se pudo registrar el pago.'); }
+    setGuardando(false);
   };
   return (
     <HojaModal titulo="Registrar pago al dropshipper" subtitulo={`${socio.nombre} ${socio.apellido} · disponible ${pesos(disponible)}`} icono={Wallet} onClose={onClose} zIndex="z-[60]"
-      pie={<button form="pago-drop" className="btn-primario w-full py-3">Registrar pago</button>}>
+      pie={<button form="pago-drop" disabled={guardando} className="btn-primario w-full py-3">{guardando ? 'Guardando…' : 'Registrar pago'}</button>}>
       <form id="pago-drop" onSubmit={guardar} className="space-y-4 p-5">
         <label className="block"><span className="etiqueta">Monto pagado</span><input value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, ''))} inputMode="numeric" className="campo" /></label>
         <label className="block"><span className="etiqueta">Medio</span><input value={medio} onChange={(e) => setMedio(e.target.value.toUpperCase())} className="campo" /></label>
         <label className="block"><span className="etiqueta">Nota (opcional)</span><input value={nota} onChange={(e) => setNota(e.target.value)} className="campo" /></label>
+        <div>
+          <span className="etiqueta">Comprobante del pago</span>
+          {comprobante ? (
+            <div className="flex items-center gap-3 rounded-2xl border-2 border-menta-200 bg-menta-50/60 p-2.5">
+              {comprobante.tipo === 'imagen' ? <img src={comprobante.datos} alt="" className="h-16 w-16 rounded-xl object-cover" /> : <FileText className="h-10 w-10 text-lavanda-500" />}
+              <span className="min-w-0 flex-1 truncate text-sm font-bold text-tinta">{comprobante.nombre || 'Comprobante'}</span>
+              <button type="button" onClick={() => setComprobante(null)} className="rounded-xl bg-white px-2.5 py-1.5 text-xs font-bold text-chicle-600 shadow-sm">Quitar</button>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-lavanda-200 py-4 text-sm font-bold text-lavanda-600">
+              <Upload className="h-4 w-4" /> Subir foto o PDF del comprobante
+              <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { elegir(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+          <p className="mt-1 text-[11px] text-tinta-300">El dropshipper lo verá en su billetera al tocar este pago.</p>
+        </div>
       </form>
     </HojaModal>
   );
@@ -175,7 +208,7 @@ function FichaSocio({ socio, precios, bonos }) {
         snaps.forEach((s) => s.docs.forEach((d) => mapa.set(d.id, { firebaseId: d.id, ...d.data() })));
         setPedidos([...mapa.values()].sort((a, b) => fechaDe(b) - fechaDe(a)));
       }).catch(() => setPedidos([]));
-    if (socio.dropshipper) return onSnapshot(query(collection(db, 'pagos_drop'), where('uid', '==', socio.id)), (s) => setPagos(s.docs.map((d) => d.data())));
+    if (socio.dropshipper) return onSnapshot(query(collection(db, 'pagos_drop'), where('uid', '==', socio.id)), (s) => setPagos(s.docs.map((d) => ({ id: d.id, ...d.data() }))));
     return undefined;
   }, [abierta, socio.id, socio.dropshipper]);
 
@@ -237,6 +270,21 @@ function FichaSocio({ socio, precios, bonos }) {
                   {banco.certificado?.datos && <button onClick={() => abrirArchivo(banco.certificado.datos)} className="btn-fantasma ml-auto py-1 text-xs"><Eye className="h-3.5 w-3.5" /> Ver certificado</button>}
                 </div>
               )}
+            </div>
+          )}
+          {socio.dropshipper && pagos.length > 0 && (
+            <div>
+              <p className="mb-1 text-xs font-bold uppercase tracking-wider text-tinta-300">Pagos realizados</p>
+              <ul className="divide-y divide-tinta-50 rounded-2xl border border-tinta-50 text-sm">
+                {[...pagos].sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0)).map((x) => (
+                  <li key={x.id} className="flex items-center gap-2 px-3 py-2">
+                    <span className="text-xs text-tinta-300">{x.fecha?.seconds ? new Date(x.fecha.seconds * 1000).toLocaleDateString('es-CO') : ''}</span>
+                    <span className="text-[10px] font-bold uppercase text-tinta-300">{x.medio}</span>
+                    {x.comprobante?.datos ? <button onClick={() => abrirArchivo(x.comprobante.datos)} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-lavanda-50 px-2 py-1 text-[11px] font-bold text-lavanda-600"><Receipt className="h-3.5 w-3.5" /> Comprobante</button> : <span className="ml-auto text-[11px] text-tinta-300">Sin comprobante</span>}
+                    <span className="w-24 text-right font-bold">{pesos(x.monto)}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           <div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { anunciarPanel } from '../../lib/presencia';
 import { Rocket, Search, Copy, Share2, Wallet, Clock, CheckCircle2, Store, Save, Banknote, FileText, Upload, X, Check, Minus } from 'lucide-react';
 import { useSesionCliente } from '../cliente/SesionCliente';
@@ -11,6 +12,7 @@ import { leerTiendaDrop, guardarTiendaDrop, limpiarSlug, leerPedidosDe, leerPago
 import { guardarPerfil } from '../../lib/clientes';
 import { formatearPrecio, precioProducto } from '../../lib/tienda';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import { abrirArchivo } from '../../lib/sociosComun';
 import HojaModal from '../ui/HojaModal';
 import { avisoSolicitudRetiro } from '../../lib/correos';
 
@@ -228,6 +230,38 @@ function MiTienda({ slug, catalogo, puedeCompartir, onCompletarBanco, dueno = ''
   );
 }
 
+/** Detalle de un pago de Cosmos al dropshipper, con su comprobante. */
+function DetallePago({ pago, onClose }) {
+  const c = pago.comprobante;
+  const fecha = pago.fecha?.seconds ? new Date(pago.fecha.seconds * 1000).toLocaleString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  return (
+    <HojaModal titulo="Pago recibido 💸" subtitulo={fecha} icono={Wallet} onClose={onClose} ancho="sm:max-w-md" zIndex="z-[70]"
+      pie={<button onClick={onClose} className="btn-primario w-full py-3">Listo</button>}>
+      <div className="space-y-4 p-5">
+        <div className="rounded-3xl bg-menta-50 p-4 text-center">
+          <p className="text-xs font-bold uppercase tracking-wider text-menta-600">Cosmos te consignó</p>
+          <p className="font-display text-4xl font-bold text-tinta">{formatearPrecio(pago.monto)}</p>
+          <p className="mt-1 text-sm text-tinta-500">{pago.medio || 'Pago'}</p>
+        </div>
+        {pago.nota && <p className="rounded-2xl bg-lavanda-50 px-4 py-3 text-sm text-tinta-600"><strong>Nota:</strong> {pago.nota}</p>}
+        <div>
+          <p className="etiqueta">Comprobante</p>
+          {!c?.datos ? <p className="rounded-2xl border-2 border-dashed border-tinta-100 py-6 text-center text-sm text-tinta-300">Este pago no tiene comprobante adjunto.</p>
+            : c.tipo === 'pdf' ? (
+              <button onClick={() => abrirArchivo(c.datos)} className="flex w-full items-center gap-3 rounded-2xl border-2 border-lavanda-100 p-4 text-left">
+                <FileText className="h-8 w-8 shrink-0 text-lavanda-500" /><span className="min-w-0 flex-1"><span className="block truncate font-bold text-tinta">{c.nombre || 'Comprobante.pdf'}</span><span className="text-xs text-tinta-400">Toca para abrir el PDF</span></span>
+              </button>
+            ) : (
+              <button onClick={() => abrirArchivo(c.datos)} className="block w-full overflow-hidden rounded-2xl border-2 border-tinta-50" aria-label="Abrir el comprobante en grande">
+                <img src={c.datos} alt="Comprobante del pago" className="max-h-[55vh] w-full object-contain bg-papel" />
+              </button>
+            )}
+        </div>
+      </div>
+    </HojaModal>
+  );
+}
+
 /** Alerta cute: falta el certificado bancario para poder retirar. */
 function AlertaCertificado({ sinCuenta, onSubir, onClose }) {
   return (
@@ -258,6 +292,7 @@ function AlertaCertificado({ sinCuenta, onSubir, onClose }) {
 
 function Billetera({ uid, precios, bono = 0, banco, perfil, onIrABanco }) {
   const [alerta, setAlerta] = useState(false);
+  const [pagoVer, setPagoVer] = useState(null);
   const [pidiendo, setPidiendo] = useState(false);
   const [pedidos, setPedidos] = useState(null);
   const [pagos, setPagos] = useState([]);
@@ -319,15 +354,26 @@ function Billetera({ uid, precios, bono = 0, banco, perfil, onIrABanco }) {
 
       {pagos.length > 0 && (
         <div className="mb-5 rounded-3xl border-2 border-tinta-50 bg-white p-4">
-          <p className="mb-2 font-display font-bold text-tinta">Pagos recibidos</p>
+          <p className="font-display font-bold text-tinta">Pagos recibidos</p>
+          <p className="mb-1 text-xs text-tinta-400">Toca un pago para ver el comprobante.</p>
           <ul className="divide-y divide-tinta-50 text-sm">
             {pagos.sort((a, b) => fechaDe({ fechaCreacion: b.fecha }) - fechaDe({ fechaCreacion: a.fecha })).map((x) => (
-              <li key={x.id} className="flex justify-between py-2"><span>{x.fecha?.seconds ? new Date(x.fecha.seconds * 1000).toLocaleDateString('es-CO') : ''} · {x.medio || 'Pago'}</span><strong>{formatearPrecio(x.monto)}</strong></li>
+              <li key={x.id}>
+                <button onClick={() => setPagoVer(x)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-menta-50 text-base">💸</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold text-tinta">{formatearPrecio(x.monto)}</span>
+                    <span className="block text-xs text-tinta-400">{x.fecha?.seconds ? new Date(x.fecha.seconds * 1000).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : ''} · {x.medio || 'Pago'}</span>
+                  </span>
+                  <span className={`shrink-0 rounded-xl px-2.5 py-1 text-xs font-bold ${x.comprobante?.datos ? 'bg-lavanda-50 text-lavanda-600' : 'text-tinta-300'}`}>{x.comprobante?.datos ? '🧾 Ver comprobante' : 'Ver'}</span>
+                </button>
+              </li>
             ))}
           </ul>
         </div>
       )}
 
+      {pagoVer && <DetallePago pago={pagoVer} onClose={() => setPagoVer(null)} />}
       {alerta && <AlertaCertificado sinCuenta={!banco?.completos} onClose={() => setAlerta(false)} onSubir={() => { setAlerta(false); onIrABanco?.(); }} />}
       <p className="mb-2 font-display font-bold text-tinta">Ventas de tu tienda</p>
       <ListaPedidos pedidos={conGanancia} vacio="Aún no hay ventas. ¡Comparte tu link! 🚀"
@@ -343,7 +389,9 @@ function Billetera({ uid, precios, bono = 0, banco, perfil, onIrABanco }) {
 function Contenido() {
   const { usuario, perfil, recargarPerfil } = useSesionCliente();
   const catalogo = useCatalogoSocio('dropshipping', usuario.uid);
-  const [vista, setVista] = useState(perfil?.tiendaSlug ? 'resumen' : 'tienda');
+  const [params, setParams] = useSearchParams();
+  const [vista, setVista] = useState(params.get('vista') || (perfil?.tiendaSlug ? 'resumen' : 'tienda'));
+  useEffect(() => { const v = params.get('vista'); if (v) { setVista(v); setParams({}, { replace: true }); } }, [params, setParams]);
   useEffect(() => { anunciarPanel(vista); }, [vista]);
   const banco = useDatosBancarios(usuario.uid);
   const slug = perfil?.tiendaSlug;
