@@ -160,7 +160,8 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
   const vista = modo;
   const [combos, setCombos] = useState([]);
   const [cargandoCombos, setCargandoCombos] = useState(true);
-  const [comboEditando, setComboEditando] = useState(() => (abrirNuevoCombo ? {} : null)); // null | {} | combo
+  // abrirNuevoCombo puede traer un combo armado en el simulador (sin id) para crearlo ya lleno
+  const [comboEditando, setComboEditando] = useState(() => (abrirNuevoCombo ? (typeof abrirNuevoCombo === 'object' ? abrirNuevoCombo : {}) : null)); // null | {} | combo
 
   // Carrito interno
   const [lineas, setLineas] = useState([]); // { clave, tipo, id, nombre, precio, cantidad, codigo?, componentes? }
@@ -449,7 +450,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
         </form>
       )}
 
-      {comboEditando && <FormularioCombo combo={comboEditando.id ? comboEditando : null} inventario={inventario} onClose={() => setComboEditando(null)} />}
+      {comboEditando && <FormularioCombo combo={comboEditando.id || comboEditando.productos ? comboEditando : null} inventario={inventario} onClose={() => setComboEditando(null)} />}
     </div>
   );
 }
