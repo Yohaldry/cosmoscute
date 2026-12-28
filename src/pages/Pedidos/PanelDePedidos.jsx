@@ -92,6 +92,32 @@ function ProcedenciaPedido({ pedido }) {
 const OCULTO = '🔒 Oculto';
 const ocultarContacto = (p) => ({ ...p, telefono: p.telefono ? OCULTO : '', correo: p.correo ? OCULTO : '', direccion: p.direccion ? OCULTO : '' });
 
+/** Enlace de WhatsApp al cliente del pedido (celulares de Colombia sin indicativo reciben el 57). */
+function enlaceWhatsApp(pedido) {
+  let n = String(pedido?.telefono || '').replace(/\D/g, '');
+  if (n.startsWith('00')) n = n.slice(2);
+  if (n.length === 10 && n.startsWith('3')) n = `57${n}`;
+  if (n.length < 10) return '';
+  const nombre = String(pedido.nombre || '').trim().split(' ')[0];
+  const nombreBonito = nombre ? nombre.charAt(0).toUpperCase() + nombre.slice(1).toLowerCase() : '';
+  const texto = `¡Hola${nombreBonito ? ` ${nombreBonito}` : ''}! 💜 Te escribimos de Cosmos Cute por tu pedido ${numeroDePedido(pedido)}.`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`;
+}
+
+function BotonWhatsApp({ pedido, grande = false }) {
+  const url = enlaceWhatsApp(pedido);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Escribir por WhatsApp a ${pedido.telefono}`}
+      className={grande
+        ? 'mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:brightness-95'
+        : 'flex-1 bg-[#25D366] hover:brightness-95 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate'}>
+      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3Z"/></svg>
+      <span className="truncate">WhatsApp</span>
+    </a>
+  );
+}
+
 export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido }) => {
   // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
   const { esAdmin } = useSesionActual();
@@ -834,6 +860,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         >
                           <span>👁️</span> <span className="truncate">Ver más</span>
                         </button>
+                        {esAdmin && <BotonWhatsApp pedido={pedido} />}
                         {faltaBingo && !esVentaDirecta && (
                           <button onClick={jugarBingo} className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate" title="Jugar Bingo con los datos de este cliente">
                             <span>🎮</span> <span className="truncate">Bingo</span>
@@ -1266,6 +1293,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                   <div>
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Teléfono:</span>
                     <span className="font-bold text-tinta">{pedidoSeleccionado.telefono}</span>
+                    {esAdmin && <div><BotonWhatsApp pedido={pedidoSeleccionado} grande /></div>}
                   </div>
                   <div className="col-span-2">
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Correo Electrónico:</span>
