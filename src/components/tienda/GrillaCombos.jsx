@@ -74,42 +74,43 @@ export default function GrillaCombos({ combos, carrusel = false }) {
   const [viendo, setViendo] = useState(null);
   return (
     <>
-    <div className={carrusel ? 'no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'}>
+    {/* En el celular: 3 columnas compactas; en pantallas grandes, tarjetas completas */}
+    <div className={`grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 ${carrusel ? 'pb-2' : ''}`}>
       {combos.map((c, i) => {
         const agotado = c.disponibles <= 0;
         return (
-          <article key={c.id} className={`relative flex ${carrusel ? 'w-[82%] shrink-0 snap-start sm:w-auto' : ''} flex-col overflow-hidden rounded-4xl border-2 border-tinta bg-white shadow-sticker animate-fade-up ${agotado ? 'opacity-70 grayscale' : ''}`} style={{ animationDelay: `${i * 70}ms` }}>
-            <button type="button" onClick={() => setViendo(c)} className="relative block aspect-[16/10] overflow-hidden bg-lavanda-100 text-left" aria-label={`Ver todo lo que trae ${c.titulo}`}>
+          <article key={c.id} className={`relative flex min-w-0 flex-col overflow-hidden rounded-2xl border-2 border-tinta bg-white shadow-sticker-sm animate-fade-up sm:rounded-4xl sm:shadow-sticker ${agotado ? 'opacity-70 grayscale' : ''}`} style={{ animationDelay: `${i * 70}ms` }}>
+            <button type="button" onClick={() => setViendo(c)} className="relative block aspect-square overflow-hidden bg-lavanda-100 text-left sm:aspect-[16/10]" aria-label={`Ver todo lo que trae ${c.titulo}`}>
               <FotoCombo c={c} />
               {c.ahorro > 0 && !agotado && (
-                <span className="absolute right-3 top-3 rotate-6 rounded-2xl border-2 border-tinta bg-limon-300 px-3 py-1.5 text-center font-display text-xs font-bold leading-tight text-tinta shadow-sticker-sm">
-                  Ahorras<br /><span className="text-base">{c.ahorro}%</span>
+                <span className="absolute right-1 top-1 rotate-6 rounded-lg border border-tinta bg-limon-300 px-1 py-0.5 text-center font-display text-[9px] font-bold leading-tight text-tinta sm:right-3 sm:top-3 sm:rounded-2xl sm:border-2 sm:px-3 sm:py-1.5 sm:text-xs sm:shadow-sticker-sm">
+                  <span className="hidden sm:inline">Ahorras<br /></span><span className="sm:text-base">-{c.ahorro}%</span>
                 </span>
               )}
               {agotado && (
-                <span className="absolute left-3 top-3 rounded-2xl border-2 border-tinta bg-white px-3 py-1 font-display text-xs font-bold text-tinta shadow-sticker-sm">Agotado</span>
+                <span className="absolute left-1 top-1 rounded-lg border border-tinta bg-white px-1.5 py-0.5 font-display text-[9px] font-bold text-tinta sm:left-3 sm:top-3 sm:rounded-2xl sm:border-2 sm:px-3 sm:py-1 sm:text-xs sm:shadow-sticker-sm">Agotado</span>
               )}
               {!agotado && c.disponibles <= 3 && (
-                <span className="absolute left-3 top-3 rounded-2xl border-2 border-tinta bg-chicle-300 px-3 py-1 font-display text-xs font-bold text-tinta shadow-sticker-sm">¡{c.disponibles === 1 ? 'Queda 1' : `Quedan ${c.disponibles}`}!</span>
+                <span className="absolute left-1 top-1 rounded-lg border border-tinta bg-chicle-300 px-1.5 py-0.5 font-display text-[9px] font-bold text-tinta sm:left-3 sm:top-3 sm:rounded-2xl sm:border-2 sm:px-3 sm:py-1 sm:text-xs sm:shadow-sticker-sm">¡{c.disponibles === 1 ? 'Queda 1' : `Quedan ${c.disponibles}`}!</span>
               )}
             </button>
-            <div className="flex flex-1 flex-col p-4">
-              <h3 className="font-display text-lg font-semibold text-tinta">{c.titulo}</h3>
-              {c.descripcion && <p className="mt-1 text-sm text-tinta-400">{c.descripcion}</p>}
+            <div className="flex flex-1 flex-col p-2 sm:p-4">
+              <h3 className="line-clamp-2 font-display text-[11px] font-semibold leading-tight text-tinta sm:line-clamp-none sm:text-lg">{c.titulo}</h3>
+              {c.descripcion && <p className="mt-0.5 line-clamp-1 text-[10px] leading-tight text-tinta-400 sm:mt-1 sm:line-clamp-none sm:text-sm">{c.descripcion}</p>}
               {c.incluidos.length > 0 && (
-                <ul className="mt-2 flex flex-wrap gap-1.5">
+                <ul className="mt-2 hidden flex-wrap gap-1.5 sm:flex">
                   {c.incluidos.slice(0, 6).map((p, j) => <li key={j} className="chip bg-papel-100 text-tinta-500">✓ {p}</li>)}
                   {c.incluidos.length > 6 && <li><button type="button" onClick={() => setViendo(c)} className="chip bg-lavanda-100 font-bold text-lavanda-600">+{c.incluidos.length - 6} más</button></li>}
                 </ul>
               )}
-              <button type="button" onClick={() => setViendo(c)} className="mt-3 inline-flex items-center gap-1.5 self-start text-sm font-bold text-lavanda-600 underline-offset-2 hover:underline"><Eye className="h-4 w-4" /> Ver todo lo que trae</button>
-              <div className="mt-auto flex items-center justify-between pt-4">
-                <span className="font-display text-2xl font-bold text-tinta">{formatearPrecio(c.precio)}</span>
+              <button type="button" onClick={() => setViendo(c)} className="mt-1 inline-flex items-center gap-1 self-start text-[10px] font-bold text-lavanda-600 underline-offset-2 hover:underline sm:mt-3 sm:gap-1.5 sm:text-sm"><Eye className="h-3 w-3 sm:h-4 sm:w-4" /> <span className="sm:hidden">Ver qué trae</span><span className="hidden sm:inline">Ver todo lo que trae</span></button>
+              <div className="mt-auto flex flex-col gap-1.5 pt-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-4">
+                <span className="font-display text-sm font-bold text-tinta sm:text-2xl">{formatearPrecio(c.precio)}</span>
                 {agotado ? (
-                  <span className="rounded-2xl bg-papel-100 px-3 py-2 text-sm font-bold text-tinta-400">Agotado</span>
+                  <span className="rounded-xl bg-papel-100 px-2 py-1 text-center text-[10px] font-bold text-tinta-400 sm:rounded-2xl sm:px-3 sm:py-2 sm:text-sm">Agotado</span>
                 ) : (
-                  <button onClick={() => addToCart(comboParaCarrito(c))} className="btn-primario">
-                    <Plus className="h-4 w-4" /> Agregar
+                  <button onClick={() => addToCart(comboParaCarrito(c))} className="btn-primario gap-1 px-2 py-1.5 text-[11px] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm" aria-label={`Agregar ${c.titulo}`}>
+                    <Plus className="h-3 w-3 sm:h-4 sm:w-4" /> Agregar
                   </button>
                 )}
               </div>
