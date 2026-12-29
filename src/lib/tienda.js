@@ -120,6 +120,9 @@ export const obtenerCombos = () =>
           imagen: c.imagen || '',
           fotos: productos.map((x) => x.producto?.img || x.producto?.img1).filter(Boolean).slice(0, 4),
           incluidos: productos.map((x) => `${x.cantidad > 1 ? `${x.cantidad}× ` : ''}${x.nombre}`),
+          // Para el detalle "Ver más": cada producto con su foto y su precio por separado
+          detalle: productos.map((x) => ({ id: x.id, nombre: x.producto?.nombre || x.nombre, cantidad: x.cantidad, img: x.producto?.img || x.producto?.img1 || '', precio: precioProducto(x.producto || {}).precio })),
+          precioNormal: normal,
           ahorro: normal > precio && precio > 0 ? Math.round((1 - precio / normal) * 100) : 0,
           disponibles,
           componentes: productos.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad })),
