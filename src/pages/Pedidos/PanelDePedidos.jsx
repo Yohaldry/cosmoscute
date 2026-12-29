@@ -105,9 +105,49 @@ function enlaceWhatsApp(pedido) {
   return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`;
 }
 
-function BotonWhatsApp({ pedido, grande = false }) {
+/** Enlace de Waze a la dirección del pedido (solo domicilios: no en recogida ni en envío por transportadora). */
+function enlaceWaze(pedido) {
+  const dir = String(pedido?.direccion || '').trim();
+  if (!dir || /recoge/i.test(dir) || ['tienda', 'recogida', 'nacional'].includes(pedido?.tipoEntrega)) return '';
+  const partes = [dir, pedido.barrio, pedido.ciudad || 'Bogotá', 'Colombia']
+    .map((x) => String(x || '').trim()).filter((x) => x && !/recoge|sin barrio/i.test(x));
+  return `https://waze.com/ul?q=${encodeURIComponent(partes.join(', '))}&navigate=yes`;
+}
+
+function IconoWaze({ className }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M12.2 2.5c-4.9 0-8.6 3.6-8.6 8.1 0 1.4-.4 2.7-1.7 3.3a.6.6 0 0 0 0 1.1c1.4.7 2.9 1.4 4.3 1.7a2.3 2.3 0 0 0 4.4 1h3.5a2.3 2.3 0 0 0 4.4-.6c2.3-1.3 3.9-3.8 3.9-6.5 0-4.5-4-8.1-10.2-8.1Zm-2.3 6.1a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm5.2 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm-5.6 3.7c.2-.3.6-.4.9-.2 1 .7 2.6.7 3.6 0 .3-.2.7-.1.9.2.2.3.1.7-.2.9a4.5 4.5 0 0 1-5 0 .6.6 0 0 1-.2-.9Z" />
+    </svg>
+  );
+}
+
+function BotonWaze({ pedido, grande = false, soloIcono = false }) {
+  const url = enlaceWaze(pedido);
+  if (!url) return null;
+  if (soloIcono) return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title="Abrir la dirección en Waze" aria-label="Abrir en Waze"
+      className="w-8 h-8 rounded-xl bg-[#33CCFF] text-white flex items-center justify-center shadow-2xs"><IconoWaze className="h-4 w-4" /></a>
+  );
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title="Abrir la dirección en Waze"
+      className={grande
+        ? 'mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[#33CCFF] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:brightness-95'
+        : 'flex-1 bg-[#33CCFF] hover:brightness-95 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate'}>
+      <IconoWaze className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Waze</span>
+    </a>
+  );
+}
+
+function BotonWhatsApp({ pedido, grande = false, soloIcono = false }) {
   const url = enlaceWhatsApp(pedido);
   if (!url) return null;
+  if (soloIcono) return (
+    <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Escribir por WhatsApp a ${pedido.telefono}`} aria-label="Escribir por WhatsApp"
+      className="w-8 h-8 rounded-xl bg-[#25D366] text-white flex items-center justify-center shadow-2xs">
+      <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm4.5 12.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3Z"/></svg>
+    </a>
+  );
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={`Escribir por WhatsApp a ${pedido.telefono}`}
       className={grande
@@ -775,6 +815,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       >
                         👁️
                       </button>
+                      {esAdmin && <BotonWhatsApp pedido={pedido} soloIcono />}
+                      {esAdmin && <BotonWaze pedido={pedido} soloIcono />}
 
                       {faltaBingo && !esVentaDirecta && (
                         <button onClick={jugarBingo} className="w-8 h-8 rounded-xl bg-menta-50 hover:bg-menta-100 text-menta-600 border border-menta-100 flex items-center justify-center text-xs shadow-2xs transition-all" title="Bingo" aria-label="Bingo">🎮</button>
@@ -888,6 +930,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                           <span>👁️</span> <span className="truncate">Ver más</span>
                         </button>
                         {esAdmin && <BotonWhatsApp pedido={pedido} />}
+                        {esAdmin && <BotonWaze pedido={pedido} />}
                         {faltaBingo && !esVentaDirecta && (
                           <button onClick={jugarBingo} className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate" title="Jugar Bingo con los datos de este cliente">
                             <span>🎮</span> <span className="truncate">Bingo</span>
@@ -1333,6 +1376,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                   <div>
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">Dirección:</span>
                     <span className="font-bold text-tinta">{pedidoSeleccionado.direccion}</span>
+                    {esAdmin && <div><BotonWaze pedido={pedidoSeleccionado} grande /></div>}
                   </div>
                   <div>
                     <span className="text-tinta-300 block text-xs sm:text-[11px]">{pedidoSeleccionado.localidad ? 'Localidad:' : 'Barrio:'}</span>
