@@ -346,8 +346,8 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
           {/* Productos y combos */}
           <section className="min-w-0 space-y-4">
             <div>
-              <p className="etiqueta">1 · Agrega productos del inventario</p>
-              <BuscadorInventario inventario={inventario} onElegir={agregarProducto} />
+              <p className="etiqueta">1 · Agrega productos o combos</p>
+              <BuscadorInventario inventario={inventario} onElegir={agregarProducto} combos={combosActivos} onElegirCombo={agregarCombo} placeholder="Buscar producto, código o combo…" />
             </div>
             {combosActivos.length > 0 && (
               <div>
