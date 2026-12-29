@@ -1,5 +1,6 @@
 // Datos y utilidades compartidas de la tienda pública.
-import { collection, getDocs, query, where } from 'firebase/firestore/lite';
+import { collection, getDocs, getDoc, doc, query, where } from 'firebase/firestore/lite';
+import { DOC_MEDIOS_PAGO, mediosPublicos, normalizarMedios } from './mediosPago';
 import { db, consultaCacheada } from '../firebaseTienda';
 
 export const WHATSAPP_NUMERO = '573026158662';
@@ -157,3 +158,11 @@ export const emojiCategoria = (nombre = '') => {
   const n = nombre.toUpperCase();
   return (EMOJIS.find(([clave]) => n.includes(clave)) || [null, '⭐'])[1];
 };
+
+/** Medios de pago publicados (activos), con el mensaje general. */
+export const obtenerMediosPago = () =>
+  consultaCacheada('medios-pago', async () => {
+    const snap = await getDoc(doc(db, ...DOC_MEDIOS_PAGO));
+    const datos = snap.exists() ? snap.data() : {};
+    return { mensaje: normalizarMedios(datos).mensaje, metodos: mediosPublicos(datos) };
+  });

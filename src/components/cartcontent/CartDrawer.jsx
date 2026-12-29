@@ -14,6 +14,8 @@ import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
 import { formatearPrecio, disponiblesDe, disponiblesColor } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
 import { correosListos, correosPedidoNuevo, correoPedidoAnterior, SITIO } from '../../lib/correos';
+import TarjetasMediosPago from '../tienda/TarjetasMediosPago';
+import { useMediosPago, MENSAJE_POR_DEFECTO } from '../tienda/PaginaMediosPago';
 
 
 const initialFormData = {
@@ -39,6 +41,19 @@ function Campo({ etiqueta, className = '', ...props }) {
       <span className="etiqueta">{etiqueta}</span>
       <input {...props} className="campo uppercase placeholder:normal-case" />
     </label>
+  );
+}
+
+/** Medios de pago al terminar el pedido (los que se publican desde el admin). */
+function PagosDelPedido() {
+  const datos = useMediosPago();
+  if (!datos?.metodos?.length) return null;
+  return (
+    <div className="mt-6 w-full max-w-sm text-left">
+      <p className="mb-2 text-center font-display text-base font-bold text-tinta">💳 Así puedes pagar</p>
+      <TarjetasMediosPago metodos={datos.metodos} compacto />
+      <p className="mt-2.5 rounded-2xl bg-menta-50 px-3 py-2 text-xs text-tinta-600">{datos.mensaje || MENSAJE_POR_DEFECTO}</p>
+    </div>
   );
 }
 
@@ -366,12 +381,13 @@ export default function CartDrawer() {
 
         {/* Éxito */}
         {successAlert ? (
-          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center animate-zoom-in">
+          <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-10 text-center animate-zoom-in [&>*:first-child]:mt-auto [&>*:last-child]:mb-auto">
             <span className="grid h-20 w-20 place-items-center rounded-3xl border-2 border-tinta bg-menta-200 shadow-sticker animate-float"><PartyPopper className="h-9 w-9 text-tinta" /></span>
             <h3 className="mt-5 font-display text-2xl font-bold text-tinta">¡Pedido recibido! 🎉</h3>
             <p className="mt-2 max-w-xs text-sm leading-relaxed text-tinta-500">
-              Te enviamos un correo con el detalle de tu pedido. Muy pronto te contactaremos por WhatsApp para coordinar el pago y la entrega. 💌
+              Te enviamos un correo con el detalle de tu pedido. Muy pronto te contactaremos por WhatsApp para coordinar la entrega. 💌
             </p>
+            <PagosDelPedido />
             <button type="button" onClick={handleCloseSuccess} className="btn-primario mt-6 w-full max-w-xs py-3.5">Seguir comprando</button>
           </div>
         ) : !showCheckoutForm ? (
