@@ -18,6 +18,7 @@ const ENLACES = [
   { to: '/categorias', texto: 'Categorías' },
   { to: '/categoria/PROMOCIONES', texto: 'Promociones' },
   { to: '/categoria/COMBOS', texto: 'Combos' },
+  { to: '/medios-de-pago', texto: 'Medios de pago' },
 ];
 
 /* Barra de anuncios que se desplaza */

@@ -8,7 +8,7 @@ import Logo from "../components/ui/Logo";
 import { CieloEstrellado } from "../components/ui/Cosmos";
 import {
   Package, ClipboardList, ArrowLeftRight, BarChart3, Image as ImageIcon, ShoppingBag,
-  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, ClipboardCheck, Calculator, Wallet, ShieldCheck, Crown, Handshake,
+  LogOut, ChevronsLeft, ChevronsRight, Tags, X, Search, Pencil, Trash2, Camera, Store, Plus, AlertTriangle, Gift, ClipboardCheck, Calculator, CreditCard, Wallet, ShieldCheck, Crown, Handshake,
 } from "lucide-react";
 import { useSesionPanel, SesionContext, seccionPermitida, puedeRol } from "../lib/auth";
 import PantallaAcceso from "./acceso/PantallaAcceso";
@@ -27,6 +27,7 @@ const MigrarImagenes = lazyConReintento(() => import("./MigrarImagenes"));
 const Equipo = lazyConReintento(() => import('./equipo/Equipo'));
 const Socios = lazyConReintento(() => import('./socios/Socios'));
 const SimuladorCombos = lazyConReintento(() => import('./inventario/SimuladorCombos'));
+const MediosPago = lazyConReintento(() => import('./mediospago/MediosPago'));
 
 const CargandoPestana = () => (
   <div className="flex flex-1 flex-col gap-3 p-4">
@@ -45,6 +46,7 @@ const PESTANAS = [
   { id: "pedidos", titulo: "Pedidos", corto: "Pedidos", icono: ShoppingBag, tono: "bg-durazno-100 text-durazno-500" },
   { id: "socios", titulo: "Mayoristas y dropshipping", corto: "Socios", icono: Handshake, tono: "bg-durazno-100 text-durazno-500" },
   { id: "caja", titulo: "Caja y finanzas", corto: "Caja", icono: Wallet, tono: "bg-menta-100 text-menta-600" },
+  { id: "medios-pago", titulo: "Medios de pago", corto: "Pagos", icono: CreditCard, tono: "bg-chicle-100 text-chicle-700" },
   { id: "banners-promociones", titulo: "Efectos de temporada", corto: "Efectos", icono: ImageIcon, tono: "bg-limon-200 text-tinta" },
   { id: "estadisticas", titulo: "Estadísticas y visitas", corto: "Stats", icono: BarChart3, tono: "bg-cielo-100 text-cielo-400" },
   { id: "equipo", titulo: "Equipo y seguridad", corto: "Equipo", icono: ShieldCheck, tono: "bg-durazno-100 text-durazno-500" },
@@ -529,6 +531,7 @@ function PanelAdmin({ sesion }) {
               {activeTab === "movimientos" && <Movimientos />}
               {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
               {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
+              {activeTab === "medios-pago" && esAdmin && <MediosPago />}
               {activeTab === "banners-promociones" && esAdmin && <CalendarioEfectos />}
               {activeTab === "pedidos" && (creandoPedido ? (
                 <PedidosInternos inventario={inventario} modo="pedido" onVolver={() => setCreandoPedido(false)} onCreado={() => setCreandoPedido(false)} />
