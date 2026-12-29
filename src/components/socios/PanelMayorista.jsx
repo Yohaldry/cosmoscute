@@ -58,7 +58,7 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         mayoristaUid: uid,
         clienteFoto: perfil.foto || '',
       };
-      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido, { reservar: true });
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido, { porAprobar: true });
       correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l, i) => ({ ...l, imagen: lineas[i].p.imagen || lineas[i].p.img || '' })) }, {
         socio: {
           nombre: `${perfil.nombre || ''} ${perfil.apellido || ''}`.trim(), telefono: perfil.telefono, correo: perfil.correo,

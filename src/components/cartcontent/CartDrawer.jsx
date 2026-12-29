@@ -256,7 +256,7 @@ export default function CartDrawer() {
     };
 
     try {
-      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden, { reservar: true });
+      const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, nuevaOrden, { porAprobar: true });
       guardarClienteTienda(formData.telefono, {
         nombre: formData.nombre, apellido: formData.apellido, correo: formData.correo,
         direccion: tipoEntrega === 'tienda' ? null : { tipo: tipoEntrega, direccion: formData.direccion, ...(tipoEntrega === 'envio' ? { localidad: formData.localidad, ciudad: 'Bogotá' } : { ciudad: formData.ciudad }) },

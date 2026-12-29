@@ -46,7 +46,7 @@ export const ESTADOS_COMPRA = ['PENDIENTE', 'RECIBIDO', 'CANCELADO'];
 // Estados de pedido: recibido → despachado (Enviado) → entregado; o cancelado / devuelto.
 // 'pagado' y 'enviado' son estados antiguos: pagado = cobrado sin enviar, enviado = entregado.
 const ESTADOS_COBRADOS = ['entregado', 'enviado', 'pagado'];
-const ESTADOS_POR_COBRAR = ['recibido', 'pendiente'];
+const ESTADOS_POR_COBRAR = ['por_aprobar', 'recibido', 'pendiente'];
 
 export const num = (v) => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
