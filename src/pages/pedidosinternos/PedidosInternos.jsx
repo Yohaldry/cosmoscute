@@ -193,7 +193,9 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
   });
 
   const subtotal = lineas.reduce((a, l) => a + num(l.precio) * l.cantidad, 0);
+  // Envío nacional: lo cobra la transportadora (igual que en la tienda), por eso no suma costo
   const envio = tipoEntrega === 'envio' ? num(costoEnvio) : 0;
+  const conDireccion = tipoEntrega !== 'tienda';
   const total = subtotal + envio;
 
   // Unidades que necesita el pedido por producto (sueltos + combos) para avisar si falta stock
@@ -230,14 +232,15 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
       fecha: new Date().toLocaleDateString('es-CO'),
       // Fuera de Bogotá va por transportadora: al enviarlo se pide la foto de la guía
       tipoEntrega: tipoEntrega === 'envio' && cliente.ciudad && !/bogot/i.test(cliente.ciudad) ? 'nacional' : tipoEntrega,
+      ...(tipoEntrega === 'nacional' ? { envioPorTransportadora: true } : {}),
       costoEnvio: envio,
       nombre: cliente.nombre,
       apellido: cliente.apellido,
       telefono: cliente.telefono,
       correo: cliente.correo,
-      direccion: tipoEntrega === 'envio' ? cliente.direccion : 'RECOGE EN TIENDA',
-      barrio: tipoEntrega === 'envio' ? cliente.barrio : 'RECOGE EN TIENDA',
-      ciudad: tipoEntrega === 'envio' ? cliente.ciudad : 'RECOGE EN TIENDA',
+      direccion: conDireccion ? cliente.direccion : 'RECOGE EN TIENDA',
+      barrio: conDireccion ? (cliente.barrio || (tipoEntrega === 'nacional' ? cliente.ciudad : '')) : 'RECOGE EN TIENDA',
+      ciudad: conDireccion ? (cliente.ciudad || (tipoEntrega === 'envio' ? 'BOGOTÁ' : '')) : 'RECOGE EN TIENDA',
       quienrecibe: cliente.quienrecibe,
       categoria: cliente.categoria || 'PEDIDO INTERNO',
       productos: lineas.map((l) => (l.tipo === 'combo'
@@ -403,13 +406,17 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
           <section className="min-w-0 space-y-4 lg:sticky lg:top-0 lg:self-start">
             <div>
               <p className="etiqueta">2 · Entrega</p>
-              <div className="grid grid-cols-2 gap-2">
-                {[['envio', 'Domicilio', Truck], ['tienda', 'Recoger', Store]].map(([id, texto, Icono]) => (
-                  <button key={id} type="button" onClick={() => setTipoEntrega(id)} className={`flex items-center gap-2 rounded-2xl border-2 p-2.5 text-sm font-bold transition ${tipoEntrega === id ? 'border-tinta bg-lavanda-50 text-tinta shadow-sticker-sm' : 'border-tinta-100 text-tinta-500 hover:border-tinta-300'}`}>
-                    <Icono className="h-4 w-4 text-lavanda-500" /> {texto}
+              <div className="grid grid-cols-3 gap-2">
+                {[['envio', 'Domicilio', Truck, 'Bogotá'], ['nacional', 'Nacional', Package, 'Transportadora'], ['tienda', 'Recoger', Store, 'En tienda']].map(([id, texto, Icono, sub]) => (
+                  <button key={id} type="button" onClick={() => setTipoEntrega(id)} className={`flex flex-col items-center gap-0.5 rounded-2xl border-2 px-1.5 py-2 text-center text-sm font-bold leading-tight transition sm:flex-row sm:gap-2 sm:p-2.5 sm:text-left ${tipoEntrega === id ? 'border-tinta bg-lavanda-50 text-tinta shadow-sticker-sm' : 'border-tinta-100 text-tinta-500 hover:border-tinta-300'}`}>
+                    <Icono className="h-4 w-4 shrink-0 text-lavanda-500" />
+                    <span>{texto}<span className="block text-[10px] font-semibold text-tinta-300">{sub}</span></span>
                   </button>
                 ))}
               </div>
+              {tipoEntrega === 'nacional' && (
+                <p className="mt-2 rounded-2xl bg-cielo-100 px-3 py-2 text-xs text-tinta-600">📦 Envío por transportadora a cualquier ciudad de Colombia. El envío lo cobra la transportadora al cliente; al marcarlo como enviado se pide la foto de la guía.</p>
+              )}
               {tipoEntrega === 'envio' && (
                 <label className="mt-2 block"><span className="etiqueta">Costo del domicilio</span><input type="number" min="0" value={costoEnvio} onChange={(e) => setCostoEnvio(e.target.value)} className="campo" /></label>
               )}
@@ -425,7 +432,8 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
                   if (d.correo) nuevo.correo = d.correo;
                   return nuevo;
                 });
-                if (d.direccion) setTipoEntrega('envio');
+                // Con dirección: fuera de Bogotá va por transportadora, en Bogotá a domicilio
+                if (d.direccion) setTipoEntrega(d.ciudad && !/bogot/i.test(d.ciudad) ? 'nacional' : 'envio');
               }} />
               <div className="grid grid-cols-2 gap-3">
                 <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" />
@@ -435,12 +443,12 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
                 <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Teléfono" name="telefono" type="tel" inputMode="tel" placeholder="3001234567" />
                 <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Correo" name="correo" type="email" placeholder="opcional" />
               </div>
-              {tipoEntrega === 'envio' && (
+              {conDireccion && (
                 <>
                   <CampoDireccion etiqueta="Dirección *" name="direccion" required placeholder="Ej. Calle 23 #23-09" value={cliente.direccion} onChange={cambiarCliente} ciudad={cliente.ciudad} onElegir={(d) => setCliente((f) => ({ ...f, direccion: d.direccion, barrio: d.barrio || f.barrio, ciudad: d.ciudad || f.ciudad }))} />
                   <div className="grid grid-cols-2 gap-3">
                     <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Barrio" name="barrio" placeholder="Ej. Rosales" />
-                    <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Ciudad" name="ciudad" placeholder="Ej. Cúcuta" />
+                    <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta={tipoEntrega === 'nacional' ? 'Ciudad *' : 'Ciudad'} name="ciudad" required={tipoEntrega === 'nacional'} placeholder={tipoEntrega === 'nacional' ? 'Ej. Medellín' : 'Bogotá'} />
                   </div>
                 </>
               )}
@@ -452,7 +460,9 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
 
             <div className="space-y-1.5 rounded-3xl border-2 border-tinta bg-papel p-4 text-sm shadow-sticker-sm">
               <div className="flex justify-between text-tinta-500"><span>Subtotal</span><span className="font-bold">{pesos(subtotal)}</span></div>
-              <div className="flex justify-between text-tinta-500"><span>Domicilio <span className="text-[11px] text-tinta-300">(no suma a estadísticas)</span></span><span className="font-bold">{envio ? pesos(envio) : 'Gratis'}</span></div>
+              {tipoEntrega === 'nacional'
+                ? <div className="flex justify-between text-tinta-500"><span>Envío nacional</span><span className="font-bold">Lo cobra la transportadora</span></div>
+                : <div className="flex justify-between text-tinta-500"><span>Domicilio <span className="text-[11px] text-tinta-300">(no suma a estadísticas)</span></span><span className="font-bold">{envio ? pesos(envio) : 'Gratis'}</span></div>}
               <div className="flex items-end justify-between border-t border-tinta-100 pt-2"><span className="font-display font-semibold text-tinta">Total</span><span className="font-display text-2xl font-bold text-tinta">{pesos(total)}</span></div>
               <button type="submit" disabled={enviando || !lineas.length} className="btn-primario mt-2 w-full py-3.5 text-base">{enviando ? 'Creando pedido…' : 'Crear pedido interno'}</button>
               <p className="text-center text-[11px] text-tinta-300">Aparecerá en Pedidos › Recibidos con la etiqueta “Interno”.</p>
