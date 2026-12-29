@@ -45,56 +45,70 @@ export function reservasColorDe(productos = []) {
 }
 
 /**
+ * Dentro de una transacción, revisa si alcanzan las unidades libres (stock − apartado) de cada
+ * producto y color, y calcula cómo queda lo apartado si se aparta este pedido.
+ * @returns { ids, nuevos, faltantes }
+ */
+async function revisarUnidades(tx, db, doc, reservas, porColor) {
+  const ids = Object.keys(reservas);
+  const productos = await Promise.all(ids.map((id) => tx.get(doc(db, 'inventario', id))));
+  const faltantes = [];
+  const nuevos = productos.map((ps, i) => {
+    const datosP = ps.exists() ? ps.data() : {};
+    const stock = Number(datosP.udisponibles ?? datosP.stock ?? 0) || 0;
+    const reservado = Number(datosP.reservado) || 0;
+    const disponibles = Math.max(0, stock - reservado);
+    if (!ps.exists() || reservas[ids[i]] > disponibles) {
+      faltantes.push({ id: ids[i], nombre: datosP.nombre || 'Producto', disponibles: ps.exists() ? disponibles : 0 });
+    }
+    // Cada color tiene sus propias unidades: se revisa y se aparta color por color
+    const colores = porColor[ids[i]];
+    if (!colores) return { reservado: reservado + reservas[ids[i]] };
+    const apartados = { ...(datosP.reservadoColores || {}) };
+    Object.entries(colores).forEach(([color, n]) => {
+      const c = (datosP.colores || []).find((x) => x?.nombre === color);
+      const libres = Math.max(0, (Number(c?.udisponibles) || 0) - (Number(apartados[color]) || 0));
+      if (!c || n > libres) faltantes.push({ id: ids[i], color, nombre: `${datosP.nombre || 'Producto'} · ${color}`, disponibles: c ? libres : 0 });
+      apartados[color] = (Number(apartados[color]) || 0) + n;
+    });
+    return { reservado: reservado + reservas[ids[i]], reservadoColores: apartados };
+  });
+  return { ids, nuevos, faltantes };
+}
+
+/**
  * Crea el pedido reservando el siguiente número en una sola operación.
- * Con `reservar`, en la misma operación aparta las unidades de cada producto
- * (campo `reservado` del inventario). Si algún producto ya no alcanza, no crea
- * nada y lanza ErrorAgotado: así dos clientes no pueden llevarse la misma unidad.
+ * - `reservar`: en la misma operación aparta las unidades de cada producto (campo `reservado`).
+ * - `porAprobar`: revisa que haya unidades libres pero NO las aparta; el pedido queda
+ *   "por_aprobar" y las unidades se apartan cuando el admin lo aprueba (aprobarPedido).
+ * En los dos casos, si algún producto ya no alcanza, no crea nada y lanza ErrorAgotado.
  * @param sdk { runTransaction, doc, collection, addDoc } del SDK que use quien llama
  * @returns { id, numero }
  */
-export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } = {}) {
+export async function crearPedidoNumerado(db, sdk, datos, { reservar = false, porAprobar = false } = {}) {
   const { runTransaction, doc, collection, addDoc } = sdk;
   const refContador = doc(db, 'contadores_codigos', 'pedidos');
   const refPedido = doc(collection(db, 'pedidos'));
-  const reservas = reservar ? reservasDe(datos.productos) : {};
-  const ids = Object.keys(reservas);
-  const porColor = reservar ? reservasColorDe(datos.productos) : {};
+  const revisar = reservar || porAprobar;
+  const reservas = revisar ? reservasDe(datos.productos) : {};
+  const porColor = revisar ? reservasColorDe(datos.productos) : {};
+  const apartar = reservar && !porAprobar;
+  const final = porAprobar ? { ...datos, estado: 'por_aprobar' } : datos;
   try {
     const n = await runTransaction(db, async (tx) => {
       const snap = await tx.get(refContador);
-      const productos = await Promise.all(ids.map((id) => tx.get(doc(db, 'inventario', id))));
-      const faltantes = [];
-      const nuevos = productos.map((ps, i) => {
-        const datosP = ps.exists() ? ps.data() : {};
-        const stock = Number(datosP.udisponibles ?? datosP.stock ?? 0) || 0;
-        const reservado = Number(datosP.reservado) || 0;
-        const disponibles = Math.max(0, stock - reservado);
-        if (!ps.exists() || reservas[ids[i]] > disponibles) {
-          faltantes.push({ id: ids[i], nombre: datosP.nombre || 'Producto', disponibles: ps.exists() ? disponibles : 0 });
-        }
-        // Cada color tiene sus propias unidades: se revisa y se aparta color por color
-        const colores = porColor[ids[i]];
-        if (!colores) return { reservado: reservado + reservas[ids[i]] };
-        const apartados = { ...(datosP.reservadoColores || {}) };
-        Object.entries(colores).forEach(([color, n]) => {
-          const c = (datosP.colores || []).find((x) => x?.nombre === color);
-          const libres = Math.max(0, (Number(c?.udisponibles) || 0) - (Number(apartados[color]) || 0));
-          if (!c || n > libres) faltantes.push({ id: ids[i], color, nombre: `${datosP.nombre || 'Producto'} · ${color}`, disponibles: c ? libres : 0 });
-          apartados[color] = (Number(apartados[color]) || 0) + n;
-        });
-        return { reservado: reservado + reservas[ids[i]], reservadoColores: apartados };
-      });
+      const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor);
       if (faltantes.length) throw new ErrorAgotado(faltantes);
       const siguiente = (snap.exists() ? Number(snap.data().ultimo) || 0 : 0) + 1;
       tx.set(refContador, { ultimo: siguiente });
       tx.set(refPedido, {
-        ...datos,
+        ...final,
         numero: formatoNumero(siguiente),
         consecutivo: siguiente,
-        ...(ids.length ? { reservas } : {}),
-        ...(Object.keys(porColor).length ? { reservasColor: porColor } : {}),
+        ...(apartar && ids.length ? { reservas } : {}),
+        ...(apartar && Object.keys(porColor).length ? { reservasColor: porColor } : {}),
       });
-      ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { ...nuevos[i], reservaPedido: refPedido.id }));
+      if (apartar) ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { ...nuevos[i], reservaPedido: refPedido.id }));
       return siguiente;
     });
     return { id: refPedido.id, numero: formatoNumero(n) };
@@ -103,7 +117,34 @@ export async function crearPedidoNumerado(db, sdk, datos, { reservar = false } =
     // Si no se pudo reservar el número (p. ej. sin conexión estable), el pedido no se pierde:
     // se guarda sin número y el panel le asigna uno después.
     console.error('No se pudo reservar el número del pedido:', error);
-    const ref = await addDoc(collection(db, 'pedidos'), { ...datos, numeroPendiente: true });
+    const ref = await addDoc(collection(db, 'pedidos'), { ...final, numeroPendiente: true });
     return { id: ref.id, numero: '' };
   }
+}
+
+/**
+ * Aprueba un pedido "por_aprobar": en una sola operación aparta sus unidades en el inventario
+ * y lo pasa a "recibido". Si algo ya no alcanza, no cambia nada y lanza ErrorAgotado.
+ * @param sdk { runTransaction, doc } del SDK del panel
+ */
+export async function aprobarPedido(db, sdk, pedidoId, extra = {}) {
+  const { runTransaction, doc } = sdk;
+  const refPedido = doc(db, 'pedidos', pedidoId);
+  await runTransaction(db, async (tx) => {
+    const ps = await tx.get(refPedido);
+    if (!ps.exists()) throw new Error('El pedido ya no existe.');
+    const pedido = ps.data();
+    if (String(pedido.estado || '').toLowerCase() !== 'por_aprobar') throw new Error('Este pedido ya fue revisado.');
+    const reservas = reservasDe(pedido.productos);
+    const porColor = reservasColorDe(pedido.productos);
+    const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor);
+    if (faltantes.length) throw new ErrorAgotado(faltantes);
+    tx.update(refPedido, {
+      ...extra,
+      estado: 'recibido',
+      ...(ids.length ? { reservas } : {}),
+      ...(Object.keys(porColor).length ? { reservasColor: porColor } : {}),
+    });
+    ids.forEach((id, i) => tx.update(doc(db, 'inventario', id), { ...nuevos[i], reservaPedido: pedidoId }));
+  });
 }

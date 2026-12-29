@@ -4,7 +4,8 @@ import CampoDireccion from '../../components/ui/CampoDireccion';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
-import { grupoEstado, precioBaseDrop, idPrecioSocio } from '../../lib/sociosComun';
+import { grupoEstado, precioBaseDrop, idPrecioSocio, estaPorAprobar } from '../../lib/sociosComun';
+import { confirmar } from '../../components/ui/Notificaciones';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { textoEntrega } from '../../lib/entregas';
 import { correoPedidoEnviado, correoPedidoEntregado } from '../../lib/correos';
@@ -13,7 +14,7 @@ import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
 import { useSesionActual } from '../../lib/auth';
-import { numeroDePedido, formatoNumero } from '../../lib/numeroPedido';
+import { numeroDePedido, formatoNumero, aprobarPedido, ErrorAgotado } from '../../lib/numeroPedido';
 import { runTransaction } from 'firebase/firestore';
 
 // De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
@@ -120,10 +121,11 @@ function BotonWhatsApp({ pedido, grande = false }) {
 
 export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido }) => {
   // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
-  const { esAdmin } = useSesionActual();
+  const { esAdmin, perfil: perfilSesion, usuario: usuarioSesion } = useSesionActual();
+  const usuarioActual = perfilSesion?.nombre || usuarioSesion?.email || '';
   const [pedidos, setPedidos] = useState([]);
   const [inventario, setInventario] = useState([]);
-  const [filtroEstado, setFiltroEstado] = useState("recibido");
+  const [filtroEstado, setFiltroEstado] = useState("por_aprobar");
   const [busqueda, setBusqueda] = useState("");
   const [filtroOrigen, setFiltroOrigen] = useState("todos");
 
@@ -416,6 +418,28 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     }
   };
 
+  // Aprobar: recién aquí se apartan las unidades del inventario y el pedido pasa a Recibidos
+  const aprobar = async (pedido) => {
+    const lineas = (pedido.productos || []).filter((x) => x && typeof x === 'object');
+    const ok = await confirmar({
+      titulo: `¿Aprobar el pedido ${numeroDePedido(pedido)}?`,
+      mensaje: `Se apartarán en el inventario las unidades de ${lineas.length} ${lineas.length === 1 ? 'producto' : 'productos'} y el pedido pasará a Recibidos.`,
+      textoConfirmar: 'Sí, aprobar',
+    });
+    if (!ok) return;
+    try {
+      await aprobarPedido(db, { runTransaction, doc }, pedido.firebaseId, { fechaAprobacion: serverTimestamp(), aprobadoPor: usuarioActual || '' });
+      triggerSuccessAlert(`¡Pedido ${numeroDePedido(pedido)} aprobado! Sus unidades quedaron apartadas.`);
+    } catch (e) {
+      if (e instanceof ErrorAgotado) {
+        triggerErrorAlert(`No alcanzan las unidades para aprobarlo: ${e.faltantes.map((f) => `${f.nombre} (quedan ${f.disponibles})`).join(', ')}. Edita el pedido o cancélalo.`);
+      } else {
+        console.error('No se pudo aprobar el pedido:', e);
+        triggerErrorAlert(e?.message || 'No se pudo aprobar el pedido');
+      }
+    }
+  };
+
   const abrirModalCancelar = (pedido) => {
     if (!esAdmin) return;
     setPedidoACancelar(pedido);
@@ -556,9 +580,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     }
   };
 
+  // Pestaña de cada pedido: los de la tienda esperan aprobación antes de tocar el inventario
+  const grupoTab = (p) => { if (estaPorAprobar(p)) return "por_aprobar"; const g = grupoEstado(p.estado); return g === "devuelto" ? "cancelado" : g; };
+  const avanzar = (pedido, siguiente) => (estaPorAprobar(pedido) ? aprobar(pedido) : manejarCambioEstado(pedido, siguiente));
+
   const pedidosFiltrados = pedidos.filter(p => {
-    const grupo = grupoEstado(p.estado);
-    const coincideEstado = (grupo === "devuelto" ? "cancelado" : grupo) === filtroEstado;
+    const coincideEstado = grupoTab(p) === filtroEstado;
     
     const textoBusqueda = `${p.numero || ""} ${p.firebaseId || ""} ${p.id || ""} ${p.nombre || ""} ${p.apellido || ""} ${p.correo || ""} ${p.telefono || ""} ${p.barrio || ""} ${p.categoria || ""}`.toLowerCase();
     const coincideBusqueda = textoBusqueda.includes(busqueda.toLowerCase().trim());
@@ -569,15 +596,15 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   });
 
   const pestañas = [
+    { id: "por_aprobar", label: "Por aprobar", icon: "🕒", siguienteEstado: "recibido", textoBoton: "Aprobar", iconoBoton: "✔️" },
     { id: "recibido", label: "Recibidos", icon: "📥", siguienteEstado: "despachado", textoBoton: "Enviar", iconoBoton: "🚚" },
     { id: "enviado", label: "Enviados", icon: "🚚", siguienteEstado: "entregado", textoBoton: "Entregado", iconoBoton: "✅" },
     { id: "entregado", label: "Entregados", icon: "✅", siguienteEstado: null, textoBoton: null },
     { id: "cancelado", label: "Cancelados", icon: "❌", siguienteEstado: null, textoBoton: null },
   ];
-  const grupoTab = (p) => { const g = grupoEstado(p.estado); return g === "devuelto" ? "cancelado" : g; };
 
   // Solo se edita antes de enviarlo: después ya salió del inventario.
-  const permiteEditar = esAdmin && filtroEstado === "recibido";
+  const permiteEditar = esAdmin && ["por_aprobar", "recibido"].includes(filtroEstado);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden p-2 sm:p-4 bg-gradient-to-br from-white via-lavanda-50 to-chicle-50 text-tinta">
@@ -663,7 +690,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
               const esDevuelto = grupoEstado(pedido.estado) === "devuelto";
               const esVentaDirecta = String(pedido.estadoventa || "").toLowerCase().trim() === "venta";
               const puedeAvanzar = pestañaActual?.siguienteEstado && !faltaBingo;
-              const puedeCancelar = esAdmin && ["recibido", "enviado"].includes(filtroEstado);
+              const puedeCancelar = esAdmin && ["por_aprobar", "recibido", "enviado"].includes(filtroEstado);
               const jugarBingo = () => {
                 const participantData = {
                   participantId: pedido.id || pedido.firebaseId || pedido.uid || 'ID-GENERICO',
@@ -755,7 +782,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
                       {puedeAvanzar && (
                         <button
-                          onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
+                          onClick={() => avanzar(pedido, pestañaActual.siguienteEstado)}
                           className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500'}`}
                           title={pestañaActual.textoBoton}
                           aria-label={pestañaActual.textoBoton}
@@ -869,7 +896,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       </div>
                       {puedeAvanzar && (
                         <button
-                          onClick={() => manejarCambioEstado(pedido, pestañaActual.siguienteEstado)}
+                          onClick={() => avanzar(pedido, pestañaActual.siguienteEstado)}
                           className={`w-full font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center text-white truncate ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90'}`}
                         >
                           {pestañaActual.textoBoton} {pestañaActual.iconoBoton}

@@ -17,6 +17,9 @@ export const fechaDe = (p) => {
  * como recibidos) y "enviado", que antes era el estado final (cuenta como entregado).
  */
 export const ESTADO_ENVIADO = 'despachado';
+/** Pedido de la tienda que espera la aprobación del admin (aún no aparta unidades). Para el cliente y los socios cuenta como recibido. */
+export const ESTADO_POR_APROBAR = 'por_aprobar';
+export const estaPorAprobar = (p) => String(p?.estado || '').toLowerCase().trim() === ESTADO_POR_APROBAR;
 export function grupoEstado(estado) {
   const e = String(estado || 'recibido').toLowerCase().trim();
   if (e === ESTADO_ENVIADO) return 'enviado';
