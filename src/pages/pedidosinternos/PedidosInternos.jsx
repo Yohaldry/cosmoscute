@@ -4,6 +4,7 @@ import CampoDireccion from '../../components/ui/CampoDireccion';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction } from 'firebase/firestore';
 import { crearPedidoNumerado } from '../../lib/numeroPedido';
+import EscanerCliente from '../../components/ui/EscanerCliente';
 import { db } from '../../firebase';
 import { Plus, Minus, Trash2, Gift, ShoppingBag, Truck, Store, Pencil, Package, Sparkles, X } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
@@ -416,6 +417,16 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
 
             <div className="space-y-3">
               <p className="etiqueta">3 · Datos de quien recibe</p>
+              <EscanerCliente onDatos={(d) => {
+                // Solo se llenan los datos encontrados; lo que ya estaba escrito y no se encontró se conserva
+                setCliente((f) => {
+                  const nuevo = { ...f };
+                  ['nombre', 'apellido', 'telefono', 'direccion', 'barrio', 'ciudad', 'quienrecibe'].forEach((k) => { if (d[k]) nuevo[k] = String(d[k]).toUpperCase(); });
+                  if (d.correo) nuevo.correo = d.correo;
+                  return nuevo;
+                });
+                if (d.direccion) setTipoEntrega('envio');
+              }} />
               <div className="grid grid-cols-2 gap-3">
                 <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Nombre *" name="nombre" required placeholder="Ej. Laura" />
                 <CampoCliente cliente={cliente} onCambiar={cambiarCliente} etiqueta="Apellido" name="apellido" placeholder="Ej. Pérez" />
