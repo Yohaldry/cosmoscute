@@ -8,7 +8,7 @@ import { grupoEstado, precioBaseDrop, idPrecioSocio, estaPorAprobar } from '../.
 import { confirmar } from '../../components/ui/Notificaciones';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { textoEntrega } from '../../lib/entregas';
-import { correoPedidoEnviado, correoPedidoEntregado } from '../../lib/correos';
+import { correoPedidoEnviado, correoPedidoEntregado, correosPedidoNuevo } from '../../lib/correos';
 import { comprimirImagen, asegurarUrlImagen } from '../../lib/cloudinary';
 import { useConfigCaja } from '../../lib/caja';
 import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
@@ -614,7 +614,25 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         precio: Number(formEditar.precio || 0)
       });
 
-      triggerSuccessAlert("¡Pedido actualizado exitosamente!");
+      // Si cambió el correo, se le reenvía al cliente el correo de su pedido (y el de enviado si ya salió)
+      const correoAntes = String(pedidoAEditar.correo || "").trim().toLowerCase();
+      const correoNuevo = String(formEditar.correo || "").trim().toLowerCase();
+      const reenviar = correoNuevo !== correoAntes && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoNuevo);
+      if (reenviar) {
+        const completo = {
+          ...pedidoAEditar, ...formEditar,
+          correo: String(formEditar.correo).trim(),
+          precio: Number(formEditar.precio || 0),
+          numero: pedidoAEditar.numero || numeroDePedido(pedidoAEditar),
+        };
+        correosPedidoNuevo(completo, { aviso: false });
+        if (grupoEstado(pedidoAEditar.estado) === "enviado") {
+          const g = pedidoAEditar.guia;
+          correoPedidoEnviado(completo, g ? { guiaUrl: g.url, numeroGuia: g.numero, transportadora: g.transportadora } : {});
+        }
+      }
+
+      triggerSuccessAlert(reenviar ? `¡Pedido actualizado! Reenviamos el correo a ${String(formEditar.correo).trim()}` : "¡Pedido actualizado exitosamente!");
       setIsModalEditarOpen(false);
       setPedidoAEditar(null);
     } catch (err) {
