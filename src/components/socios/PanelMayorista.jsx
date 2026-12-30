@@ -47,7 +47,7 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         nota: nota.trim(),
         productos: lineas.map(({ p, cantidad, color }) => (p.esCombo
           // Un combo aparta las unidades de cada producto que lo forma
-          ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
+          ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, ...(p.combo.siempreDisponible ? { siempreDisponible: true } : {}), codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
           : { inventarioId: p.id, codigo: p.codigo || '', name: String(color ? `${p.nombre} · ${color}` : p.nombre).toUpperCase(), ...(color ? { color } : {}), quantity: cantidad, price: p.precioSocio })),
         cantidadPartidas: lineas.reduce((s, l) => s + l.cantidad, 0),
         precio: total,
@@ -175,7 +175,7 @@ function Catalogo({ catalogo, perfil, uid, carrito, setCarrito }) {
               <div className="min-w-0 flex-1">
                 <button onClick={() => ver(p)} className="text-left"><p className="line-clamp-2 text-sm font-bold leading-snug text-tinta">{p.nombre}</p></button>
                 <PuntosColores producto={p} className="my-0.5" />
-                <p className="text-[11px] text-tinta-300">{p.esCombo ? '🎁 Combo' : p.codigo} · {stock ? `${stock} disponibles` : 'Agotado'}</p>
+                <p className="text-[11px] text-tinta-300">{p.esCombo ? '🎁 Combo' : p.codigo} · {p.combo?.siempreDisponible ? 'Disponible' : stock ? `${stock} disponibles` : 'Agotado'}</p>
                 <p className="text-sm"><strong className="text-lavanda-600">{formatearPrecio(p.precioSocio)}</strong> <span className="text-xs text-tinta-300 line-through">{formatearPrecio(precioProducto(p).precio)}</span></p>
                 <button onClick={() => ver(p)} className="text-xs font-bold text-lavanda-600 underline underline-offset-2">Ver más</button>
               </div>

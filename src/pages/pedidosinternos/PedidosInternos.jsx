@@ -275,6 +275,15 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
     if (!ok) return;
     try { await deleteDoc(doc(db, 'combos', c.id)); notificar.exito('Combo eliminado'); } catch { notificar.error('No se pudo eliminar el combo.'); }
   };
+  // "Siempre disponible": el combo se vende en la tienda aunque le falten productos.
+  // Apagado, depende de que haya unidades de todos sus productos.
+  const alternarSiempre = async (c) => {
+    const nuevo = !c.siempreDisponible;
+    try {
+      await updateDoc(doc(db, 'combos', c.id), { siempreDisponible: nuevo });
+      notificar.exito(nuevo ? `"${c.nombre}" siempre disponible en la tienda ✨` : `"${c.nombre}" ahora depende del inventario`);
+    } catch { notificar.error('No se pudo actualizar el combo.'); }
+  };
   const alternarCombo = async (c) => {
     try { await updateDoc(doc(db, 'combos', c.id), { estado: c.estado === 'inactivo' ? 'activo' : 'inactivo' }); } catch { notificar.error('No se pudo actualizar el combo.'); }
   };
@@ -311,6 +320,9 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
               {combos.map((c) => {
                 const unidades = (c.productos || []).reduce((a, x) => a + num(x.cantidad), 0);
                 const inactivo = c.estado === 'inactivo';
+                // Cuántos combos alcanzan con el inventario actual
+                const alcanzan = (c.productos || []).length ? Math.min(...c.productos.map((x) => { const p = porId.get(x.id); return p ? Math.floor(Math.max(0, stockDe(p) - num(p.reservado)) / Math.max(1, num(x.cantidad))) : 0; })) : 0;
+                const siempre = c.siempreDisponible === true;
                 return (
                   <li key={c.id} className={`rounded-3xl border-2 p-4 transition ${inactivo ? 'border-tinta-50 bg-tinta-50/40 opacity-70' : 'border-lavanda-100 bg-white hover:border-lavanda-300'}`}>
                     <div className="flex items-start gap-3">
@@ -328,6 +340,20 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
                         ] : []),
                       ]} />
                     </div>
+                    {!inactivo && (
+                      <div className={`mt-3 flex items-center gap-3 rounded-2xl px-3 py-2 ${siempre ? 'bg-menta-50' : alcanzan > 0 ? 'bg-lavanda-50' : 'bg-rose-50'}`}>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-tinta">Siempre disponible</p>
+                          <p className="text-[11px] leading-snug text-tinta-400">
+                            {siempre ? 'Se vende en la tienda aunque falten productos.' : alcanzan > 0 ? `Según inventario: alcanzan ${alcanzan}.` : 'Según inventario: sale agotado (faltan productos).'}
+                          </p>
+                        </div>
+                        <button type="button" role="switch" aria-checked={siempre} aria-label="Siempre disponible en la tienda" disabled={!esAdmin} onClick={() => alternarSiempre(c)}
+                          className={`relative h-7 w-12 shrink-0 rounded-full border-2 border-tinta transition disabled:opacity-50 ${siempre ? 'bg-menta-500' : 'bg-tinta-100'}`}>
+                          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${siempre ? 'left-[22px]' : 'left-0.5'}`} />
+                        </button>
+                      </div>
+                    )}
                     <ul className="mt-3 space-y-1 text-xs text-tinta-500">
                       {(c.productos || []).map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate">{x.cantidad}× {x.nombre}</span><span className="shrink-0 font-mono text-lavanda-500">{x.codigo}</span></li>)}
                     </ul>

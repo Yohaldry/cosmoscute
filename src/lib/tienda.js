@@ -102,6 +102,9 @@ export const obtenerDestacados = () =>
  * Combos activos creados en el panel (Inventario › Combos). Cada uno trae sus productos
  * con foto, el ahorro frente a comprarlos por separado y cuántos combos alcanzan con el stock.
  */
+// Tope por pedido de un combo "siempre disponible" (no depende del inventario)
+export const COMBO_SIEMPRE = 99;
+
 export const obtenerCombos = () =>
   consultaCacheada('combos-panel', async () => {
     const [snap, catalogo] = await Promise.all([getDocs(collection(db, 'combos')), obtenerCatalogo()]);
@@ -112,7 +115,9 @@ export const obtenerCombos = () =>
         const productos = c.productos.map((x) => ({ ...x, cantidad: Number(x.cantidad) || 1, producto: inv.get(x.id) }));
         const normal = productos.reduce((a, x) => a + precioProducto(x.producto || {}).precio * x.cantidad, 0);
         const precio = Number(c.precio) || 0;
-        const disponibles = Math.min(...productos.map((x) => (x.producto ? Math.floor(disponiblesDe(x.producto) / x.cantidad) : 0)));
+        // "Siempre disponible" (encendido en el admin): se vende aunque le falten productos
+        const siempreDisponible = c.siempreDisponible === true;
+        const disponibles = siempreDisponible ? COMBO_SIEMPRE : Math.min(...productos.map((x) => (x.producto ? Math.floor(disponiblesDe(x.producto) / x.cantidad) : 0)));
         return {
           id: c.id,
           titulo: c.nombre,
@@ -126,6 +131,7 @@ export const obtenerCombos = () =>
           precioNormal: normal,
           ahorro: normal > precio && precio > 0 ? Math.round((1 - precio / normal) * 100) : 0,
           disponibles,
+          siempreDisponible,
           componentes: productos.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad })),
         };
       })
@@ -136,6 +142,7 @@ export const obtenerCombos = () =>
 export const comboParaCarrito = (c) => ({
   id: `combo-${c.id}`, comboId: c.id, tipo: 'combo', nombre: c.titulo, precio: c.precio,
   img: c.imagen || c.fotos[0] || '', descripcion: c.incluidos.join(', '), componentes: c.componentes, maximo: c.disponibles,
+  ...(c.siempreDisponible ? { siempreDisponible: true } : {}),
 });
 
 // Paleta de colores para tarjetas y categorías

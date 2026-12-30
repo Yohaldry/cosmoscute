@@ -35,7 +35,10 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
   const stockTotal = Number(producto.udisponibles ?? producto.stock ?? 0) || 0;
   const stock = colorActual ? Number(colorActual.udisponibles) || 0 : stockTotal;
   const esCarga = pestana === 'carga';
-  const stockResultante = esCarga ? stock + cantidad : stock - cantidad;
+  // Unidades que se deben por combos vendidos sin stock: la carga las cubre primero
+  const debidas = Number(producto.udebidas) || 0;
+  const cubre = esCarga ? Math.min(debidas, cantidad) : 0;
+  const stockResultante = esCarga ? stock + cantidad - cubre : stock - cantidad;
 
   const limpiar = () => { setCantidad(1); setMotivo(''); setDetalle(''); setAutorizado(''); setClave(''); };
   const cambiarPestana = (id) => { setPestana(id); limpiar(); };
@@ -61,7 +64,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
 
     const ok = await confirmar({
       titulo: esCarga ? '¿Registrar el cargo?' : '¿Registrar el descargo?',
-      mensaje: `${esCarga ? 'Se sumarán' : 'Se descontarán'} ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'} de "${producto.nombre}${colorActual ? ` · ${colorActual.nombre}` : ''}". ${colorActual ? `Ese color quedará con ${stockResultante}.` : `El stock quedará en ${stockResultante}.`}`,
+      mensaje: `${esCarga ? 'Se sumarán' : 'Se descontarán'} ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'} de "${producto.nombre}${colorActual ? ` · ${colorActual.nombre}` : ''}". ${cubre ? `Primero se cubren ${cubre} que se debían por combos vendidos sin stock. ` : ''}${colorActual ? `Ese color quedará con ${stockResultante}.` : `El stock quedará en ${stockResultante}.`}`,
       textoConfirmar: esCarga ? 'Sí, cargar' : 'Sí, descargar',
       peligro: !esCarga,
     });
@@ -92,6 +95,7 @@ export default function PanelProducto({ producto, pestanaInicial = 'carga', onCl
             <span className={`rounded-full px-2 py-0.5 ${stockTotal > 0 ? 'bg-menta-50 text-menta-600' : 'bg-rose-50 text-rose-500'}`}>Disponibles: {stockTotal}</span>
             <span className="rounded-full bg-tinta-50 px-2 py-0.5 text-tinta-500">Ingresadas: {Number(producto.uingresadas) || 0}</span>
             <span className="rounded-full bg-lavanda-50 px-2 py-0.5 text-lavanda-600">Vendidas: {Number(producto.uvendidas) || 0}</span>
+            {Number(producto.udebidas) > 0 && <span className="rounded-full bg-durazno-100 px-2 py-0.5 text-durazno-500" title="Vendidas en combos sin stock: la próxima carga las cubre primero">🧾 Se deben: {Number(producto.udebidas)}</span>}
           </div>
         </div>
         <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center self-start rounded-xl bg-tinta-50 text-tinta-500 hover:bg-tinta-100" aria-label="Cerrar"><X className="h-4 w-4" /></button>
