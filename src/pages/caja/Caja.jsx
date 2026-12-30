@@ -17,6 +17,7 @@ import {
 } from '../../lib/finanzas';
 import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, revertirCompraDelInventario, itemsDeCompra, resumenCompra, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
 import FormularioProducto from '../inventario/FormularioProducto';
+import DetalleCaja from './DetalleCaja';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { useSesionActual } from '../../lib/auth';
 
@@ -702,7 +703,7 @@ const PESTANAS = [
   { id: 'prestamos', texto: 'Préstamos', icono: Landmark },
 ];
 
-export default function Caja({ inventario = [], categorias = [] }) {
+export default function Caja({ inventario = [], categorias = [], onIrAPedido }) {
   const { esAdmin, perfil, usuario } = useSesionActual();
   const [autorizando, setAutorizando] = useState(null); // compra a cancelar con clave
   const [abiertos, setAbiertos] = useState({}); // tarjetas desplegadas (ventas y compras)
@@ -736,6 +737,11 @@ export default function Caja({ inventario = [], categorias = [] }) {
     const enRango = pedidos.filter((p) => { const f = fechaMs(p.fechaPago) || fechaMs(p.fechaCreacion) || fechaMs(p.fecha); return f >= desde && f <= hasta; });
     return ventasPorProducto(enRango, inventario).reduce((a, v) => a + v.costo, 0);
   }, [pedidos, inventario, desde, hasta]);
+  // Encabezado: movimiento del mes actual (el saldo real en cuentas sigue siendo el acumulado)
+  const delMes = useMemo(() => calcularArqueo({ pedidos, compras, gastos, ajustes, config, desde: rangoPeriodo('mes')[0], hasta: Infinity }), [pedidos, compras, gastos, ajustes, config]);
+  const datosCaja = useMemo(() => ({ pedidos, compras, gastos, ajustes, config }), [pedidos, compras, gastos, ajustes, config]);
+  const [detalle, setDetalle] = useState(null); // 'ingresos' | 'egresos' | 'porcobrar'
+  const nombreMes = new Date().toLocaleDateString('es-CO', { month: 'long' });
   const flujo = useMemo(() => flujoMensual({ pedidos, compras, gastos }, 6), [pedidos, compras, gastos]);
   const maxFlujo = Math.max(1, ...flujo.flatMap((m) => [m.ingresos, m.egresos]));
 
@@ -816,17 +822,26 @@ export default function Caja({ inventario = [], categorias = [] }) {
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · caja</p>
-            <p className="mt-1 text-sm text-lavanda-100/80">Saldo neto real en cuentas</p>
-            <p className="font-display text-4xl font-bold sm:text-5xl">{pesos(arqueo.saldo)}</p>
+            <p className="mt-1 text-sm text-lavanda-100/80">Movimiento neto de {nombreMes}</p>
+            <p className="font-display text-4xl font-bold sm:text-5xl">{pesos(delMes.ingresos - delMes.egresosCuentas)}</p>
+            <p className="mt-0.5 text-xs text-lavanda-100/80">Saldo real en cuentas: <strong className="text-white">{pesos(arqueo.saldo)}</strong></p>
           </div>
           <div className="flex gap-2">
             <button onClick={() => setModal({ tipo: 'config' })} className="flex items-center gap-1.5 rounded-2xl bg-white/10 px-3 py-2 text-sm font-bold backdrop-blur hover:bg-white/20"><Settings2 className="h-4 w-4" /> Configurar</button>
           </div>
         </div>
         <div className="relative mt-4 grid grid-cols-3 gap-2 text-xs sm:max-w-xl">
-          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Ingresos</p><p className="text-base font-bold">{pesos(arqueo.ingresos)}</p></div>
-          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Egresos</p><p className="text-base font-bold">{pesos(arqueo.egresosCuentas)}</p></div>
-          <div className="rounded-2xl bg-white/10 p-2.5 backdrop-blur"><p className="text-lavanda-100/70">Por cobrar</p><p className="text-base font-bold">{pesos(arqueo.totalPorCobrar)}</p></div>
+          {[
+            ['ingresos', `Ingresos · ${nombreMes}`, delMes.ingresos],
+            ['egresos', `Egresos · ${nombreMes}`, delMes.egresosCuentas],
+            ['porcobrar', `Por cobrar (${arqueo.porCobrar.length})`, arqueo.totalPorCobrar],
+          ].map(([id, t, v]) => (
+            <button key={id} type="button" onClick={() => setDetalle(id)} className="group rounded-2xl bg-white/10 p-2.5 text-left backdrop-blur transition hover:bg-white/20 active:scale-[0.98]">
+              <p className="truncate text-lavanda-100/70 first-letter:uppercase">{t}</p>
+              <p className="text-base font-bold">{pesos(v)}</p>
+              <p className="text-[10px] font-bold text-lavanda-200 group-hover:text-white">Ver detalle ›</p>
+            </button>
+          ))}
         </div>
         <div className="no-scrollbar relative mt-4 -mx-1 flex gap-1 overflow-x-auto px-1">
           {PESTANAS.map((p) => (
@@ -1226,6 +1241,7 @@ export default function Caja({ inventario = [], categorias = [] }) {
       {modal?.tipo === 'gasto' && <FormularioGasto gasto={modal.dato} cuentas={cuentas} categorias={categoriasGasto} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} tipoInicial={modal.dato || 'traslado'} quien={quien} onClose={cerrar} />}
       {modal?.tipo === 'pagoPrestamo' && <FormularioPagoPrestamo prestamo={modal.dato} cuentas={cuentas} saldos={Object.fromEntries(arqueo.cuentas.map((c) => [c.nombre, c.saldo]))} quien={quien} onClose={cerrar} />}
+      {detalle && <DetalleCaja tipo={detalle} datos={datosCaja} onClose={() => setDetalle(null)} onIrAPedido={onIrAPedido ? (p) => { setDetalle(null); onIrAPedido(p); } : undefined} />}
       {modal?.tipo === 'config' && <FormularioConfig config={config} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {modal?.tipo === 'bolsillo' && <FormularioBolsillo bolsillos={arqueo.distribucion} libre={arqueo.libre} inicial={modal.dato} onClose={cerrar} />}
     </div>

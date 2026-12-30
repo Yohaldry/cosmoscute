@@ -159,7 +159,7 @@ function BotonWhatsApp({ pedido, grande = false, soloIcono = false }) {
   );
 }
 
-export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido }) => {
+export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrearPedido, abrirPedidoId, onPedidoAbierto }) => {
   // Los empleados ven los pedidos sin teléfono, correo ni dirección, y no pueden editarlos, cancelarlos ni borrarlos
   const { esAdmin, perfil: perfilSesion, usuario: usuarioSesion } = useSesionActual();
   const usuarioActual = perfilSesion?.nombre || usuarioSesion?.email || '';
@@ -626,6 +626,20 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   // Pestaña de cada pedido: los de la tienda esperan aprobación antes de tocar el inventario
   const grupoTab = (p) => { if (estaPorAprobar(p)) return "por_aprobar"; const g = grupoEstado(p.estado); return g === "devuelto" ? "cancelado" : g; };
   const avanzar = (pedido, siguiente) => (estaPorAprobar(pedido) ? aprobar(pedido) : manejarCambioEstado(pedido, siguiente));
+
+  // Llegó desde otra sección pidiendo abrir un pedido: se va a su pestaña y se abre su detalle
+  useEffect(() => {
+    if (!abrirPedidoId || !pedidos.length) return;
+    const p = pedidos.find((x) => x.firebaseId === abrirPedidoId);
+    if (p) {
+      setFiltroOrigen("todos");
+      setBusqueda("");
+      setFiltroEstado(grupoTab(p));
+      abrirDetallesPedido(p);
+    }
+    onPedidoAbierto?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirPedidoId, pedidos.length]);
 
   const pedidosFiltrados = pedidos.filter(p => {
     const coincideEstado = grupoTab(p) === filtroEstado;
