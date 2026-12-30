@@ -822,9 +822,13 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-lavanda-200"><Sparkles className="h-3.5 w-3.5" /> Cosmos Cute · caja</p>
-            <p className="mt-1 text-sm text-lavanda-100/80">Movimiento neto de {nombreMes}</p>
-            <p className="font-display text-4xl font-bold sm:text-5xl">{pesos(delMes.ingresos - delMes.egresosCuentas)}</p>
-            <p className="mt-0.5 text-xs text-lavanda-100/80">Saldo real en cuentas: <strong className="text-white">{pesos(arqueo.saldo)}</strong></p>
+            <p className="mt-1 text-sm text-lavanda-100/80">Saldo real en cuentas</p>
+            <p className="font-display text-4xl font-bold sm:text-5xl">{pesos(arqueo.saldo)}</p>
+            {/* Lo que entró menos lo que salió este mes (ingresos − egresos de las tarjetas de abajo) */}
+            <p className="mt-0.5 text-xs text-lavanda-100/80">
+              Ganancia de caja en {nombreMes}: <strong className="text-white">{delMes.ingresos - delMes.egresosCuentas >= 0 ? '+' : ''}{pesos(delMes.ingresos - delMes.egresosCuentas)}</strong>
+              <span className="block text-[11px] text-lavanda-100/60">(entró {pesos(delMes.ingresos)} − salió {pesos(delMes.egresosCuentas)})</span>
+            </p>
           </div>
           <div className="flex gap-2">
             <button onClick={() => setModal({ tipo: 'config' })} className="flex items-center gap-1.5 rounded-2xl bg-white/10 px-3 py-2 text-sm font-bold backdrop-blur hover:bg-white/20"><Settings2 className="h-4 w-4" /> Configurar</button>
