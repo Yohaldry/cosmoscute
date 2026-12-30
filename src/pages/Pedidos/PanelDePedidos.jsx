@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import CapaModal from '../../components/ui/CapaModal';
 import CampoDireccion from '../../components/ui/CampoDireccion';
+import SelectorProductos from '../../components/ui/SelectorProductos';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
@@ -208,8 +209,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   });
 
   // Estado auxiliar para seleccionar y agregar un producto nuevo al pedido en edición
-  const [productoSeleccionadoInv, setProductoSeleccionadoInv] = useState("");
-  const [cantidadNuevoProducto, setCantidadNuevoProducto] = useState(1);
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
 
   // Cargar y escuchar pedidos desde Firestore en tiempo real con onSnapshot
   useEffect(() => {
@@ -531,8 +531,6 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       precio: Number(pedido.precio || 0)
     });
 
-    setProductoSeleccionadoInv("");
-    setCantidadNuevoProducto(1);
     setIsModalEditarOpen(true);
   };
 
@@ -570,30 +568,21 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     });
   };
 
-  const agregarProductoDesdeInventario = () => {
-    if (!productoSeleccionadoInv) return;
-    const prodInv = inventario.find(i => i.id === productoSeleccionadoInv);
-    if (!prodInv) return;
-
-    const nuevoProdObj = {
-      inventarioId: prodInv.id,
-      name: prodInv.nombre || prodInv.name || 'Producto sin nombre',
-      nombre: prodInv.nombre || prodInv.name || 'Producto sin nombre',
-      precio: Number(prodInv.precio || prodInv.price || 0),
-      price: Number(prodInv.precio || prodInv.price || 0),
-      cantidad: Number(cantidadNuevoProducto),
-      quantity: Number(cantidadNuevoProducto)
-    };
-
-    const prodsActualizados = [...formEditar.productos, nuevoProdObj];
-    setFormEditar({
-      ...formEditar,
-      productos: prodsActualizados,
-      precio: calcularPrecioTotalEdicion(prodsActualizados)
+  // Productos elegidos en el selector visual: si ya está en el pedido se suman unidades
+  const agregarProductosElegidos = (items) => {
+    const prods = [...(formEditar.productos || [])];
+    items.forEach(({ producto: prodInv, cantidad }) => {
+      const i = prods.findIndex((x) => typeof x === 'object' && x && x.inventarioId === prodInv.id && !x.color && x.tipo !== 'combo');
+      if (i >= 0) {
+        const n = Number(prods[i].cantidad || prods[i].quantity || 1) + cantidad;
+        prods[i] = { ...prods[i], cantidad: n, quantity: n };
+        return;
+      }
+      const nombre = prodInv.nombre || prodInv.name || 'Producto sin nombre';
+      const precio = Number(prodInv.precio || prodInv.price || 0);
+      prods.push({ inventarioId: prodInv.id, name: nombre, nombre, precio, price: precio, cantidad, quantity: cantidad });
     });
-
-    setProductoSeleccionadoInv("");
-    setCantidadNuevoProducto(1);
+    setFormEditar({ ...formEditar, productos: prods, precio: calcularPrecioTotalEdicion(prods) });
   };
 
   const guardarCambiosPedido = async () => {
@@ -1148,6 +1137,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       )}
 
       {/* MODAL DE EDICIÓN DE PEDIDO */}
+      {selectorAbierto && isModalEditarOpen && (
+        <SelectorProductos inventario={inventario} onAgregar={agregarProductosElegidos} onClose={() => setSelectorAbierto(false)} />
+      )}
       {isModalEditarOpen && pedidoAEditar && (
         <CapaModal fondo="bg-black/60">
           <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border-2 border-amber-200 space-y-4 max-h-full flex flex-col">
@@ -1263,38 +1255,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                   </span>
                 </div>
 
-                {/* Agregar Nuevo Producto desde Inventario */}
-                <div className="bg-white p-2.5 rounded-2xl border border-rose-100 flex flex-col sm:flex-row items-center gap-2">
-                  <select 
-                    value={productoSeleccionadoInv}
-                    onChange={(e) => setProductoSeleccionadoInv(e.target.value)}
-                    className="w-full sm:flex-1 bg-amber-50/50 border border-amber-200 rounded-xl p-2 font-bold text-tinta text-[11px]"
-                  >
-                    <option value="">-- Seleccionar producto del inventario --</option>
-                    {inventario.map(prod => (
-                      <option key={prod.id} value={prod.id}>
-                        {prod.nombre || prod.name} (${Number(prod.precio || prod.price || 0).toLocaleString()})
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                    <input 
-                      type="number"
-                      min="1"
-                      value={cantidadNuevoProducto}
-                      onChange={(e) => setCantidadNuevoProducto(e.target.value)}
-                      className="w-16 bg-white border border-amber-200 rounded-xl p-2 font-bold text-tinta text-center"
-                    />
-                    <button
-                      type="button"
-                      onClick={agregarProductoDesdeInventario}
-                      className="flex-1 sm:flex-none bg-gradient-to-r from-amber-500 to-orange-500 text-white font-extrabold px-3 py-2 rounded-xl hover:opacity-90 transition-all shadow-xs"
-                    >
-                      + Agregar
-                    </button>
-                  </div>
-                </div>
+                {/* Agregar productos: abre el selector visual con fotos y buscador */}
+                <button type="button" onClick={() => setSelectorAbierto(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/60 px-3 py-3 font-extrabold text-amber-700 transition hover:bg-amber-100">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white">+</span>
+                  Agregar productos
+                </button>
 
                 {/* Lista de productos actuales */}
                 <div className="border border-rose-100 rounded-2xl overflow-hidden divide-y divide-rose-50 bg-white">
