@@ -40,6 +40,22 @@ export function reservasForzadasDe(productos = []) {
   return reservasDe((productos || []).filter((p) => p?.tipo === 'combo' && p?.siempreDisponible));
 }
 
+/**
+ * Marca cada línea de combo con el "siempre disponible" que tiene el combo AHORA (se lee en la
+ * misma operación), así no importa si el carrito del cliente se armó antes de encenderlo.
+ */
+async function conCombosAlDia(tx, db, doc, productos = []) {
+  const ids = [...new Set((productos || []).filter((p) => p?.tipo === 'combo' && p?.comboId).map((p) => String(p.comboId)))];
+  if (!ids.length) return productos;
+  const snaps = await Promise.all(ids.map((id) => tx.get(doc(db, 'combos', id)).catch(() => null)));
+  const siempre = Object.fromEntries(ids.map((id, i) => [id, snaps[i]?.exists?.() ? snaps[i].data()?.siempreDisponible === true : null]));
+  return productos.map((p) => {
+    if (p?.tipo !== 'combo' || siempre[String(p.comboId)] === null || siempre[String(p.comboId)] === undefined) return p;
+    const { siempreDisponible: _, ...resto } = p;
+    return siempre[String(p.comboId)] ? { ...resto, siempreDisponible: true } : resto;
+  });
+}
+
 /** Unidades por color de los productos que manejan colores: { inventarioId: { color: cantidad } }. */
 export function reservasColorDe(productos = []) {
   const r = {};
@@ -99,14 +115,16 @@ export async function crearPedidoNumerado(db, sdk, datos, { reservar = false, po
   const refContador = doc(db, 'contadores_codigos', 'pedidos');
   const refPedido = doc(collection(db, 'pedidos'));
   const revisar = reservar || porAprobar;
-  const reservas = revisar ? reservasDe(datos.productos) : {};
-  const porColor = revisar ? reservasColorDe(datos.productos) : {};
   const apartar = reservar && !porAprobar;
-  const final = porAprobar ? { ...datos, estado: 'por_aprobar' } : datos;
+  let final = porAprobar ? { ...datos, estado: 'por_aprobar' } : datos;
   try {
     const n = await runTransaction(db, async (tx) => {
       const snap = await tx.get(refContador);
-      const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor, revisar ? reservasForzadasDe(datos.productos) : {});
+      const productos = revisar ? await conCombosAlDia(tx, db, doc, datos.productos) : datos.productos;
+      final = { ...final, productos };
+      const reservas = revisar ? reservasDe(productos) : {};
+      const porColor = revisar ? reservasColorDe(productos) : {};
+      const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor, revisar ? reservasForzadasDe(productos) : {});
       if (faltantes.length) throw new ErrorAgotado(faltantes);
       const siguiente = (snap.exists() ? Number(snap.data().ultimo) || 0 : 0) + 1;
       tx.set(refContador, { ultimo: siguiente });
@@ -144,12 +162,14 @@ export async function aprobarPedido(db, sdk, pedidoId, extra = {}) {
     if (!ps.exists()) throw new Error('El pedido ya no existe.');
     const pedido = ps.data();
     if (String(pedido.estado || '').toLowerCase() !== 'por_aprobar') throw new Error('Este pedido ya fue revisado.');
-    const reservas = reservasDe(pedido.productos);
-    const porColor = reservasColorDe(pedido.productos);
-    const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor, reservasForzadasDe(pedido.productos));
+    const productos = await conCombosAlDia(tx, db, doc, pedido.productos);
+    const reservas = reservasDe(productos);
+    const porColor = reservasColorDe(productos);
+    const { ids, nuevos, faltantes } = await revisarUnidades(tx, db, doc, reservas, porColor, reservasForzadasDe(productos));
     if (faltantes.length) throw new ErrorAgotado(faltantes);
     tx.update(refPedido, {
       ...extra,
+      productos,
       estado: 'recibido',
       ...(ids.length ? { reservas } : {}),
       ...(Object.keys(porColor).length ? { reservasColor: porColor } : {}),

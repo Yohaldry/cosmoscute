@@ -11,7 +11,7 @@ import { db } from '../../firebaseTienda';
 import { collection, addDoc, doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
 import { crearPedidoNumerado, ErrorAgotado } from '../../lib/numeroPedido';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
-import { formatearPrecio, disponiblesDe, disponiblesColor } from '../../lib/tienda';
+import { formatearPrecio, disponiblesDe, disponiblesColor, obtenerCombos } from '../../lib/tienda';
 import { notificar } from '../ui/Notificaciones';
 import { correosListos, correosPedidoNuevo, correoPedidoAnterior, SITIO } from '../../lib/correos';
 import TarjetasMediosPago from '../tienda/TarjetasMediosPago';
@@ -101,6 +101,20 @@ export default function CartDrawer() {
       });
     return () => { activo = false; };
   }, [isCartOpen, lineasStock, actualizarTopes]);
+  // Combos del carrito: se actualiza su tope con el combo de ahora (si lo encendieron como
+  // "siempre disponible" después de agregarlo, deja de salir agotado)
+  const lineasCombo = cartItems.filter((i) => i.tipo === 'combo').map((i) => i.id).sort().join(',');
+  useEffect(() => {
+    if (!isCartOpen || !lineasCombo) return;
+    let activo = true;
+    obtenerCombos().then((combos) => {
+      if (!activo) return;
+      const topes = {};
+      combos.forEach((c) => { if (lineasCombo.split(',').includes(`combo-${c.id}`)) topes[`combo-${c.id}`] = c.disponibles; });
+      actualizarTopes(topes, Object.fromEntries(combos.map((c) => [`combo-${c.id}`, { siempreDisponible: !!c.siempreDisponible }])));
+    }).catch(() => {});
+    return () => { activo = false; };
+  }, [isCartOpen, lineasCombo, actualizarTopes]);
   // Si quien compra es una socia con sesión, se llenan sus datos; si no, se compra sin cuenta como siempre
   const { usuario, perfil } = useSesionCliente();
   const [direccionIndice, setDireccionIndice] = useState(0);
@@ -297,7 +311,7 @@ export default function CartDrawer() {
         // Otro cliente alcanzó a llevarse las unidades: se ajusta el carrito y se avisa
         const topes = Object.fromEntries(error.faltantes.map((f) => [f.color ? `${f.id}::${f.color}` : f.id, f.disponibles]));
         // Un combo alcanza para tantos como permita el producto que más le falte
-        cartItems.filter((i) => i.tipo === 'combo').forEach((i) => {
+        cartItems.filter((i) => i.tipo === 'combo' && !i.siempreDisponible).forEach((i) => {
           const limites = (i.componentes || []).filter((c) => c.id in topes).map((c) => Math.floor(topes[c.id] / (Number(c.cantidad) || 1)));
           if (limites.length) topes[i.id] = Math.min(...limites);
         });
