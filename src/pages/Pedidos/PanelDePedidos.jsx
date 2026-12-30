@@ -357,7 +357,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     // Al entregar el pedido se registra con qué cuenta se pagó (solo el valor de los productos: el domicilio no es de Cosmos).
     // Los pedidos que ya se habían cobrado con el sistema anterior conservan su pago.
     if (siguienteEstado === "despachado" && (String(pedido.estado).toLowerCase() === "pagado" || pedido.medioPago)) extra.pagadoAntes = true;
-    if (siguienteEstado === "entregado" && !pedido.medioPago) {
+    // Entregado sin pago registrado, o envío nacional (se paga por adelantado: al enviarlo ya está cobrado)
+    const pideCuenta = !pedido.medioPago && (siguienteEstado === "entregado" || (siguienteEstado === "despachado" && pedido.tipoEntrega === "nacional"));
+    if (pideCuenta) {
       if (!medioPagoElegido) {
         triggerErrorAlert("Elige con qué cuenta pagó el cliente");
         return;
@@ -365,6 +367,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       extra.medioPago = medioPagoElegido;
       extra.pagos = [{ medio: medioPagoElegido, valor: subtotalPedido(pedido) }];
       extra.fechaPago = serverTimestamp();
+      if (siguienteEstado === "despachado") extra.pagadoAntes = true;
     }
     // Envío nacional: hay que subir la foto de la guía, que le llega al cliente por correo
     if (siguienteEstado === "despachado" && pedido.tipoEntrega === "nacional") {
@@ -983,9 +986,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                 ¿Estás seguro de pasar el pedido de <strong className="text-lavanda-500">{(confirmacionCambioEstado.pedido.nombre || "")}</strong> a la pestaña <strong className="text-rose-500">"{confirmacionCambioEstado.textoAccion}"</strong>?
               </p>
             </div>
-            {confirmacionCambioEstado.siguienteEstado === "entregado" && !confirmacionCambioEstado.pedido.medioPago && (
+            {!confirmacionCambioEstado.pedido.medioPago && (confirmacionCambioEstado.siguienteEstado === "entregado" || (confirmacionCambioEstado.siguienteEstado === "despachado" && confirmacionCambioEstado.pedido.tipoEntrega === "nacional")) && (
               <div className="space-y-2 text-left">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-tinta-500">¿Con qué cuenta pagó? 💳</p>
+                {confirmacionCambioEstado.siguienteEstado === "despachado" && (
+                  <p className="rounded-xl bg-cielo-100 px-3 py-2 text-[11px] text-tinta-600">📦 Envío nacional: se paga por adelantado, así que al enviarlo queda <strong>cobrado</strong> y se suma a Caja.</p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   {cuentasCaja.map((c) => (
                     <button key={c} type="button" onClick={() => setMedioPagoElegido(c)}
