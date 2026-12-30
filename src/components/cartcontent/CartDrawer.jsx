@@ -253,7 +253,7 @@ export default function CartDrawer() {
         // id del inventario para descontar el producto exacto; los combos llevan sus productos
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.inventarioId || item.id } : {}),
         ...(item.color ? { color: item.color } : {}),
-        ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [] } : {}),
+        ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [], ...(item.siempreDisponible ? { siempreDisponible: true } : {}) } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         ...(item.codigo ? { codigo: item.codigo } : {}),
         quantity: item.quantity || 1,
