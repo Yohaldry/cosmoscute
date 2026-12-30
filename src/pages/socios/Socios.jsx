@@ -1,13 +1,14 @@
 // Mayoristas y dropshipping: postulaciones, socios (con su historial y pagos), precios especiales y términos.
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent, Upload, Receipt } from 'lucide-react';
+import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent, Upload, Receipt, Trash2 } from 'lucide-react';
 import { db } from '../../firebase';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { optimizarImg, comprimirImagen } from '../../lib/cloudinary';
 import { numeroDePedido } from '../../lib/numeroPedido';
 import { correoSocioAprobado } from '../../lib/correos';
+import { eliminarSocio, pendientesDeSocio } from '../../lib/eliminarSocio';
 import { gananciaPedido, infoEstado, estaEnCurso, estaEntregado, fechaDe, MINIMO_MAYORISTA, abrirArchivo, PEDIDOS_PARA_BONO } from '../../lib/sociosComun';
 
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
@@ -32,8 +33,37 @@ function Avatar({ foto, nombre, className = 'h-12 w-12' }) {
 
 const ETIQUETA = { mayorista: ['📦 Mayorista', 'bg-durazno-100 text-durazno-500'], dropshipping: ['🚀 Dropshipping', 'bg-lavanda-100 text-lavanda-600'] };
 
+/* ───────── Eliminar definitivamente ───────── */
+function BotonEliminar({ uid, nombre, precios, className = '' }) {
+  const [ocupado, setOcupado] = useState(false);
+  const eliminar = async () => {
+    setOcupado(true);
+    try {
+      const { enCurso, saldo } = await pendientesDeSocio(uid, precios);
+      const alertas = [enCurso && `${enCurso} pedido${enCurso === 1 ? '' : 's'} sin entregar`, saldo && `${pesos(saldo)} de ganancias sin pagar`].filter(Boolean);
+      const ok = await confirmar({
+        titulo: `¿Eliminar a ${nombre} para siempre?`,
+        mensaje: `${alertas.length ? `⚠️ Tiene ${alertas.join(' y ')}. ` : ''}Se borran su cuenta y correo de acceso, su perfil, todas sus postulaciones (mayorista y dropshipping), su tienda y sus datos bancarios. Sus pedidos y pagos se conservan en tu contabilidad. No se puede deshacer.`,
+        textoConfirmar: 'Eliminar', peligro: true,
+      });
+      if (ok) {
+        await eliminarSocio(uid);
+        notificar.exito(`${nombre} se eliminó por completo.`);
+      }
+    } catch (e) {
+      notificar.error(e?.code ? 'No se pudo eliminar. Revisa tu conexión e intenta de nuevo.' : e.message);
+    }
+    setOcupado(false);
+  };
+  return (
+    <button onClick={eliminar} disabled={ocupado} className={`inline-flex items-center justify-center gap-1.5 rounded-xl bg-chicle-50 px-3 py-1.5 text-xs font-bold text-chicle-600 disabled:opacity-50 ${className}`}>
+      <Trash2 className="h-3.5 w-3.5" /> {ocupado ? 'Un momento…' : 'Eliminar definitivamente'}
+    </button>
+  );
+}
+
 /* ───────── Postulaciones ───────── */
-function Solicitudes({ solicitudes }) {
+function Solicitudes({ solicitudes, precios }) {
   const [ver, setVer] = useState('pendiente');
   const lista = (solicitudes || []).filter((s) => s.estado === ver).sort((a, b) => fechaDe({ fechaCreacion: b.fecha }) - fechaDe({ fechaCreacion: a.fecha }));
 
@@ -85,6 +115,7 @@ function Solicitudes({ solicitudes }) {
                   <button onClick={() => decidir(s, true)} className="btn-primario flex-1 py-2 text-sm"><Check className="h-4 w-4" /> Aprobar</button>
                 </div>
               )}
+              <BotonEliminar uid={s.uid} nombre={s.nombre} precios={precios} className="mt-3 w-full py-2" />
             </li>
           ))}
         </ul>
@@ -307,6 +338,7 @@ function FichaSocio({ socio, precios, bonos }) {
             {socio.mayorista && <button onClick={() => quitarRol('mayorista')} className="rounded-xl border border-chicle-200 px-3 py-1.5 text-xs font-bold text-chicle-600">Quitar acceso mayorista</button>}
             {socio.dropshipper && <button onClick={() => quitarRol('dropshipper')} className="rounded-xl border border-chicle-200 px-3 py-1.5 text-xs font-bold text-chicle-600">Quitar acceso dropshipping</button>}
             {socio.dropshipper && socio.tiendaSlug && <a href={`/t/${socio.tiendaSlug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl border border-lavanda-200 px-3 py-1.5 text-xs font-bold text-lavanda-600"><Store className="h-3.5 w-3.5" /> Ver su tienda</a>}
+            {(socio.mayorista || socio.dropshipper) && <BotonEliminar uid={socio.id} nombre={`${socio.nombre} ${socio.apellido}`} precios={precios} />}
           </div>
         </div>
       )}
@@ -565,7 +597,7 @@ export default function Socios({ inventario }) {
           </button>
         ))}
       </div>
-      {vista === 'solicitudes' && <Solicitudes solicitudes={solicitudes} />}
+      {vista === 'solicitudes' && <Solicitudes solicitudes={solicitudes} precios={precios} />}
       {vista === 'socios' && <ListaSocios clientes={clientes} precios={precios} />}
       {vista === 'precios' && <Precios inventario={inventario} precios={precios} combos={combos} />}
       {vista === 'condiciones' && <Condiciones />}
