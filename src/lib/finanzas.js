@@ -88,8 +88,10 @@ const precioLinea = (l) => num(l?.price ?? l?.precio);
 const nombreLinea = (l) => String(typeof l === 'object' ? (l?.name || l?.nombre || '') : l || '').trim();
 
 const estadoDe = (p) => String(p?.estado || 'recibido').toLowerCase().trim();
-export const estaCobrado = (p) => ESTADOS_COBRADOS.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && !!p?.pagadoAntes);
-export const estaPorCobrar = (p) => ESTADOS_POR_COBRAR.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && !p?.pagadoAntes);
+// Los envíos nacionales (transportadora) se pagan por adelantado: al pasar a Enviados ya están cobrados.
+const cobradoAlEnviar = (p) => !!p?.pagadoAntes || p?.tipoEntrega === 'nacional';
+export const estaCobrado = (p) => ESTADOS_COBRADOS.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && cobradoAlEnviar(p));
+export const estaPorCobrar = (p) => ESTADOS_POR_COBRAR.includes(estadoDe(p)) || (estadoDe(p) === 'despachado' && !cobradoAlEnviar(p));
 
 /** Valor de los productos del pedido (sin domicilio). */
 export function subtotalPedido(p) {
