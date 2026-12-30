@@ -104,6 +104,8 @@ function PanelAdmin({ sesion }) {
   const pestanas = useMemo(() => PESTANAS.filter((p) => seccionPermitida(sesion.rol, p.id)), [sesion.rol]);
 
   const [isLoading, setIsLoading] = useState(true);
+  // Pedido que se abre al llegar a Pedidos desde otra sección (p. ej. Caja › Por cobrar)
+  const [pedidoParaAbrir, setPedidoParaAbrir] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const guardada = localStorage.getItem(TAB_STORAGE_KEY);
@@ -529,14 +531,14 @@ function PanelAdmin({ sesion }) {
                 />
               )}
               {activeTab === "movimientos" && <Movimientos />}
-              {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} />}
+              {activeTab === "caja" && esAdmin && <Caja inventario={inventario} categorias={categorias} onIrAPedido={(p) => { setPedidoParaAbrir(p.firebaseId); setActiveTab("pedidos"); }} />}
               {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
               {activeTab === "medios-pago" && esAdmin && <MediosPago />}
               {activeTab === "banners-promociones" && esAdmin && <CalendarioEfectos />}
               {activeTab === "pedidos" && (creandoPedido ? (
                 <PedidosInternos inventario={inventario} modo="pedido" onVolver={() => setCreandoPedido(false)} onCreado={() => setCreandoPedido(false)} />
               ) : (
-                <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} onCrearPedido={() => setCreandoPedido(true)} />
+                <PanelDePedidos triggerSuccessAlert={triggerSuccessAlert} triggerErrorAlert={triggerErrorAlert} onCrearPedido={() => setCreandoPedido(true)} abrirPedidoId={pedidoParaAbrir} onPedidoAbierto={() => setPedidoParaAbrir(null)} />
               ))}
               {activeTab === "equipo" && esAdmin && <Equipo />}
               {activeTab === "estadisticas" && esAdmin && (
