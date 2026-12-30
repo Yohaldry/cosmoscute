@@ -54,6 +54,11 @@ export async function asignarCodigosFaltantes(inventario, categorias) {
  *  - tipo "devolucion": deshace una venta (pedido cancelado o devuelto): suma disponibles
  *    y resta las vendidas y su dinero.
  * valorTotal: dinero de la venta de esas unidades (solo para "venta").
+ *
+ * Unidades que se deben (`udebidas`), solo por combos "siempre disponible": si un combo sale y
+ * alguno de sus productos no tiene unidades, lo que falta queda debido. Cuando entran unidades
+ * (carga o compra recibida), primero se cubre lo que se debe y el resto queda disponible.
+ * Si ese pedido se cancela o devuelve, lo que vuelve primero borra lo que se debía.
  */
 export async function registrarMovimiento({ productoId, tipo, cantidad, justificacion = '', valorTotal, pedidoId = null, origen = 'manual', color = '' }) {
   const cant = Math.abs(Math.round(num(cantidad)));
@@ -66,14 +71,20 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
     if (!snap.exists()) throw new Error('El producto ya no existe en el inventario');
     const p = snap.data();
     const stockAnterior = num(p.udisponibles ?? p.stock);
+    const debidasAntes = num(p.udebidas);
     const cambios = {};
     let stockNuevo = stockAnterior;
+    let deuda = 0; // + quedan debiendo, − se cubrieron
 
     if (tipo === 'carga') {
-      stockNuevo = stockAnterior + cant;
+      const cubre = Math.min(debidasAntes, cant);
+      stockNuevo = stockAnterior + cant - cubre;
       cambios.uingresadas = num(p.uingresadas) + cant;
+      deuda = -cubre;
     } else if (tipo === 'devolucion') {
-      stockNuevo = stockAnterior + cant;
+      const cubre = Math.min(debidasAntes, cant);
+      stockNuevo = stockAnterior + cant - cubre;
+      deuda = -cubre;
       cambios.uvendidas = Math.max(0, num(p.uvendidas) - cant);
       if (valorTotal !== undefined && valorTotal !== null) {
         cambios.ventasValor = Math.max(0, num(p.ventasValor) - num(valorTotal));
@@ -81,6 +92,7 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       }
     } else {
       stockNuevo = Math.max(0, stockAnterior - cant);
+      if (tipo === 'venta' && origen === 'combo') deuda = Math.max(0, cant - stockAnterior);
       if (tipo === 'venta') {
         cambios.uvendidas = num(p.uvendidas) + cant;
         if (valorTotal !== undefined && valorTotal !== null) {
@@ -90,6 +102,7 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       }
     }
     cambios.udisponibles = stockNuevo;
+    if (deuda) cambios.udebidas = Math.max(0, debidasAntes + deuda);
     // Producto con colores: el movimiento va al color indicado y el total es la suma de los colores.
     // Si no se indica color (p. ej. compras viejas), lo que sale se toma de los colores con más unidades
     // y lo que entra va al primer color, para que el total y los colores sigan cuadrando.
@@ -128,12 +141,15 @@ export async function registrarMovimiento({ productoId, tipo, cantidad, justific
       cantidad: cant,
       stockAnterior,
       stockNuevo,
-      justificacion,
+      // Se ve en el historial del producto
+      justificacion: `${justificacion}${deuda > 0 ? ` · quedan debiendo ${deuda} (combo sin stock)` : deuda < 0 ? ` · cubre ${-deuda} que se debían` : ''}`,
       origen,
       fecha: serverTimestamp(),
     };
     if (pedidoId) movimiento.pedidoId = pedidoId;
     if (colorMovido) movimiento.color = colorMovido;
+    if (deuda > 0) movimiento.quedaDebiendo = deuda;
+    if (deuda < 0) movimiento.cubreDebidas = -deuda;
     if ((tipo === 'venta' || tipo === 'devolucion') && valorTotal !== undefined && valorTotal !== null) {
       movimiento.valorTotal = num(valorTotal);
       movimiento.valorUnitario = Math.round(num(valorTotal) / cant);

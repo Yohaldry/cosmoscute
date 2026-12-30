@@ -32,11 +32,14 @@ export function AvisoStock({ producto, className = "" }) {
   // Unidades apartadas por pedidos de la tienda que aún no se cobran
   const apartadas = Math.max(0, Number(producto?.reservado) || 0);
   const libres = u - apartadas;
+  // Unidades que se deben por combos "siempre disponible" que salieron sin stock
+  const debidas = Math.max(0, Number(producto?.udebidas) || 0);
+  const chipDebidas = debidas > 0 && <span className={`inline-flex items-center gap-1 rounded-full bg-durazno-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-durazno-500 ${className}`} title="Unidades que se deben por combos vendidos sin stock: se cubren con la próxima carga">🧾 Debe {debidas}</span>;
   const chipApartadas = apartadas > 0 && <span className={`inline-flex items-center gap-1 rounded-full bg-lavanda-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-lavanda-700 ${className}`} title="Apartadas por pedidos de la tienda sin cobrar">🔒 {apartadas} apartada{apartadas === 1 ? '' : 's'}</span>;
-  if (u <= 0) return <span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado · Sold out</span>;
-  if (libres <= 0) return <>{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado en la web</span></>;
-  if (libres <= POCAS_UNIDADES) return <>{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-limon-200 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-tinta ${className}`}>⚠️ Pocas unidades</span></>;
-  return chipApartadas || null;
+  if (u <= 0) return <>{chipDebidas}<span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado · Sold out</span></>;
+  if (libres <= 0) return <>{chipDebidas}{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white ${className}`}>Agotado en la web</span></>;
+  if (libres <= POCAS_UNIDADES) return <>{chipDebidas}{chipApartadas}<span className={`inline-flex items-center gap-1 rounded-full bg-limon-200 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-tinta ${className}`}>⚠️ Pocas unidades</span></>;
+  return chipDebidas || chipApartadas ? <>{chipDebidas}{chipApartadas}</> : null;
 }
 
 /** Unidades de cada color del producto (bolita del color + unidades; en rojo si se acabó). */
