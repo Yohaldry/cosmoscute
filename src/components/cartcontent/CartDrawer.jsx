@@ -206,7 +206,7 @@ export default function CartDrawer() {
         apellido: datosOrden.apellido,
         telefono: datosOrden.telefono,
         tipo_entrega: ENTREGAS[datosOrden.tipoEntrega]?.correo || '',
-        direccion: datosOrden.tipoEntrega === 'envio' ? `${datosOrden.direccion}, localidad ${datosOrden.localidad} (Bogotá)`
+        direccion: datosOrden.tipoEntrega === 'envio' ? `${datosOrden.direccion}${datosOrden.localidad ? `, localidad ${datosOrden.localidad}` : ''} (Bogotá)`
           : datosOrden.tipoEntrega === 'nacional' ? `${datosOrden.direccion} (${datosOrden.ciudad})` : 'Pasa a recoger en tienda física',
         barrio: datosOrden.barrio || 'N/A',
         ciudad: datosOrden.ciudad || 'N/A',
@@ -543,11 +543,12 @@ export default function CartDrawer() {
                     onElegir={(d) => setFormData((f) => ({ ...f, direccion: d.direccion, ...(tipoEntrega === 'nacional' && d.ciudad ? { ciudad: d.ciudad } : {}) }))} />
                   {tipoEntrega === 'envio' ? (
                     <label className="block">
-                      <span className="etiqueta">Localidad *</span>
-                      <select name="localidad" required value={formData.localidad} onChange={handleInputChange} className="campo">
-                        <option value="">Elige tu localidad</option>
+                      <span className="etiqueta">Localidad <span className="normal-case text-tinta-300">(opcional)</span></span>
+                      <select name="localidad" value={formData.localidad} onChange={handleInputChange} className="campo">
+                        <option value="">Elige tu localidad (opcional)</option>
                         {LOCALIDADES_BOGOTA.map((l) => <option key={l} value={l.toUpperCase()}>{l}</option>)}
                       </select>
+                      <span className="mt-1 block text-[11px] text-tinta-400">¿No estás en Bogotá? Elige <button type="button" onClick={() => setTipoEntrega('nacional')} className="font-bold text-lavanda-600 underline">Envío nacional</button>.</span>
                     </label>
                   ) : (
                     <Campo etiqueta="Ciudad *" name="ciudad" required placeholder="Ej. Medellín" value={formData.ciudad} onChange={handleInputChange} autoComplete="address-level2" />
