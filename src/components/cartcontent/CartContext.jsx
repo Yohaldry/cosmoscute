@@ -114,14 +114,17 @@ export function CartProvider({ children }) {
 
   const vaciarCarrito = useCallback(() => setCartItems([]), []);
 
-  // Actualiza el tope de unidades de cada producto con el stock real: { id: disponibles }
-  const actualizarTopes = useCallback((topes) => {
+  // Actualiza el tope de unidades de cada producto con el stock real: { id: disponibles }.
+  // `extras` ({ id: { campo: valor } }) actualiza otros datos de la línea (p. ej. siempreDisponible de un combo).
+  const actualizarTopes = useCallback((topes, extras = {}) => {
     setCartItems((prev) => {
       let cambio = false;
       const nuevos = prev.map((item) => {
-        if (!(item.id in topes) || item.maximo === topes[item.id]) return item;
+        const extra = extras[item.id];
+        const cambiaExtra = extra && Object.entries(extra).some(([k, v]) => !!item[k] !== !!v);
+        if ((!(item.id in topes) || item.maximo === topes[item.id]) && !cambiaExtra) return item;
         cambio = true;
-        return { ...item, maximo: topes[item.id] };
+        return { ...item, ...(item.id in topes ? { maximo: topes[item.id] } : {}), ...(cambiaExtra ? extra : {}) };
       });
       return cambio ? nuevos : prev;
     });
