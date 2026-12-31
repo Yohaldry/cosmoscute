@@ -3,7 +3,7 @@ import CapaModal from '../../components/ui/CapaModal';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import SelectorProductos from '../../components/ui/SelectorProductos';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch, setDoc } from 'firebase/firestore';
-import { COLECCION_ACCESO, accesoDePedido } from '../../lib/resenas';
+import { COLECCION_ACCESO, accesoDePedido, accesoAlDia } from '../../lib/resenas';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
 import { grupoEstado, precioBaseDrop, idPrecioSocio, estaPorAprobar } from '../../lib/sociosComun';
@@ -212,6 +212,31 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   // Estado auxiliar para seleccionar y agregar un producto nuevo al pedido en edición
   const [selectorAbierto, setSelectorAbierto] = useState(false);
 
+  // Estado de cada pedido para la página de reseñas: se mantiene al día con la lista de pedidos
+  // (nuevos, aprobados, enviados, cancelados…) sin esperar a que alguien abra Admin › Reseñas.
+  const accesosResenas = useRef(null);
+  const sincronizarResenas = async (lista) => {
+    try {
+      if (!accesosResenas.current) {
+        const snap = await getDocs(collection(db, COLECCION_ACCESO));
+        accesosResenas.current = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      }
+      const guardados = accesosResenas.current;
+      const faltan = lista.filter((p) => /^V-\d+$/.test(p.numero || '') && !accesoAlDia(guardados[p.numero], p));
+      for (let i = 0; i < faltan.length; i += 400) {
+        const lote = writeBatch(db);
+        faltan.slice(i, i + 400).forEach((p) => {
+          const datos = accesoDePedido(p);
+          lote.set(doc(db, COLECCION_ACCESO, p.numero), { ...datos, fecha: serverTimestamp() }, { merge: true });
+          guardados[p.numero] = { ...guardados[p.numero], ...datos };
+        });
+        await lote.commit();
+      }
+    } catch (e) {
+      console.error('No se pudo actualizar el estado de los pedidos para reseñas:', e);
+    }
+  };
+
   // Cargar y escuchar pedidos desde Firestore en tiempo real con onSnapshot
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -238,6 +263,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         listaPedidos.sort((a, b) => obtenerTiempo(b) - obtenerTiempo(a));
 
         setPedidos(esAdmin ? listaPedidos : listaPedidos.map(ocultarContacto));
+        sincronizarResenas(listaPedidos);
 
         // Pedidos que se guardaron sin número (conexión inestable): se les asigna el siguiente
         listaPedidos.filter((p) => p.numeroPendiente && !p.numero).forEach((p) => {
