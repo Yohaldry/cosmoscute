@@ -1,6 +1,6 @@
 // Página pública /resenas: los clientes califican un pedido entregado con su número de pedido
 // (el correo de "entregado" trae el enlace con el número ya puesto) y ven las reseñas de todos.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore/lite';
 import { ArrowLeft, Camera, Heart, Loader2, MessageCircleHeart, Search, Send, Star, X } from 'lucide-react';
@@ -10,7 +10,7 @@ import { notificar } from '../ui/Notificaciones';
 import { Destello } from '../ui/Cosmos';
 import {
   COLECCION_ACCESO, COLECCION_RESENAS, MAX_COMENTARIO, MAX_FOTOS,
-  fechaResena, msResena, nombrePublico, normalizarNumeroPedido, resumenResenas,
+  fechaResena, msResena, nombrePublico, normalizarNumeroPedido,
 } from '../../lib/resenas';
 
 const TEXTO_ESTRELLAS = ['', 'No me gustó 😿', 'Podría mejorar', 'Estuvo bien', '¡Me gustó mucho!', '¡Me encantó! 💜'];
@@ -272,7 +272,6 @@ export default function PaginaResenas() {
   const [params] = useSearchParams();
   const numeroInicial = normalizarNumeroPedido(params.get('pedido') || '');
   const [resenas, setResenas] = useState(null);
-  const [filtro, setFiltro] = useState(0);
   const [visor, setVisor] = useState(null);
 
   useEffect(() => { document.title = 'Reseñas · Cosmos Cute'; }, []);
@@ -287,8 +286,7 @@ export default function PaginaResenas() {
     if (numeroInicial) setTimeout(() => document.getElementById('calificar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
   }, [numeroInicial]);
 
-  const resumen = useMemo(() => resumenResenas(resenas || []), [resenas]);
-  const lista = (resenas || []).filter((r) => !filtro || Number(r.estrellas) === filtro);
+  const lista = resenas || [];
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-28 pt-6 sm:px-6">
@@ -300,26 +298,6 @@ export default function PaginaResenas() {
         <h1 className="mt-2 font-display text-2xl font-bold text-tinta sm:mt-3 sm:text-4xl">Reseñas de nuestros clientes</h1>
         <p className="mt-1 max-w-xl text-xs text-tinta-500 sm:mt-2 sm:text-base">Opiniones reales de personas que recibieron su pedido de Cosmos Cute. ¿Ya recibiste el tuyo? ¡Cuéntanos! ✨</p>
 
-        <div className="mt-4 flex flex-wrap items-center gap-4 sm:mt-6">
-          <div className="flex items-center gap-3 rounded-3xl border-2 border-tinta bg-white px-4 py-3 shadow-sticker-sm">
-            <span className="font-display text-4xl font-bold text-tinta">{resumen.total ? resumen.promedio.toFixed(1) : '—'}</span>
-            <div>
-              <Estrellas valor={Math.round(resumen.promedio)} tamano="h-4 w-4" />
-              <p className="mt-0.5 text-xs text-tinta-500">{resumen.total} {resumen.total === 1 ? 'reseña' : 'reseñas'}</p>
-            </div>
-          </div>
-          {resumen.total > 0 && (
-            <div className="min-w-[200px] flex-1 space-y-1">
-              {resumen.reparto.map(({ estrellas, cantidad }) => (
-                <div key={estrellas} className="flex items-center gap-2 text-xs text-tinta-500">
-                  <span className="w-3 font-bold">{estrellas}</span><Star className="h-3 w-3 fill-limon-300 text-tinta" />
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-white"><span className="block h-full rounded-full bg-gradient-to-r from-chicle-300 to-lavanda-400" style={{ width: `${(cantidad / resumen.total) * 100}%` }} /></span>
-                  <span className="w-6 text-right">{cantidad}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       </section>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,420px)_1fr] lg:items-start">
@@ -328,20 +306,13 @@ export default function PaginaResenas() {
         </div>
 
         <div>
-          <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-            {[0, 5, 4, 3, 2, 1].map((e) => (
-              <button key={e} type="button" onClick={() => setFiltro(e)} className={`chip shrink-0 border-2 transition ${filtro === e ? 'border-tinta bg-lavanda-600 text-white' : 'border-tinta-100 bg-white text-tinta-600'}`}>
-                {e ? <>{e} <Star className="h-3 w-3 fill-current" /></> : 'Todas'}
-              </button>
-            ))}
-          </div>
           {!resenas ? (
             <div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="esqueleto h-40 rounded-3xl" />)}</div>
           ) : lista.length ? (
             <div className="gap-3 sm:columns-2 [&>*]:mb-3">{lista.map((r) => <TarjetaResena key={r.id} r={r} onFoto={(fotos, i) => setVisor({ fotos, i })} />)}</div>
           ) : (
             <p className="rounded-3xl border-2 border-dashed border-tinta-100 p-8 text-center text-sm text-tinta-400">
-              {resenas.length ? 'No hay reseñas con esas estrellas todavía.' : '¡Aún no hay reseñas! Sé la primera persona en contarnos cómo le fue 💜'}
+              ¡Aún no hay reseñas! Sé la primera persona en contarnos cómo le fue 💜
             </p>
           )}
         </div>

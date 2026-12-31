@@ -3,10 +3,11 @@
 // a esta sección), guardando solo nombre y apellido.
 import { useEffect, useMemo, useState } from 'react';
 import { collection, deleteDoc, doc, getDocs, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
-import { Eye, EyeOff, ExternalLink, Star, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, ExternalLink, Loader2, Mail, Star, Trash2 } from 'lucide-react';
 import { db } from '../../firebase';
 import { confirmar, notificar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
+import { correoInvitarResena } from '../../lib/correos';
 import { grupoEstado } from '../../lib/sociosComun';
 import { COLECCION_ACCESO, COLECCION_RESENAS, accesoDePedido, fechaResena, msResena, resumenResenas } from '../../lib/resenas';
 
@@ -22,6 +23,9 @@ export default function ResenasAdmin() {
   const [resenas, setResenas] = useState(null);
   const [filtro, setFiltro] = useState('todas'); // todas | visibles | ocultas
   const [habilitados, setHabilitados] = useState(null);
+  const [entregados, setEntregados] = useState([]); // pedidos entregados con número
+  const [invitados, setInvitados] = useState(new Set()); // números ya invitados
+  const [enviando, setEnviando] = useState(null); // { hechos, total }
 
   useEffect(() => onSnapshot(collection(db, COLECCION_RESENAS), (s) => {
     setResenas(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => msResena(b.fecha) - msResena(a.fecha)));
@@ -34,8 +38,12 @@ export default function ResenasAdmin() {
       try {
         const [pedidos, accesos] = await Promise.all([getDocs(collection(db, 'pedidos')), getDocs(collection(db, COLECCION_ACCESO))]);
         const ya = new Set(accesos.docs.map((d) => d.id));
-        const faltan = pedidos.docs.map((d) => d.data())
-          .filter((p) => grupoEstado(p.estado) === 'entregado' && /^V-\d+$/.test(p.numero || '') && !ya.has(p.numero));
+        const listos = pedidos.docs.map((d) => d.data()).filter((p) => grupoEstado(p.estado) === 'entregado' && /^V-\d+$/.test(p.numero || ''));
+        const faltan = listos.filter((p) => !ya.has(p.numero));
+        if (vivo) {
+          setEntregados(listos);
+          setInvitados(new Set(accesos.docs.filter((d) => d.data().invitado).map((d) => d.id)));
+        }
         for (let i = 0; i < faltan.length; i += 400) {
           const lote = writeBatch(db);
           faltan.slice(i, i + 400).forEach((p) => lote.set(doc(db, COLECCION_ACCESO, p.numero), { ...accesoDePedido(p), fecha: serverTimestamp() }));
@@ -48,6 +56,43 @@ export default function ResenasAdmin() {
     })();
     return () => { vivo = false; };
   }, []);
+
+  // Un correo por cliente (por correo electrónico) con sus pedidos entregados sin reseña ni invitación
+  const porInvitar = useMemo(() => {
+    const conResena = new Set((resenas || []).map((r) => r.id));
+    const grupos = new Map();
+    entregados.forEach((p) => {
+      const correo = String(p.correo || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || conResena.has(p.numero) || invitados.has(p.numero)) return;
+      const g = grupos.get(correo) || { correo, nombre: p.nombre || '', numeros: [] };
+      g.numeros.push(p.numero);
+      grupos.set(correo, g);
+    });
+    return [...grupos.values()].map((g) => ({ ...g, numeros: g.numeros.sort() }));
+  }, [entregados, resenas, invitados]);
+
+  const invitar = async () => {
+    if (!porInvitar.length) return;
+    const pedidosTotal = porInvitar.reduce((s, g) => s + g.numeros.length, 0);
+    if (!(await confirmar({ titulo: `¿Enviar la invitación a ${porInvitar.length} ${porInvitar.length === 1 ? 'cliente' : 'clientes'}?`, mensaje: `Les llega un correo de Cosmos Cute invitándolos a calificar sus pedidos entregados (${pedidosTotal} en total). A cada cliente le llega un solo correo y no se le vuelve a enviar.`, textoConfirmar: 'Sí, enviar' }))) return;
+    setEnviando({ hechos: 0, total: porInvitar.length });
+    let bien = 0;
+    for (const [i, g] of porInvitar.entries()) {
+      const ok = await correoInvitarResena(g);
+      if (ok) {
+        bien++;
+        const lote = writeBatch(db);
+        g.numeros.forEach((n) => lote.set(doc(db, COLECCION_ACCESO, n), { invitado: serverTimestamp() }, { merge: true }));
+        await lote.commit().catch((e) => console.error(e));
+        setInvitados((s) => new Set([...s, ...g.numeros]));
+      }
+      setEnviando({ hechos: i + 1, total: porInvitar.length });
+      await new Promise((res) => setTimeout(res, 1200)); // pausa entre correos
+    }
+    setEnviando(null);
+    if (bien === porInvitar.length) notificar.exito(`Invitación enviada a ${bien} ${bien === 1 ? 'cliente' : 'clientes'} 💌`);
+    else notificar.error(`Se enviaron ${bien} de ${porInvitar.length}. Puedes volver a tocar el botón para reintentar los que faltan.`);
+  };
 
   const resumen = useMemo(() => resumenResenas((resenas || []).filter((r) => r.visible !== false)), [resenas]);
   const lista = (resenas || []).filter((r) => filtro === 'todas' || (filtro === 'visibles' ? r.visible !== false : r.visible === false));
@@ -82,6 +127,32 @@ export default function ResenasAdmin() {
           <p className="text-[11px] font-bold uppercase text-tinta-400">Pedidos que pueden calificar</p>
           <p className="flex items-center justify-between font-display text-3xl font-bold text-tinta">{habilitados ?? '…'} <ExternalLink className="h-4 w-4 text-lavanda-600" /></p>
         </a>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-3xl border-2 border-tinta-100 bg-white p-4">
+          <p className="mb-2 font-display font-bold text-tinta">Estrellas de las reseñas publicadas</p>
+          {resumen.reparto.map(({ estrellas, cantidad }) => (
+            <div key={estrellas} className="flex items-center gap-2 py-0.5 text-xs text-tinta-500">
+              <span className="w-3 font-bold">{estrellas}</span><Star className="h-3 w-3 fill-limon-300 text-tinta" />
+              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-lavanda-50"><span className="block h-full rounded-full bg-gradient-to-r from-chicle-300 to-lavanda-400" style={{ width: `${resumen.total ? (cantidad / resumen.total) * 100 : 0}%` }} /></span>
+              <span className="w-6 text-right font-bold">{cantidad}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col justify-between gap-3 rounded-3xl border-2 border-tinta bg-gradient-to-br from-lavanda-100 via-white to-chicle-100 p-4 shadow-sticker-sm">
+          <div>
+            <p className="flex items-center gap-2 font-display font-bold text-tinta"><Mail className="h-4 w-4 text-lavanda-600" /> Invitar a calificar</p>
+            <p className="mt-1 text-sm text-tinta-500">
+              {porInvitar.length
+                ? <>Hay <strong>{porInvitar.length} {porInvitar.length === 1 ? 'cliente' : 'clientes'}</strong> con pedidos entregados que aún no han calificado ni recibido la invitación. Les llega un correo con el botón para dejar su reseña.</>
+                : 'Todos los clientes con pedidos entregados ya recibieron la invitación o dejaron su reseña. 💜'}
+            </p>
+          </div>
+          <button type="button" onClick={invitar} disabled={!porInvitar.length || !!enviando} className="btn-primario justify-center disabled:opacity-40">
+            {enviando ? <><Loader2 className="h-4 w-4 animate-spin" /> Enviando {enviando.hechos}/{enviando.total}…</> : <><Mail className="h-4 w-4" /> Enviar invitación{porInvitar.length ? ` (${porInvitar.length})` : ''}</>}
+          </button>
+        </div>
       </div>
 
       <div className="flex gap-2">

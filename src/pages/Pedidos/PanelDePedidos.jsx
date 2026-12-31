@@ -458,7 +458,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       if (nuevoEstado === "entregado") {
         // Habilita la reseña de este pedido (solo con nombre y apellido) antes de enviar el correo con el enlace
         if (/^V-\d+$/.test(completo.numero || "")) {
-          await setDoc(doc(db, COLECCION_ACCESO, completo.numero), { ...accesoDePedido(completo), fecha: serverTimestamp() })
+          // invitado: el correo de entregado ya trae el botón para calificar
+          await setDoc(doc(db, COLECCION_ACCESO, completo.numero), { ...accesoDePedido(completo), fecha: serverTimestamp(), ...(datosExtra.tokenEntrega && completo.correo ? { invitado: serverTimestamp() } : {}) })
             .catch((e) => console.error("No se pudo habilitar la reseña:", e));
         }
         if (datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);

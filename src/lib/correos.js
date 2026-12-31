@@ -205,6 +205,26 @@ ${caja(`<p style="margin:0 0 6px;font-weight:bold;text-align:center;">⭐ ¿Qué
   });
 }
 
+/** Invitación a calificar los pedidos entregados (una por cliente, con todos sus pedidos sin reseña). */
+export function correoInvitarResena({ correo, nombre, numeros = [] }) {
+  const primero = esc(String(nombre || '').trim().split(/\s+/)[0] || '');
+  const varios = numeros.length > 1;
+  const botones = numeros.map((n) => boton(varios ? `⭐ Calificar ${esc(n)}` : '⭐ Calificar mi pedido', `${SITIO}/resenas?pedido=${encodeURIComponent(n)}`)).join('');
+  return enviarCorreo({
+    para: correo,
+    asunto: '⭐ ¿Nos regalas tu opinión? Califica tu pedido de Cosmos Cute',
+    html: marco({
+      titulo: '¡Tu opinión nos ayuda muchísimo!',
+      preencabezado: 'Estrenamos reseñas en Cosmos Cute y queremos saber qué tal te fue',
+      saludo: `Hola${primero ? ` ${primero}` : ''} 👋💜`,
+      cuerpo: `<p style="margin:0 0 10px;">¡Estrenamos la sección de <strong>reseñas</strong> en Cosmos Cute! ✨ Como ya recibiste ${varios ? 'tus pedidos' : 'tu pedido'} <strong>${numeros.map(esc).join(', ')}</strong>, nos encantaría saber qué tal te fue.</p>
+<p style="margin:0 0 10px;">Solo toma un minuto: elige tus estrellas, cuéntanos qué te gustó y, si quieres, sube fotos de lo que recibiste. Tu reseña sería de <strong>gran apoyo para Cosmos Cute</strong> y ayuda a que más personas conozcan nuestro universo 🪐</p>
+<p style="text-align:center;margin:18px 0;">${botones}</p>
+<p style="margin:0;font-size:13px;color:${COLOR.gris};">¡Gracias por ser parte de Cosmos Cute! Te queremos mucho 💜</p>`,
+    }),
+  });
+}
+
 /** Respuesta del cliente al correo de entregado. */
 export function avisoConfirmacionTienda(numero, respuesta) {
   const si = respuesta === 'si';
