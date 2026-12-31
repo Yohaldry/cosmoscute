@@ -2,14 +2,14 @@
 // Al abrir, habilita la reseña de los pedidos entregados que aún no la tienen (pedidos anteriores
 // a esta sección), guardando solo nombre y apellido.
 import { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocs, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { Eye, EyeOff, ExternalLink, Loader2, Mail, Star, Trash2 } from 'lucide-react';
 import { db } from '../../firebase';
 import { confirmar, notificar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
 import { correoInvitarResena } from '../../lib/correos';
 import { grupoEstado } from '../../lib/sociosComun';
-import { COLECCION_ACCESO, COLECCION_RESENAS, accesoDePedido, fechaResena, msResena, resumenResenas } from '../../lib/resenas';
+import { COLECCION_ACCESO, COLECCION_RESENAS, COLECCION_VINCULO, accesoDePedido, fechaResena, msResena, resumenResenas } from '../../lib/resenas';
 
 function EstrellasFijas({ valor }) {
   return (
@@ -26,6 +26,12 @@ export default function ResenasAdmin() {
   const [entregados, setEntregados] = useState([]); // pedidos entregados con número
   const [invitados, setInvitados] = useState(new Set()); // números ya invitados
   const [enviando, setEnviando] = useState(null); // { hechos, total }
+
+  // Número de pedido de cada reseña (privado: el público no lo ve)
+  const [numeroDe, setNumeroDe] = useState({});
+  useEffect(() => onSnapshot(collection(db, COLECCION_VINCULO), (s) => {
+    setNumeroDe(Object.fromEntries(s.docs.map((d) => [d.id, d.data().numero])));
+  }, (e) => console.error(e)), []);
 
   useEffect(() => onSnapshot(collection(db, COLECCION_RESENAS), (s) => {
     setResenas(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => msResena(b.fecha) - msResena(a.fecha)));
@@ -59,7 +65,7 @@ export default function ResenasAdmin() {
 
   // Un correo por cliente (por correo electrónico) con sus pedidos entregados sin reseña ni invitación
   const porInvitar = useMemo(() => {
-    const conResena = new Set((resenas || []).map((r) => r.id));
+    const conResena = new Set(Object.values(numeroDe));
     const grupos = new Map();
     entregados.forEach((p) => {
       const correo = String(p.correo || '').trim().toLowerCase();
@@ -69,7 +75,7 @@ export default function ResenasAdmin() {
       grupos.set(correo, g);
     });
     return [...grupos.values()].map((g) => ({ ...g, numeros: g.numeros.sort() }));
-  }, [entregados, resenas, invitados]);
+  }, [entregados, numeroDe, invitados]);
 
   const invitar = async () => {
     if (!porInvitar.length) return;
@@ -104,8 +110,15 @@ export default function ResenasAdmin() {
     } catch (e) { console.error(e); notificar.error('No se pudo cambiar la reseña'); }
   };
   const borrar = async (r) => {
-    if (!(await confirmar({ titulo: '¿Borrar esta reseña?', mensaje: `La reseña del pedido ${r.numero} se borra para siempre. El cliente podrá volver a calificar ese pedido.`, textoConfirmar: 'Sí, borrar', peligro: true }))) return;
-    try { await deleteDoc(doc(db, COLECCION_RESENAS, r.id)); notificar.exito('Reseña borrada'); } catch (e) { console.error(e); notificar.error('No se pudo borrar'); }
+    if (!(await confirmar({ titulo: '¿Borrar esta reseña?', mensaje: `La reseña del pedido ${numeroDe[r.id] || ''} se borra para siempre. El cliente podrá volver a calificar ese pedido.`, textoConfirmar: 'Sí, borrar', peligro: true }))) return;
+    try {
+      const lote = writeBatch(db);
+      lote.delete(doc(db, COLECCION_RESENAS, r.id));
+      lote.delete(doc(db, COLECCION_VINCULO, r.id));
+      if (numeroDe[r.id]) lote.update(doc(db, COLECCION_ACCESO, numeroDe[r.id]), { resenaId: deleteField(), ediciones: deleteField() });
+      await lote.commit();
+      notificar.exito('Reseña borrada');
+    } catch (e) { console.error(e); notificar.error('No se pudo borrar'); }
   };
 
   return (
@@ -170,7 +183,7 @@ export default function ResenasAdmin() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-display font-bold text-tinta">{r.nombre} {r.apellido}</p>
-                  <p className="text-[11px] text-tinta-400"><span className="font-mono font-bold text-lavanda-600">{r.numero}</span> · {fechaResena(r.fecha)}</p>
+                  <p className="text-[11px] text-tinta-400"><span className="font-mono font-bold text-lavanda-600">{numeroDe[r.id] || r.numero || '—'}</span> · {fechaResena(r.fecha)}{r.editada ? ' · ✏️ editada' : ''}</p>
                 </div>
                 {r.visible === false && <span className="chip shrink-0 bg-tinta-50 text-tinta-400">Oculta</span>}
               </div>

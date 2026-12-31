@@ -2,14 +2,14 @@
 // (el correo de "entregado" trae el enlace con el número ya puesto) y ven las reseñas de todos.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore/lite';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from 'firebase/firestore/lite';
 import { ArrowLeft, Camera, Heart, Loader2, MessageCircleHeart, Search, Send, Star, X } from 'lucide-react';
 import { db } from '../../firebaseTienda';
 import { comprimirImagen, subirImagen, optimizarImg } from '../../lib/cloudinary';
 import { notificar } from '../ui/Notificaciones';
 import { Destello } from '../ui/Cosmos';
 import {
-  COLECCION_ACCESO, COLECCION_RESENAS, MAX_COMENTARIO, MAX_FOTOS,
+  COLECCION_ACCESO, COLECCION_RESENAS, COLECCION_VINCULO, MAX_COMENTARIO, MAX_FOTOS,
   fechaResena, msResena, nombrePublico, normalizarNumeroPedido,
 } from '../../lib/resenas';
 
@@ -37,7 +37,8 @@ export function Estrellas({ valor = 0, onElegir, tamano = 'h-5 w-5', className =
 /* Formulario: número de pedido → estrellas, comentario y fotos */
 function Calificar({ numeroInicial, onPublicada }) {
   const [numero, setNumero] = useState(numeroInicial || '');
-  const [paso, setPaso] = useState('numero'); // numero | buscando | escribir | enviando | lista | ya
+  const [paso, setPaso] = useState('numero'); // numero | buscando | escribir | enviando | lista | ya | oculta
+  const [existente, setExistente] = useState(null); // reseña ya publicada: { id, ... } (para editarla)
   const [cliente, setCliente] = useState(null); // { numero, nombre, apellido }
   const [error, setError] = useState('');
   const [estrellas, setEstrellas] = useState(0);
@@ -58,11 +59,19 @@ function Calificar({ numeroInicial, onPublicada }) {
         setPaso('numero');
         return;
       }
-      // ¿Ya tiene reseña? (si está oculta no se puede leer: también cuenta como ya calificado)
-      const ya = await getDoc(doc(db, COLECCION_RESENAS, num)).then((s) => s.exists()).catch(() => true);
-      setCliente({ numero: num, ...acceso.data() });
+      const datos = acceso.data();
+      setCliente({ numero: num, ...datos });
       setNumero(num);
-      setPaso(ya ? 'ya' : 'escribir');
+      if (!datos.resenaId) { setExistente(null); setPaso('escribir'); return; }
+      // Ya tiene reseña: se puede editar una sola vez (si el equipo la ocultó no se puede leer)
+      const r = await getDoc(doc(db, COLECCION_RESENAS, datos.resenaId)).then((x) => (x.exists() ? { id: x.id, ...x.data() } : null)).catch(() => null);
+      if (!r) { setPaso('oculta'); return; }
+      setExistente(r);
+      if (Number(r.ediciones) >= 1 || Number(datos.ediciones) >= 1) { setPaso('ya'); return; }
+      setEstrellas(Number(r.estrellas) || 0);
+      setComentario(r.comentario || '');
+      setFotos((r.fotos || []).map((url) => ({ url, local: url, subiendo: false })));
+      setPaso('escribir');
     } catch (e) {
       console.error(e);
       setError('No pudimos buscar tu pedido. Revisa tu conexión e inténtalo de nuevo.');
@@ -101,29 +110,39 @@ function Calificar({ numeroInicial, onPublicada }) {
     if (fotos.some((f) => f.subiendo)) { setError('Espera a que terminen de subir las fotos.'); return; }
     setError('');
     setPaso('enviando');
-    const resena = {
-      numero: cliente.numero,
-      nombre: cliente.nombre || '',
-      apellido: cliente.apellido || '',
+    const contenido = {
       estrellas,
       comentario: comentario.trim().slice(0, MAX_COMENTARIO),
       fotos: fotos.filter((f) => f.url).map((f) => f.url),
-      fecha: serverTimestamp(),
-      visible: true,
     };
     try {
-      await setDoc(doc(db, COLECCION_RESENAS, cliente.numero), resena);
+      const lote = writeBatch(db);
+      if (existente) {
+        // Edición (una sola vez): se marca en el pedido y en la reseña
+        lote.update(doc(db, COLECCION_ACCESO, cliente.numero), { ediciones: 1 });
+        lote.update(doc(db, COLECCION_RESENAS, existente.id), { ...contenido, ediciones: 1, editada: serverTimestamp() });
+        await lote.commit();
+        onPublicada?.({ ...existente, ...contenido, ediciones: 1, editada: Date.now() });
+      } else {
+        // Nueva: la reseña pública no lleva el número de pedido; el enlace queda en un documento privado
+        const ref = doc(collection(db, COLECCION_RESENAS));
+        lote.set(doc(db, COLECCION_VINCULO, ref.id), { numero: cliente.numero, ediciones: 0 });
+        lote.update(doc(db, COLECCION_ACCESO, cliente.numero), { resenaId: ref.id });
+        const resena = { nombre: cliente.nombre || '', apellido: cliente.apellido || '', ...contenido, fecha: serverTimestamp(), visible: true, ediciones: 0 };
+        lote.set(ref, resena);
+        await lote.commit();
+        onPublicada?.({ ...resena, id: ref.id, fecha: Date.now() });
+      }
       setPaso('lista');
-      onPublicada?.({ ...resena, id: cliente.numero, fecha: Date.now() });
     } catch (e) {
       console.error(e);
-      setError('No pudimos publicar tu reseña. Puede que este pedido ya tenga una.');
+      setError(existente ? 'No pudimos guardar los cambios. Puede que ya hayas editado esta reseña.' : 'No pudimos publicar tu reseña. Puede que este pedido ya tenga una.');
       setPaso('escribir');
     }
   };
 
   const otra = () => {
-    setPaso('numero'); setCliente(null); setNumero(''); setEstrellas(0); setComentario(''); setFotos([]); setError('');
+    setPaso('numero'); setCliente(null); setExistente(null); setNumero(''); setEstrellas(0); setComentario(''); setFotos([]); setError('');
   };
 
   return (
@@ -134,7 +153,7 @@ function Calificar({ numeroInicial, onPublicada }) {
       {(paso === 'numero' || paso === 'buscando') && (
         <form className="mt-3" onSubmit={(e) => { e.preventDefault(); buscar(); }}>
           <h2 className="font-display text-xl font-bold text-tinta sm:text-2xl">¿Ya recibiste tu pedido?</h2>
-          <p className="mt-1 text-sm text-tinta-500">Escribe tu número de pedido (lo encuentras en tu correo de confirmación) y cuéntanos qué tal te fue.</p>
+          <p className="mt-1 text-sm text-tinta-500">Escribe tu número de pedido (lo encuentras en tu correo de confirmación) y cuéntanos qué tal te fue. ¿Ya dejaste tu reseña? Con el mismo número puedes editarla una vez.</p>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <label className="relative flex-1">
               <span className="sr-only">Número de pedido</span>
@@ -160,6 +179,11 @@ function Calificar({ numeroInicial, onPublicada }) {
             </div>
           </div>
 
+          {existente && (
+            <p className="rounded-2xl border-2 border-dashed border-limon-300 bg-limon-100 p-3 text-xs font-bold text-tinta-700">
+              ✏️ Ya dejaste una reseña para este pedido. Puedes editarla <u>una sola vez</u>: revisa bien antes de guardar.
+            </p>
+          )}
           <div className="text-center">
             <p className="etiqueta !mb-1">¿Cuántas estrellas le das?</p>
             <Estrellas valor={estrellas} onElegir={setEstrellas} tamano="h-10 w-10 sm:h-11 sm:w-11" className="justify-center" />
@@ -195,7 +219,7 @@ function Calificar({ numeroInicial, onPublicada }) {
 
           {error && <p className="rounded-2xl bg-chicle-50 p-3 text-sm font-bold text-chicle-700">{error}</p>}
           <button type="button" onClick={publicar} disabled={paso === 'enviando'} className="btn-primario w-full justify-center py-3.5 text-base">
-            {paso === 'enviando' ? <><Loader2 className="h-4 w-4 animate-spin" /> Publicando…</> : <><Send className="h-4 w-4" /> Publicar mi reseña</>}
+            {paso === 'enviando' ? <><Loader2 className="h-4 w-4 animate-spin" /> {existente ? 'Guardando…' : 'Publicando…'}</> : <><Send className="h-4 w-4" /> {existente ? 'Guardar cambios' : 'Publicar mi reseña'}</>}
           </button>
         </div>
       )}
@@ -203,7 +227,7 @@ function Calificar({ numeroInicial, onPublicada }) {
       {paso === 'lista' && (
         <div className="mt-4 text-center">
           <p className="text-5xl">💜</p>
-          <h2 className="mt-2 font-display text-2xl font-bold text-tinta">¡Gracias por tu reseña!</h2>
+          <h2 className="mt-2 font-display text-2xl font-bold text-tinta">{existente ? '¡Listo, actualizamos tu reseña!' : '¡Gracias por tu reseña!'}</h2>
           <p className="mt-1 text-sm text-tinta-500">Tu opinión ayuda a que más personas conozcan nuestro universo ✨</p>
           <button type="button" onClick={otra} className="btn-suave mt-4">Calificar otro pedido</button>
         </div>
@@ -212,8 +236,17 @@ function Calificar({ numeroInicial, onPublicada }) {
       {paso === 'ya' && (
         <div className="mt-4 text-center">
           <p className="text-5xl">🌟</p>
-          <h2 className="mt-2 font-display text-xl font-bold text-tinta">El pedido {cliente?.numero} ya tiene su reseña</h2>
-          <p className="mt-1 text-sm text-tinta-500">¡Gracias, {cliente?.nombre}! Cada pedido se califica una sola vez.</p>
+          <h2 className="mt-2 font-display text-xl font-bold text-tinta">Ya editaste la reseña de este pedido</h2>
+          <p className="mt-1 text-sm text-tinta-500">¡Gracias, {cliente?.nombre}! Cada reseña se puede editar una sola vez.</p>
+          <button type="button" onClick={otra} className="btn-suave mt-4">Calificar otro pedido</button>
+        </div>
+      )}
+
+      {paso === 'oculta' && (
+        <div className="mt-4 text-center">
+          <p className="text-5xl">🌟</p>
+          <h2 className="mt-2 font-display text-xl font-bold text-tinta">Este pedido ya tiene su reseña</h2>
+          <p className="mt-1 text-sm text-tinta-500">¡Gracias, {cliente?.nombre}! Si necesitas cambiar algo, escríbenos por WhatsApp.</p>
           <button type="button" onClick={otra} className="btn-suave mt-4">Calificar otro pedido</button>
         </div>
       )}
@@ -233,7 +266,7 @@ function TarjetaResena({ r, onFoto }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-display font-bold text-tinta">{nombrePublico(r)}</p>
-          <p className="text-[11px] text-tinta-400">{fechaResena(r.fecha)} · <span className="text-menta-600">✔ Compra verificada</span></p>
+          <p className="text-[11px] text-tinta-400">{fechaResena(r.fecha)}{r.editada ? ' · editada' : ''} · <span className="text-menta-600">✔ Compra verificada</span></p>
         </div>
       </div>
       <Estrellas valor={Number(r.estrellas) || 0} tamano="h-4 w-4" />
@@ -302,7 +335,7 @@ export default function PaginaResenas() {
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,420px)_1fr] lg:items-start">
         <div className="lg:sticky lg:top-24">
-          <Calificar numeroInicial={numeroInicial} onPublicada={(r) => setResenas((l) => [r, ...(l || [])])} />
+          <Calificar numeroInicial={numeroInicial} onPublicada={(r) => setResenas((l) => [r, ...(l || []).filter((x) => x.id !== r.id)])} />
         </div>
 
         <div>
