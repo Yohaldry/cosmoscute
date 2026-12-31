@@ -55,13 +55,16 @@ function Calificar({ numeroInicial, onPublicada }) {
     try {
       const acceso = await getDoc(doc(db, COLECCION_ACCESO, num));
       if (!acceso.exists()) {
-        setError(`No encontramos el pedido ${num} entre los pedidos entregados. Revisa el número en tu correo de confirmación.`);
+        setError(`No encontramos el pedido ${num}. Revisa el número en tu correo de confirmación. Si lo hiciste hace poco, puede que aún lo estemos revisando: vuelve cuando lo recibas 💜`);
         setPaso('numero');
         return;
       }
       const datos = acceso.data();
       setCliente({ numero: num, ...datos });
       setNumero(num);
+      // Los accesos viejos no tienen estado: todos eran de pedidos entregados
+      const estado = datos.estado || 'entregado';
+      if (estado !== 'entregado') { setPaso(estado === 'cancelado' || estado === 'devuelto' ? 'cancelado' : 'en_camino'); return; }
       if (!datos.resenaId) { setExistente(null); setPaso('escribir'); return; }
       // Ya tiene reseña: se puede editar una sola vez (si el equipo la ocultó no se puede leer)
       const r = await getDoc(doc(db, COLECCION_RESENAS, datos.resenaId)).then((x) => (x.exists() ? { id: x.id, ...x.data() } : null)).catch(() => null);
@@ -248,6 +251,45 @@ function Calificar({ numeroInicial, onPublicada }) {
           <h2 className="mt-2 font-display text-xl font-bold text-tinta">Este pedido ya tiene su reseña</h2>
           <p className="mt-1 text-sm text-tinta-500">¡Gracias, {cliente?.nombre}! Si necesitas cambiar algo, escríbenos por WhatsApp.</p>
           <button type="button" onClick={otra} className="btn-suave mt-4">Calificar otro pedido</button>
+        </div>
+      )}
+
+      {paso === 'en_camino' && (
+        <div className="mt-4 text-center">
+          <p className="text-5xl">{cliente?.estado === 'enviado' ? '🚚' : '📦'}</p>
+          <h2 className="mt-2 font-display text-xl font-bold text-tinta">
+            {cliente?.estado === 'enviado' ? '¡Tu pedido ya va en camino!' : cliente?.estado === 'por_aprobar' ? 'Estamos revisando tu pedido' : '¡Estamos preparando tu pedido!'}
+          </h2>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-tinta-500">
+            {cliente?.nombre ? `${cliente.nombre}, ` : ''}podrás dejar tu reseña cuando lo recibas. Vuelve aquí con el mismo número y cuéntanos qué tal te fue 💜
+          </p>
+          <ol className="mx-auto mt-4 flex max-w-xs items-center justify-between text-[11px] font-bold">
+            {[['Recibido', ['por_aprobar', 'recibido', 'enviado']], ['Enviado', ['enviado']], ['Entregado', []]].map(([t, hechos], i) => (
+              <li key={t} className="flex flex-1 flex-col items-center gap-1">
+                <span className={`grid h-8 w-8 place-items-center rounded-full border-2 ${hechos.includes(cliente?.estado) ? 'border-lavanda-500 bg-lavanda-500 text-white' : 'border-tinta-200 bg-white text-tinta-300'}`}>{i + 1}</span>
+                <span className={hechos.includes(cliente?.estado) ? 'text-lavanda-700' : 'text-tinta-300'}>{t}</span>
+              </li>
+            ))}
+          </ol>
+          <button type="button" onClick={otra} className="btn-suave mt-4">Buscar otro pedido</button>
+        </div>
+      )}
+
+      {paso === 'cancelado' && (
+        <div className="mt-4 text-center">
+          <p className="text-5xl">😿</p>
+          <h2 className="mt-2 font-display text-xl font-bold text-tinta">
+            {cliente?.estado === 'devuelto' ? 'Este pedido fue devuelto' : 'Este pedido fue cancelado'}
+          </h2>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-tinta-500">
+            Por eso no se puede dejar una reseña de este pedido.
+          </p>
+          <div className="mx-auto mt-3 max-w-sm rounded-2xl border-2 border-dashed border-chicle-200 bg-chicle-50 p-3 text-left">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-chicle-600">Motivo</p>
+            <p className="mt-0.5 text-sm font-bold text-tinta">{cliente?.motivo || 'No se indicó un motivo.'}</p>
+          </div>
+          <p className="mt-3 text-xs text-tinta-400">¿Tienes dudas? Escríbenos por WhatsApp y con gusto te ayudamos.</p>
+          <button type="button" onClick={otra} className="btn-suave mt-4">Buscar otro pedido</button>
         </div>
       )}
 
