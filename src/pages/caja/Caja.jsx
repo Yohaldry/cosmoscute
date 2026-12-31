@@ -4,7 +4,7 @@ import { db } from '../../firebase';
 import {
   Wallet, TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowLeftRight, PieChart, Plus, Search, Pencil, Trash2,
   CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X, PiggyBank,
-  ChevronDown, ChevronRight, ArrowDownCircle, ArrowUpCircle,
+  ChevronDown, ChevronRight, ArrowDownCircle, ArrowUpCircle, Lock,
 } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
 import { numeroDePedido } from '../../lib/numeroPedido';
@@ -18,6 +18,7 @@ import {
 import { useConfigCaja, guardarConfigCaja, useColeccion, cargarCompraAlInventario, revertirCompraDelInventario, itemsDeCompra, resumenCompra, hoyISO, COL_COMPRAS, COL_GASTOS, COL_AJUSTES } from '../../lib/caja';
 import FormularioProducto from '../inventario/FormularioProducto';
 import DetalleCaja from './DetalleCaja';
+import { COL_CIERRES, TarjetaUltimoCierre, ListaCierres, FormularioCierre, DetalleCierre } from './CierresCaja';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
 import { useSesionActual } from '../../lib/auth';
 
@@ -701,6 +702,7 @@ const PESTANAS = [
   { id: 'gastos', texto: 'Gastos', icono: Receipt },
   { id: 'movimientos', texto: 'Traslados', icono: ArrowLeftRight },
   { id: 'prestamos', texto: 'Préstamos', icono: Landmark },
+  { id: 'cierres', texto: 'Cierres', icono: Lock },
 ];
 
 export default function Caja({ inventario = [], categorias = [], onIrAPedido }) {
@@ -715,6 +717,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
   const { lista: compras } = useColeccion(COL_COMPRAS);
   const { lista: gastos } = useColeccion(COL_GASTOS);
   const { lista: ajustes } = useColeccion(COL_AJUSTES);
+  const { lista: cierres, cargando: cargandoCierres } = useColeccion(COL_CIERRES);
   const config = useConfigCaja();
   const [modal, setModal] = useState(null); // { tipo, dato }
   const [busqueda, setBusqueda] = useState('');
@@ -793,6 +796,11 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
     } catch { notificar.error('No se pudo eliminar.'); }
   };
   const quien = perfil?.nombre || usuario?.email || '';
+  // Un cierre por día: si hoy ya se cerró, se muestra ese cierre
+  const abrirCierre = () => {
+    const deHoy = cierres.find((c) => c.dia === hoyISO());
+    setModal(deHoy ? { tipo: 'verCierre', dato: deHoy } : { tipo: 'cierre' });
+  };
   const traslados = ajustes.filter((a) => a.tipo !== 'prestamo' && a.tipo !== 'pago_prestamo');
 
   const q = busqueda.toLowerCase().trim();
@@ -807,6 +815,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
     gastos: { texto: 'Nuevo gasto', accion: () => setModal({ tipo: 'gasto' }) },
     movimientos: { texto: 'Nuevo traslado', accion: () => setModal({ tipo: 'ajuste' }) },
     prestamos: { texto: 'Nuevo préstamo', accion: () => setModal({ tipo: 'ajuste', dato: 'prestamo' }) },
+    cierres: cierres.some((c) => c.dia === hoyISO()) ? null : { texto: 'Cerrar caja de hoy', accion: () => abrirCierre() },
   }[pestana];
 
   const ChipCuenta = ({ medio, valor }) => {
@@ -867,6 +876,8 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
                 <span className="text-sm font-bold text-durazno-500">Asignar →</span>
               </button>
             )}
+
+            <TarjetaUltimoCierre cierres={cierres} onVer={(c) => setModal({ tipo: 'verCierre', dato: c })} onNuevo={abrirCierre} />
 
             {/* Cuentas */}
             <section>
@@ -995,10 +1006,12 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
         {/* ═══════════ LISTAS ═══════════ */}
         {pestana !== 'resumen' && (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
-              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2.5 pl-11 text-sm" />
-            </div>
+            {pestana === 'cierres' ? <div className="flex-1" /> : (
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
+                <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2.5 pl-11 text-sm" />
+              </div>
+            )}
             {botonNuevo && <button onClick={botonNuevo.accion} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> {botonNuevo.texto}</button>}
           </div>
         )}
@@ -1170,6 +1183,9 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
           </>
         )}
 
+        {/* ═══════════ CIERRES DIARIOS ═══════════ */}
+        {pestana === 'cierres' && <ListaCierres cierres={cierres} cargando={cargandoCierres} onVer={(c) => setModal({ tipo: 'verCierre', dato: c })} onNuevo={abrirCierre} />}
+
         {/* ═══════════ PRÉSTAMOS ═══════════ */}
         {pestana === 'prestamos' && (
           <>
@@ -1246,6 +1262,8 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
       {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} tipoInicial={modal.dato || 'traslado'} quien={quien} onClose={cerrar} />}
       {modal?.tipo === 'pagoPrestamo' && <FormularioPagoPrestamo prestamo={modal.dato} cuentas={cuentas} saldos={Object.fromEntries(arqueo.cuentas.map((c) => [c.nombre, c.saldo]))} quien={quien} onClose={cerrar} />}
       {detalle && <DetalleCaja tipo={detalle} datos={datosCaja} onClose={() => setDetalle(null)} onIrAPedido={onIrAPedido ? (p) => { setDetalle(null); onIrAPedido(p); } : undefined} />}
+      {modal?.tipo === 'cierre' && <FormularioCierre datos={datosCaja} arqueo={arqueo} cierres={cierres} quien={quien} uid={usuario?.uid} onClose={cerrar} onGuardado={(c) => setModal({ tipo: 'verCierre', dato: c })} />}
+      {modal?.tipo === 'verCierre' && <DetalleCierre cierre={modal.dato} esAdmin={esAdmin} onClose={cerrar} />}
       {modal?.tipo === 'config' && <FormularioConfig config={config} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {modal?.tipo === 'bolsillo' && <FormularioBolsillo bolsillos={arqueo.distribucion} libre={arqueo.libre} inicial={modal.dato} onClose={cerrar} />}
     </div>
