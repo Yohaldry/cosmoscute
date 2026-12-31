@@ -199,6 +199,7 @@ export function correoPedidoEntregado(pedido, firebaseId, token) {
       saludo: `Hola ${esc(pedido.nombre || '')} 👋`,
       cuerpo: `<p style="margin:0 0 10px;">Marcamos tu pedido <strong>${esc(pedido.numero || '')}</strong> como <strong>entregado</strong>. ¿Nos confirmas que lo recibiste?</p>
 <p style="text-align:center;margin:18px 0;">${boton('✅ Sí, lo recibí', `${base}&r=si`, COLOR.menta)}${boton('❌ No lo he recibido', `${base}&r=no`, COLOR.rosa)}</p>
+${caja(`<p style="margin:0 0 6px;font-weight:bold;text-align:center;">⭐ ¿Qué tal tu pedido?</p><p style="margin:0 0 12px;font-size:14px;text-align:center;">Déjanos tus estrellas, un comentario y, si quieres, fotos de lo que recibiste. ¡Nos ayudas muchísimo! 💜</p><p style="text-align:center;margin:0;">${boton('⭐ Calificar mi pedido', `${SITIO}/resenas?pedido=${encodeURIComponent(pedido.numero || '')}`)}</p>`)}
 <p style="margin:0;font-size:13px;color:${COLOR.gris};">¡Gracias por comprar en Cosmos Cute! Esperamos que ames tus cositas ✨</p>`,
     }),
   });
