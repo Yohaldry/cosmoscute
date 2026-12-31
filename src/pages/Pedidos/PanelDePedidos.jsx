@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import CapaModal from '../../components/ui/CapaModal';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import SelectorProductos from '../../components/ui/SelectorProductos';
-import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch, setDoc } from 'firebase/firestore';
+import { COLECCION_ACCESO, accesoDePedido } from '../../lib/resenas';
 import { db } from '../../firebase';
 import { descontarProductosPedido, descontarCombosPedido, pedidoTieneCombos, liberarReservas, devolverPedidoAlInventario } from '../../lib/inventario';
 import { grupoEstado, precioBaseDrop, idPrecioSocio, estaPorAprobar } from '../../lib/sociosComun';
@@ -454,7 +455,15 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       // Correos al cliente (con los datos completos del pedido, aunque la vista oculte el contacto)
       const completo = { ...pedidoData, ...datosExtra, numero: pedidoData.numero || numeroDePedido({ ...pedidoData, firebaseId }) };
       if (nuevoEstado === "despachado") correoPedidoEnviado(completo, datosExtra.guia ? { guiaUrl: datosExtra.guia.url, numeroGuia: datosExtra.guia.numero, transportadora: datosExtra.guia.transportadora } : {});
-      if (nuevoEstado === "entregado" && datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);
+      if (nuevoEstado === "entregado") {
+        // Habilita la reseña de este pedido (solo con nombre y apellido) antes de enviar el correo con el enlace
+        if (/^V-\d+$/.test(completo.numero || "")) {
+          // invitado: el correo de entregado ya trae el botón para calificar
+          await setDoc(doc(db, COLECCION_ACCESO, completo.numero), { ...accesoDePedido(completo), fecha: serverTimestamp(), ...(datosExtra.tokenEntrega && completo.correo ? { invitado: serverTimestamp() } : {}) })
+            .catch((e) => console.error("No se pudo habilitar la reseña:", e));
+        }
+        if (datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);
+      }
     } catch (error) {
       console.error("Error al actualizar estado e inventario:", error);
       triggerErrorAlert("Error al actualizar el estado o el inventario");

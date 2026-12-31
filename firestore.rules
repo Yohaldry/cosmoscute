@@ -198,6 +198,27 @@ service cloud.firestore {
       allow create: if esEquipo() && request.resource.data.por.uid == request.auth.uid;
       allow update, delete: if esAdmin();
     }
+    // Reseñas: el equipo habilita cada pedido entregado guardando solo nombre y apellido
+    match /resenas_acceso/{numero} {
+      allow get: if true;
+      allow list, write: if esEquipo();
+    }
+    // Una reseña por pedido entregado; el público solo ve las visibles y el equipo las modera
+    match /resenas/{numero} {
+      allow read: if resource.data.visible == true || esEquipo();
+      allow create: if exists(/databases/$(database)/documents/resenas_acceso/$(numero))
+                    && request.resource.data.keys().hasOnly(['numero', 'nombre', 'apellido', 'estrellas', 'comentario', 'fotos', 'fecha', 'visible'])
+                    && request.resource.data.numero == numero
+                    && request.resource.data.nombre == get(/databases/$(database)/documents/resenas_acceso/$(numero)).data.nombre
+                    && request.resource.data.apellido == get(/databases/$(database)/documents/resenas_acceso/$(numero)).data.apellido
+                    && request.resource.data.estrellas is int
+                    && request.resource.data.estrellas >= 1 && request.resource.data.estrellas <= 5
+                    && request.resource.data.comentario is string && request.resource.data.comentario.size() <= 600
+                    && request.resource.data.fotos is list && request.resource.data.fotos.size() <= 4
+                    && request.resource.data.visible == true
+                    && request.resource.data.fecha == request.time;
+      allow update, delete: if esEquipo();
+    }
     match /pagos_drop/{id} {
       allow read: if esAdmin() || (conSesion() && resource.data.uid == request.auth.uid);
       allow write: if esAdmin();

@@ -48,7 +48,9 @@ export default function ConfirmarEntrega() {
           <button onClick={() => setRespuesta(respuesta === 'si' ? 'no' : 'si')} className="mt-5 text-sm font-bold text-lavanda-600 underline">
             {respuesta === 'si' ? '¿Te equivocaste? No lo he recibido' : '¿Ya te llegó? Sí lo recibí'}
           </button>
-          <Link to="/" className="btn-primario mt-6">Volver a la tienda</Link>
+          {respuesta === 'si' && numero
+            ? <Link to={`/resenas?pedido=${encodeURIComponent(numero)}`} className="btn-primario mt-6">⭐ Calificar mi pedido</Link>
+            : <Link to="/" className="btn-primario mt-6">Volver a la tienda</Link>}
         </>
       )}
       {estado === 'preguntar' && (
