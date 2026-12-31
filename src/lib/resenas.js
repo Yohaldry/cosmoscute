@@ -1,7 +1,7 @@
 // Reseñas de pedidos entregados.
-// - resenas_acceso/{numero}: lo escribe el equipo al marcar un pedido como entregado y guarda
-//   solo el nombre y el apellido del cliente (lo único que la página de reseñas necesita mostrar).
-// - resenas/{numero}: una reseña por pedido (estrellas, comentario y fotos opcionales).
+// - resenas_acceso/{numero}: lo escribe el equipo y guarda solo nombre, apellido, estado del pedido y,
+//   si se canceló, el motivo. Solo los entregados pueden calificar.
+// - resenas/{id}: una reseña por pedido (estrellas, comentario y fotos opcionales), sin número de pedido.
 
 export const COLECCION_ACCESO = 'resenas_acceso';
 export const COLECCION_RESENAS = 'resenas';
@@ -26,12 +26,36 @@ export function nombrePublico(r) {
   return `${bonito(nombre)}${ape ? ` ${ape.charAt(0).toUpperCase()}.` : ''}`;
 }
 
-/** Datos del acceso a partir de un pedido (solo nombre y apellido). */
+/** Estado del pedido para la página de reseñas: por_aprobar | recibido | enviado | entregado | cancelado | devuelto. */
+export function estadoParaResena(pedido) {
+  const e = String(pedido?.estado || 'recibido').toLowerCase().trim();
+  if (e === 'por_aprobar') return 'por_aprobar';
+  if (e === 'despachado') return 'enviado';
+  if (e === 'entregado' || e === 'enviado') return 'entregado'; // "enviado" es el nombre viejo de entregado
+  if (e === 'cancelado' || e === 'devuelto') return e;
+  return 'recibido';
+}
+
+/**
+ * Datos del acceso a partir de un pedido: nombre, apellido, estado y, si se canceló o devolvió,
+ * el motivo (para explicarle al cliente por qué no puede calificar).
+ */
 export function accesoDePedido(pedido) {
+  const estado = estadoParaResena(pedido);
+  const motivo = estado === 'cancelado' ? pedido?.categoria : estado === 'devuelto' ? pedido?.motivoDevolucion : '';
   return {
     nombre: String(pedido?.nombre || '').trim().slice(0, 80),
     apellido: String(pedido?.apellido || '').trim().slice(0, 80),
+    estado,
+    motivo: String(motivo || '').trim().slice(0, 300),
   };
+}
+
+/** ¿El acceso guardado ya está al día con el pedido? */
+export function accesoAlDia(guardado, pedido) {
+  if (!guardado) return false;
+  const nuevo = accesoDePedido(pedido);
+  return Object.keys(nuevo).every((k) => (guardado[k] ?? '') === nuevo[k]);
 }
 
 /** Promedio y reparto de estrellas. */

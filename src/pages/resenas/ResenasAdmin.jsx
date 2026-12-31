@@ -9,7 +9,7 @@ import { confirmar, notificar } from '../../components/ui/Notificaciones';
 import { optimizarImg } from '../../lib/cloudinary';
 import { correoInvitarResena } from '../../lib/correos';
 import { grupoEstado } from '../../lib/sociosComun';
-import { COLECCION_ACCESO, COLECCION_RESENAS, COLECCION_VINCULO, accesoDePedido, fechaResena, msResena, resumenResenas } from '../../lib/resenas';
+import { COLECCION_ACCESO, COLECCION_RESENAS, COLECCION_VINCULO, accesoDePedido, accesoAlDia, fechaResena, msResena, resumenResenas } from '../../lib/resenas';
 
 function EstrellasFijas({ valor }) {
   return (
@@ -37,25 +37,26 @@ export default function ResenasAdmin() {
     setResenas(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => msResena(b.fecha) - msResena(a.fecha)));
   }, (e) => { console.error(e); setResenas([]); }), []);
 
-  // Pedidos entregados de antes: se habilitan para que también puedan calificar
+  // Pone al día el estado de cada pedido para la página de reseñas (los entregados quedan habilitados)
   useEffect(() => {
     let vivo = true;
     (async () => {
       try {
         const [pedidos, accesos] = await Promise.all([getDocs(collection(db, 'pedidos')), getDocs(collection(db, COLECCION_ACCESO))]);
-        const ya = new Set(accesos.docs.map((d) => d.id));
-        const listos = pedidos.docs.map((d) => d.data()).filter((p) => grupoEstado(p.estado) === 'entregado' && /^V-\d+$/.test(p.numero || ''));
-        const faltan = listos.filter((p) => !ya.has(p.numero));
+        const guardados = Object.fromEntries(accesos.docs.map((d) => [d.id, d.data()]));
+        const conNumero = pedidos.docs.map((d) => d.data()).filter((p) => /^V-\d+$/.test(p.numero || ''));
+        const listos = conNumero.filter((p) => grupoEstado(p.estado) === 'entregado');
+        const faltan = conNumero.filter((p) => !accesoAlDia(guardados[p.numero], p));
         if (vivo) {
           setEntregados(listos);
           setInvitados(new Set(accesos.docs.filter((d) => d.data().invitado).map((d) => d.id)));
         }
         for (let i = 0; i < faltan.length; i += 400) {
           const lote = writeBatch(db);
-          faltan.slice(i, i + 400).forEach((p) => lote.set(doc(db, COLECCION_ACCESO, p.numero), { ...accesoDePedido(p), fecha: serverTimestamp() }));
+          faltan.slice(i, i + 400).forEach((p) => lote.set(doc(db, COLECCION_ACCESO, p.numero), { ...accesoDePedido(p), fecha: serverTimestamp() }, { merge: true }));
           await lote.commit();
         }
-        if (vivo) setHabilitados(ya.size + faltan.length);
+        if (vivo) setHabilitados(listos.length);
       } catch (e) {
         console.error('No se pudieron habilitar los pedidos entregados:', e);
       }

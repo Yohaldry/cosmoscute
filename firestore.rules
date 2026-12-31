@@ -199,7 +199,8 @@ service cloud.firestore {
       allow update, delete: if esAdmin();
     }
     // ─── Reseñas ───
-    // resenas_acceso/{numero}: nombre y apellido del pedido entregado (lo escribe el equipo).
+    // resenas_acceso/{numero}: nombre, apellido, estado del pedido y motivo si se canceló (lo escribe el equipo).
+    //   Solo los pedidos entregados pueden calificar.
     // resenas/{id}: la reseña pública, SIN número de pedido.
     // resenas_vinculo/{id}: { numero } privado que une la reseña con su pedido (el público no lo lee).
     function rutaAcceso(n) { return /databases/$(database)/documents/resenas_acceso/$(n); }
@@ -230,6 +231,7 @@ service cloud.firestore {
                     && request.resource.data.ediciones == 0
                     && request.resource.data.numero is string
                     && exists(rutaAcceso(request.resource.data.numero))
+                    && get(rutaAcceso(request.resource.data.numero)).data.get('estado', 'entregado') == 'entregado'
                     && get(rutaAcceso(request.resource.data.numero)).data.get('resenaId', null) == null
                     && getAfter(rutaAcceso(request.resource.data.numero)).data.resenaId == rid;
     }
@@ -251,6 +253,7 @@ service cloud.firestore {
                         && request.resource.data.ediciones == 1
                         && request.resource.data.editada == request.time
                         && resenaValida(request.resource.data)
+                        && get(rutaAcceso(get(rutaVinculo(rid)).data.numero)).data.get('estado', 'entregado') == 'entregado'
                         && get(rutaAcceso(get(rutaVinculo(rid)).data.numero)).data.get('ediciones', 0) == 0
                         && getAfter(rutaAcceso(get(rutaVinculo(rid)).data.numero)).data.ediciones == 1);
       allow delete: if esEquipo();

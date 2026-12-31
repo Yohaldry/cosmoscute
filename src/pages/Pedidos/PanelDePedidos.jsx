@@ -455,15 +455,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
       // Correos al cliente (con los datos completos del pedido, aunque la vista oculte el contacto)
       const completo = { ...pedidoData, ...datosExtra, numero: pedidoData.numero || numeroDePedido({ ...pedidoData, firebaseId }) };
       if (nuevoEstado === "despachado") correoPedidoEnviado(completo, datosExtra.guia ? { guiaUrl: datosExtra.guia.url, numeroGuia: datosExtra.guia.numero, transportadora: datosExtra.guia.transportadora } : {});
-      if (nuevoEstado === "entregado") {
-        // Habilita la reseña de este pedido (solo con nombre y apellido) antes de enviar el correo con el enlace
-        if (/^V-\d+$/.test(completo.numero || "")) {
+      // La página de reseñas sabe en qué va el pedido (solo nombre, apellido, estado y motivo si se canceló).
+      // Al entregarlo queda habilitado para calificar, antes de enviar el correo con el enlace.
+      if (/^V-\d+$/.test(completo.numero || "")) {
+        await setDoc(doc(db, COLECCION_ACCESO, completo.numero), {
+          ...accesoDePedido({ ...completo, estado: nuevoEstado }),
+          fecha: serverTimestamp(),
           // invitado: el correo de entregado ya trae el botón para calificar
-          await setDoc(doc(db, COLECCION_ACCESO, completo.numero), { ...accesoDePedido(completo), fecha: serverTimestamp(), ...(datosExtra.tokenEntrega && completo.correo ? { invitado: serverTimestamp() } : {}) })
-            .catch((e) => console.error("No se pudo habilitar la reseña:", e));
-        }
-        if (datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);
+          ...(nuevoEstado === "entregado" && datosExtra.tokenEntrega && completo.correo ? { invitado: serverTimestamp() } : {}),
+        }, { merge: true }).catch((e) => console.error("No se pudo actualizar el estado para reseñas:", e));
       }
+      if (nuevoEstado === "entregado" && datosExtra.tokenEntrega) correoPedidoEntregado(completo, firebaseId, datosExtra.tokenEntrega);
     } catch (error) {
       console.error("Error al actualizar estado e inventario:", error);
       triggerErrorAlert("Error al actualizar el estado o el inventario");
@@ -482,6 +484,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     try {
       await aprobarPedido(db, { runTransaction, doc }, pedido.firebaseId, { fechaAprobacion: serverTimestamp(), aprobadoPor: usuarioActual || '' });
       triggerSuccessAlert(`¡Pedido ${numeroDePedido(pedido)} aprobado! Sus unidades quedaron apartadas.`);
+      if (/^V-\d+$/.test(pedido.numero || '')) {
+        setDoc(doc(db, COLECCION_ACCESO, pedido.numero), { ...accesoDePedido({ ...pedido, estado: 'recibido' }), fecha: serverTimestamp() }, { merge: true }).catch(() => {});
+      }
     } catch (e) {
       if (e instanceof ErrorAgotado) {
         triggerErrorAlert(`No alcanzan las unidades para aprobarlo: ${e.faltantes.map((f) => `${f.nombre} (quedan ${f.disponibles})`).join(', ')}. Edita el pedido o cancélalo.`);
