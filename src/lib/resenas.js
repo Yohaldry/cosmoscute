@@ -5,6 +5,8 @@
 
 export const COLECCION_ACCESO = 'resenas_acceso';
 export const COLECCION_RESENAS = 'resenas';
+// resenas_vinculo/{idReseña}: { numero } privado (solo el equipo lo lee): une la reseña pública con su pedido
+export const COLECCION_VINCULO = 'resenas_vinculo';
 export const MAX_FOTOS = 4;
 export const MAX_COMENTARIO = 600;
 

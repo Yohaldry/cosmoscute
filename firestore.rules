@@ -198,26 +198,62 @@ service cloud.firestore {
       allow create: if esEquipo() && request.resource.data.por.uid == request.auth.uid;
       allow update, delete: if esAdmin();
     }
-    // Reseñas: el equipo habilita cada pedido entregado guardando solo nombre y apellido
+    // ─── Reseñas ───
+    // resenas_acceso/{numero}: nombre y apellido del pedido entregado (lo escribe el equipo).
+    // resenas/{id}: la reseña pública, SIN número de pedido.
+    // resenas_vinculo/{id}: { numero } privado que une la reseña con su pedido (el público no lo lee).
+    function rutaAcceso(n) { return /databases/$(database)/documents/resenas_acceso/$(n); }
+    function rutaVinculo(rid) { return /databases/$(database)/documents/resenas_vinculo/$(rid); }
+    function rutaResena(rid) { return /databases/$(database)/documents/resenas/$(rid); }
+    function resenaValida(d) {
+      return d.estrellas is int && d.estrellas >= 1 && d.estrellas <= 5
+          && d.comentario is string && d.comentario.size() <= 600
+          && d.fotos is list && d.fotos.size() <= 4;
+    }
     match /resenas_acceso/{numero} {
       allow get: if true;
       allow list, write: if esEquipo();
+      // El cliente enlaza su reseña nueva (una sola vez) o marca su única edición
+      allow update: if (resource.data.get('resenaId', null) == null
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resenaId'])
+                        && request.resource.data.resenaId is string
+                        && getAfter(rutaVinculo(request.resource.data.resenaId)).data.numero == numero)
+                    || (resource.data.get('resenaId', null) != null
+                        && resource.data.get('ediciones', 0) == 0
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ediciones'])
+                        && request.resource.data.ediciones == 1
+                        && getAfter(rutaResena(resource.data.resenaId)).data.ediciones == 1);
     }
-    // Una reseña por pedido entregado; el público solo ve las visibles y el equipo las modera
-    match /resenas/{numero} {
+    match /resenas_vinculo/{rid} {
+      allow read, update, delete: if esEquipo();
+      allow create: if request.resource.data.keys().hasOnly(['numero', 'ediciones'])
+                    && request.resource.data.ediciones == 0
+                    && request.resource.data.numero is string
+                    && exists(rutaAcceso(request.resource.data.numero))
+                    && get(rutaAcceso(request.resource.data.numero)).data.get('resenaId', null) == null
+                    && getAfter(rutaAcceso(request.resource.data.numero)).data.resenaId == rid;
+    }
+    match /resenas/{rid} {
       allow read: if resource.data.visible == true || esEquipo();
-      allow create: if exists(/databases/$(database)/documents/resenas_acceso/$(numero))
-                    && request.resource.data.keys().hasOnly(['numero', 'nombre', 'apellido', 'estrellas', 'comentario', 'fotos', 'fecha', 'visible'])
-                    && request.resource.data.numero == numero
-                    && request.resource.data.nombre == get(/databases/$(database)/documents/resenas_acceso/$(numero)).data.nombre
-                    && request.resource.data.apellido == get(/databases/$(database)/documents/resenas_acceso/$(numero)).data.apellido
-                    && request.resource.data.estrellas is int
-                    && request.resource.data.estrellas >= 1 && request.resource.data.estrellas <= 5
-                    && request.resource.data.comentario is string && request.resource.data.comentario.size() <= 600
-                    && request.resource.data.fotos is list && request.resource.data.fotos.size() <= 4
+      allow create: if existsAfter(rutaVinculo(rid))
+                    && getAfter(rutaAcceso(getAfter(rutaVinculo(rid)).data.numero)).data.resenaId == rid
+                    && request.resource.data.keys().hasOnly(['nombre', 'apellido', 'estrellas', 'comentario', 'fotos', 'fecha', 'visible', 'ediciones'])
+                    && request.resource.data.nombre == get(rutaAcceso(getAfter(rutaVinculo(rid)).data.numero)).data.nombre
+                    && request.resource.data.apellido == get(rutaAcceso(getAfter(rutaVinculo(rid)).data.numero)).data.apellido
+                    && resenaValida(request.resource.data)
                     && request.resource.data.visible == true
+                    && request.resource.data.ediciones == 0
                     && request.resource.data.fecha == request.time;
-      allow update, delete: if esEquipo();
+      // Una sola edición: estrellas, comentario y fotos, junto con la marca en su pedido
+      allow update: if esEquipo()
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estrellas', 'comentario', 'fotos', 'ediciones', 'editada'])
+                        && resource.data.get('ediciones', 0) == 0
+                        && request.resource.data.ediciones == 1
+                        && request.resource.data.editada == request.time
+                        && resenaValida(request.resource.data)
+                        && get(rutaAcceso(get(rutaVinculo(rid)).data.numero)).data.get('ediciones', 0) == 0
+                        && getAfter(rutaAcceso(get(rutaVinculo(rid)).data.numero)).data.ediciones == 1);
+      allow delete: if esEquipo();
     }
     match /pagos_drop/{id} {
       allow read: if esAdmin() || (conSesion() && resource.data.uid == request.auth.uid);
