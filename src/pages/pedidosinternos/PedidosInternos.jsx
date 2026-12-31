@@ -2,8 +2,9 @@ import { useSesionActual } from '../../lib/auth';
 import { correosPedidoNuevo } from '../../lib/correos';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, runTransaction, setDoc } from 'firebase/firestore';
 import { crearPedidoNumerado } from '../../lib/numeroPedido';
+import { COLECCION_ACCESO, accesoDePedido } from '../../lib/resenas';
 import EscanerCliente from '../../components/ui/EscanerCliente';
 import { db } from '../../firebase';
 import { Plus, Minus, Trash2, Gift, ShoppingBag, Truck, Store, Pencil, Package, Sparkles, X } from 'lucide-react';
@@ -254,6 +255,8 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
     try {
       const { numero } = await crearPedidoNumerado(db, { runTransaction, doc, collection, addDoc }, pedido);
       notificar.exito(`¡Pedido interno ${numero} creado! Lo encuentras en Pedidos › Recibidos 🪐`);
+      // La página de reseñas ya puede decirle al cliente en qué va su pedido
+      setDoc(doc(db, COLECCION_ACCESO, numero), { ...accesoDePedido({ ...pedido, numero }), fecha: serverTimestamp() }, { merge: true }).catch(() => {});
       // Factura al correo del cliente (si lo tiene)
       const fotos = Object.fromEntries(lineas.map((l) => [l.id, l.imagen || l.img || '']));
       correosPedidoNuevo({ ...pedido, numero, productos: pedido.productos.map((l) => ({ ...l, imagen: fotos[l.inventarioId || l.comboId] || '' })) }, { aviso: false });
