@@ -14,6 +14,7 @@ import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { calcularArqueo, pesos, num, SIN_CUENTA, fechaMs, totalCompra, compraCuenta, subtotalPedido } from '../../lib/finanzas';
 import { COL_AJUSTES, hoyISO, resumenCompra } from '../../lib/caja';
 import { COL_SOBRANTES, DIAS_SALDO_A_FAVOR } from '../../lib/saldoAFavor';
+import { imprimirReporte } from '../../lib/reporte';
 
 export const COL_CIERRES = 'caja_cierres';
 // Diferencias de hasta $100 se consideran cuadradas (monedas, redondeos)
@@ -415,27 +416,31 @@ function textoCierre(c) {
 }
 
 function imprimirCierre(c) {
-  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (s) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[s]));
-  const filas = c.cuentas.map((x) => `<tr><td>${esc(x.nombre)}${x.justificacion ? `<div class="porque">${esc(x.justificacion)}</div>` : ''}</td><td>${pesos(x.sistema)}</td><td>${pesos(x.contado)}</td><td class="${x.diferencia < -TOLERANCIA ? 'mal' : x.diferencia > TOLERANCIA ? 'sobra' : 'ok'}">${x.diferencia > 0 ? '+' : ''}${pesos(x.diferencia)}</td></tr>`).join('');
-  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cierre de caja ${esc(diaDeCierre(c))}</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;color:#2d2342;max-width:720px;margin:32px auto;padding:0 20px}h1{margin:0;font-size:24px}.sub{color:#7a6f8f;margin:4px 0 20px}
-table{width:100%;border-collapse:collapse;margin:12px 0}th,td{text-align:left;padding:8px;border-bottom:1px solid #eee;font-size:14px}th{background:#f4f0ff;font-size:12px;text-transform:uppercase}
-td:not(:first-child),th:not(:first-child){text-align:right}.ok{color:#1f9d6b}.mal{color:#e11d48}.sobra{color:#0284c7}.total td{font-weight:700}.caja{background:#faf7ff;border-radius:12px;padding:12px 16px;margin:12px 0;font-size:14px}
-.porque{font-size:12px;color:#7a6f8f;font-weight:400;margin-top:2px}.firma{margin-top:48px;display:flex;gap:40px}.firma div{flex:1;border-top:1px solid #999;padding-top:6px;font-size:12px;color:#7a6f8f}</style></head><body>
-<h1>Cierre de caja · Cosmos Cute</h1><p class="sub">${esc(diaLargo(diaDeCierre(c)))}</p><p class="sub">Cerrado ${esc(fechaHora(msCierre(c)))} · Por ${esc(c.por?.nombre || '—')}</p>
-<table><thead><tr><th>Cuenta</th><th>Sistema</th><th>Contado</th><th>Diferencia</th></tr></thead><tbody>${filas}
-<tr class="total"><td>Total</td><td>${pesos(c.totales.sistema)}</td><td>${pesos(c.totales.contado)}</td><td>${c.totales.diferencia > 0 ? '+' : ''}${pesos(c.totales.diferencia)}</td></tr></tbody></table>
-<div class="caja"><strong>Resultado:</strong> ${esc(estadoDiferencia(c.totales.diferencia).texto)}${c.ajustado ? ' · sistema ajustado a lo contado' : ''}</div>
-<div class="caja"><strong>Movimiento del día:</strong> entró ${pesos(c.periodo?.ingresos || 0)} · salió ${pesos(c.periodo?.egresos || 0)} · ${c.periodo?.ventas || 0} ventas (${pesos(c.periodo?.totalVentas || 0)}) · compras ${pesos(c.periodo?.compras || 0)} · gastos ${pesos(c.periodo?.gastos || 0)}</div>
-<div class="caja"><strong>Pendientes:</strong> por cobrar ${pesos(c.porCobrar?.total || 0)} (${c.porCobrar?.cantidad || 0} pedidos) · préstamos por pagar ${pesos(c.deudaPrestamos || 0)}</div>
-${(c.movimientos || []).length ? `<h3 style="margin-top:20px">Movimientos del día</h3><table><thead><tr><th>Tipo</th><th style="text-align:left">Detalle</th><th style="text-align:left">Cuenta</th><th>Valor</th></tr></thead><tbody>${c.movimientos.map((m) => `<tr><td>${esc((TIPOS_MOV[m.tipo] || {}).texto || m.tipo)}</td><td style="text-align:left">${m.ref ? `<b>${esc(m.ref)}</b> · ` : ''}${esc(m.detalle)}</td><td style="text-align:left">${esc(m.cuenta)}</td><td class="${m.tipo === 'traslado' ? '' : m.valor >= 0 ? 'ok' : 'mal'}">${m.tipo === 'traslado' ? '' : m.valor >= 0 ? '+' : '−'}${pesos(Math.abs(m.valor))}</td></tr>`).join('')}</tbody></table>` : ''}
-${c.nota ? `<div class="caja"><strong>Observaciones:</strong> ${esc(c.nota)}</div>` : ''}
-<div class="firma"><div>Entrega</div><div>Recibe / revisa</div></div>
-<script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (!w) return notificar.aviso('Permite las ventanas emergentes para imprimir el cierre.');
-  w.document.write(html);
-  w.document.close();
+  const dif = (v) => ({ t: `${v > 0 ? '+' : ''}${pesos(v)}`, clase: v < -TOLERANCIA ? 'mal' : v > TOLERANCIA ? 'sobra' : 'ok' });
+  const movs = c.movimientos || [];
+  imprimirReporte({
+    titulo: 'Cierre de caja',
+    subtitulo: diaLargo(diaDeCierre(c)),
+    lineas: [`Cerrado ${fechaHora(msCierre(c))} · Por ${c.por?.nombre || '—'}`],
+    bloques: [
+      {
+        tipo: 'tabla', columnas: ['Cuenta', { t: 'Sistema', der: true }, { t: 'Contado', der: true }, { t: 'Diferencia', der: true }],
+        filas: c.cuentas.map((x) => [{ t: x.nombre, nota: x.justificacion }, pesos(x.sistema), pesos(x.contado), dif(x.diferencia)]),
+        total: ['Total', pesos(c.totales.sistema), pesos(c.totales.contado), dif(c.totales.diferencia)],
+      },
+      { tipo: 'caja', titulo: 'Resultado', texto: `${estadoDiferencia(c.totales.diferencia).texto}${c.ajustado ? ' · sistema ajustado a lo contado' : ''}` },
+      (c.saldoAFavor || []).length ? { tipo: 'caja', titulo: 'Saldo a favor', texto: `${c.saldoAFavor.map((x) => `${pesos(x.valor)} en ${x.cuenta}`).join(' · ')} (${DIAS_SALDO_A_FAVOR} días para usarlo en pedidos)` } : null,
+      { tipo: 'caja', titulo: 'Movimiento del día', texto: `entró ${pesos(c.periodo?.ingresos || 0)} · salió ${pesos(c.periodo?.egresos || 0)} · ${c.periodo?.ventas || 0} ventas (${pesos(c.periodo?.totalVentas || 0)}) · compras ${pesos(c.periodo?.compras || 0)} · gastos ${pesos(c.periodo?.gastos || 0)}` },
+      { tipo: 'caja', titulo: 'Pendientes', texto: `por cobrar ${pesos(c.porCobrar?.total || 0)} (${c.porCobrar?.cantidad || 0} pedidos) · préstamos por pagar ${pesos(c.deudaPrestamos || 0)}` },
+      movs.length ? {
+        tipo: 'tabla', titulo: 'Movimientos del día', columnas: ['Tipo', 'Detalle', 'Cuenta', { t: 'Valor', der: true }],
+        filas: movs.map((m) => [(TIPOS_MOV[m.tipo] || {}).texto || m.tipo, `${m.ref ? `${m.ref} · ` : ''}${m.detalle}`, m.cuenta,
+          { t: `${m.tipo === 'traslado' ? '' : m.valor >= 0 ? '+' : '−'}${pesos(Math.abs(m.valor))}`, clase: m.tipo === 'traslado' ? '' : m.valor >= 0 ? 'ok' : 'mal' }]),
+      } : null,
+      c.nota ? { tipo: 'caja', titulo: 'Observaciones', texto: c.nota } : null,
+    ],
+    firmas: ['Entrega', 'Recibe / revisa'],
+  });
 }
 
 /* ─────────── Detalle de un cierre ─────────── */

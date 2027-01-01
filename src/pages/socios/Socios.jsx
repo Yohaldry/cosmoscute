@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs, query, where, addDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { Handshake, Package, Check, X, Search, Save, Wallet, ChevronDown, Users, FileText, Tags, Store, Landmark, Eye, Percent, Upload, Receipt, Trash2 } from 'lucide-react';
 import { db } from '../../firebase';
+import { imprimirReporte } from '../../lib/reporte';
 import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { optimizarImg, comprimirImagen } from '../../lib/cloudinary';
@@ -367,6 +368,13 @@ function ListaSocios({ clientes, precios }) {
             {t} {(clientes || []).filter(filtros[id]).length}
           </button>
         ))}
+        <button type="button" disabled={!lista.length} onClick={() => imprimirReporte({
+          titulo: { mayoristas: 'Mayoristas', dropshippers: 'Dropshippers', clientes: 'Clientes' }[ver],
+          lineas: [texto.trim() ? `Búsqueda: “${texto.trim()}”` : '', `${lista.length} personas`].filter(Boolean),
+          horizontal: true,
+          bloques: [{ tipo: 'tabla', columnas: ['Nombre', 'Celular', 'Correo', 'Documento', 'Tipo', 'Ciudad'],
+            filas: lista.map((c) => [`${c.nombre || ''} ${c.apellido || ''}`.trim(), c.telefono || '', c.correo || '', c.documento || '', [c.mayorista && 'Mayorista', c.dropshipper && 'Dropshipper'].filter(Boolean).join(' · ') || 'Cliente', c.ciudad || '']) }],
+        })} className="rounded-full border border-tinta-100 bg-white px-3 py-1.5 text-xs font-extrabold text-tinta-500 disabled:opacity-40">🖨️ Imprimir</button>
         <label className="relative ml-auto w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-300" />
           <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar nombre, celular, documento…" className="campo rounded-full py-2 pl-9 text-sm" />
