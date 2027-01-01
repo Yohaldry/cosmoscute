@@ -256,7 +256,9 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
       // Un cierre por día: el documento se llama con la fecha
       const ref = doc(db, COL_CIERRES, dia);
       const lote = writeBatch(db);
-      lote.set(ref, cierre);
+      // Firestore no acepta campos "undefined": se limpian (el sello de hora se agrega aparte)
+      const { creado, ...resto } = cierre;
+      lote.set(ref, { ...JSON.parse(JSON.stringify(resto)), creado });
       if (cierre.ajustado) {
         conDiferencia.forEach((f) => lote.set(doc(collection(db, COL_AJUSTES)), {
           tipo: f.diferencia > 0 ? 'ingreso' : 'egreso',
@@ -270,7 +272,9 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
       onGuardado?.({ id: ref.id, ...cierre });
     } catch (e) {
       console.error(e);
-      notificar.error('No se pudo guardar el cierre.');
+      notificar.error(e?.code === 'permission-denied'
+        ? 'Firebase no deja guardar el cierre: falta publicar la regla de caja_cierres en Firestore › Reglas.'
+        : `No se pudo guardar el cierre${e?.message ? `: ${e.message}` : '.'}`);
     } finally {
       setGuardando(false);
     }
