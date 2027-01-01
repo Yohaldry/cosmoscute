@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import {
   Wallet, TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowLeftRight, PieChart, Plus, Search, Pencil, Trash2,
@@ -20,6 +20,8 @@ import FormularioProducto from '../inventario/FormularioProducto';
 import DetalleCaja from './DetalleCaja';
 import { COL_CIERRES, TarjetaUltimoCierre, ListaCierres, FormularioCierre, DetalleCierre } from './CierresCaja';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
+import { useSobrantes, saldosConUso, favorPorCuenta, COL_SOBRANTES, fechaCortaDia } from '../../lib/saldoAFavor';
+import { TarjetaSaldoAFavor, OpcionSaldoAFavor } from './SaldoAFavor';
 import { useSesionActual } from '../../lib/auth';
 
 /* ─────────────────────────── utilidades de vista ─────────────────────────── */
@@ -127,20 +129,36 @@ const Campo = ({ etiqueta, children, className = '' }) => (
 
 /* ─────────────────────────── Formularios ─────────────────────────── */
 
-function FormularioPagos({ venta, cuentas, onClose }) {
-  const [pagos, setPagos] = useState(() => venta.pagos.filter((p) => p.medio !== SIN_CUENTA).map((p) => ({ ...p })).concat(
-    venta.pagos.every((p) => p.medio === SIN_CUENTA) ? [{ medio: cuentas[0], valor: venta.subtotal }] : [],
-  ));
+function FormularioPagos({ venta, cuentas, saldos = [], onClose }) {
+  // Pagos guardados en el pedido (con su saldo a favor, si se usó); el de saldo a favor se maneja aparte
+  const originales = Array.isArray(venta.pedido?.pagos) ? venta.pedido.pagos : [];
+  const previoFavor = originales.find((p) => p.sobranteId);
+  const [favor, setFavor] = useState(previoFavor ? { sobranteId: previoFavor.sobranteId, valor: num(previoFavor.valor), cuenta: normalizarCuenta(previoFavor.medio) } : null);
+  const [pagos, setPagos] = useState(() => {
+    const normales = previoFavor ? originales.filter((p) => !p.sobranteId).map((p) => ({ medio: normalizarCuenta(p.medio), valor: num(p.valor) })) : venta.pagos.filter((p) => p.medio !== SIN_CUENTA).map((p) => ({ ...p }));
+    return normales.length || previoFavor ? normales : [{ medio: cuentas[0], valor: venta.subtotal }];
+  });
+  // Lo que este pedido ya usaba vuelve a contar como disponible mientras se edita
+  const saldosEdit = saldos.map((s) => (previoFavor && s.id === previoFavor.sobranteId ? { ...s, disponible: s.disponible + num(previoFavor.valor) } : s));
   const [guardando, setGuardando] = useState(false);
-  const asignado = pagos.reduce((a, p) => a + num(p.valor), 0);
+  const asignado = pagos.reduce((a, p) => a + num(p.valor), 0) + (favor ? num(favor.valor) : 0);
   const falta = venta.subtotal - asignado;
+  const elegirFavor = (f) => {
+    setFavor(f);
+    // Se ajusta el primer pago para que el total siga completo
+    const resto = Math.max(0, venta.subtotal - (f ? num(f.valor) : 0));
+    setPagos((l) => (resto === 0 ? [] : l.length ? l.map((x, j) => (j === 0 ? { ...x, valor: resto - l.slice(1).reduce((a, y) => a + num(y.valor), 0) } : x)) : [{ medio: cuentas[0], valor: resto }]));
+  };
 
   const guardar = async () => {
     if (Math.abs(falta) > 0.5) return notificar.aviso(falta > 0 ? `Faltan ${pesos(falta)} por asignar.` : `Te pasaste ${pesos(-falta)} del valor de la venta.`);
     if (pagos.some((p) => !p.medio)) return notificar.aviso('Elige la cuenta de cada pago.');
     setGuardando(true);
     try {
-      const limpios = pagos.filter((p) => num(p.valor) > 0).map((p) => ({ medio: normalizarCuenta(p.medio), valor: Math.round(num(p.valor)) }));
+      const limpios = [
+        ...(favor && num(favor.valor) > 0 ? [{ medio: normalizarCuenta(favor.cuenta), valor: Math.round(num(favor.valor)), sobranteId: favor.sobranteId }] : []),
+        ...pagos.filter((p) => num(p.valor) > 0).map((p) => ({ medio: normalizarCuenta(p.medio), valor: Math.round(num(p.valor)) })),
+      ];
       await updateDoc(doc(db, 'pedidos', venta.id), { pagos: limpios, medioPago: limpios[0]?.medio || '' });
       notificar.exito('Medio de pago guardado 💜');
       onClose();
@@ -156,11 +174,12 @@ function FormularioPagos({ venta, cuentas, onClose }) {
     <HojaModal titulo="¿Cómo pagó el cliente?" subtitulo={`${numeroDePedido(venta.pedido)} · ${venta.cliente} · ${pesos(venta.subtotal)} en productos`} icono={Wallet} onClose={onClose}
       pie={<button onClick={guardar} disabled={guardando} className="btn-primario w-full py-3.5 text-base">{guardando ? 'Guardando…' : 'Guardar'}</button>}>
       <div className="space-y-4 p-5">
+        <OpcionSaldoAFavor saldos={saldosEdit} total={venta.subtotal} valor={favor} onCambiar={elegirFavor} />
         {pagos.map((p, i) => (
           <div key={i} className="space-y-2 rounded-3xl border-2 border-tinta-50 p-3">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase tracking-wider text-tinta-300">Pago {i + 1}</p>
-              {pagos.length > 1 && <button type="button" onClick={() => setPagos((l) => l.filter((_, j) => j !== i))} className="text-xs font-bold text-rose-500">Quitar</button>}
+              {(pagos.length > 1 || favor) && <button type="button" onClick={() => setPagos((l) => l.filter((_, j) => j !== i))} className="text-xs font-bold text-rose-500">Quitar</button>}
             </div>
             <SelectorCuenta cuentas={cuentas} valor={p.medio} onCambiar={(m) => setPagos((l) => l.map((x, j) => (j === i ? { ...x, medio: m } : x)))} />
             <input type="number" min="0" value={p.valor} onChange={(e) => setPagos((l) => l.map((x, j) => (j === i ? { ...x, valor: e.target.value } : x)))} className="campo" aria-label="Valor" />
@@ -718,6 +737,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
   const { lista: gastos } = useColeccion(COL_GASTOS);
   const { lista: ajustes } = useColeccion(COL_AJUSTES);
   const { lista: cierres, cargando: cargandoCierres } = useColeccion(COL_CIERRES);
+  const sobrantes = useSobrantes();
   const config = useConfigCaja();
   const [modal, setModal] = useState(null); // { tipo, dato }
   const [busqueda, setBusqueda] = useState('');
@@ -742,6 +762,9 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
   }, [pedidos, inventario, desde, hasta]);
   // Encabezado: movimiento del mes actual (el saldo real en cuentas sigue siendo el acumulado)
   const delMes = useMemo(() => calcularArqueo({ pedidos, compras, gastos, ajustes, config, desde: rangoPeriodo('mes')[0], hasta: Infinity }), [pedidos, compras, gastos, ajustes, config]);
+  // Saldo a favor (sobrantes de cierres): lo usado sale de los pedidos que lo eligieron como pago
+  const saldos = useMemo(() => saldosConUso(sobrantes, pedidos), [sobrantes, pedidos]);
+  const favor = useMemo(() => favorPorCuenta(saldos), [saldos]);
   const datosCaja = useMemo(() => ({ pedidos, compras, gastos, ajustes, config }), [pedidos, compras, gastos, ajustes, config]);
   const [detalle, setDetalle] = useState(null); // 'ingresos' | 'egresos' | 'porcobrar'
   const nombreMes = new Date().toLocaleDateString('es-CO', { month: 'long' });
@@ -796,6 +819,29 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
     } catch { notificar.error('No se pudo eliminar.'); }
   };
   const quien = perfil?.nombre || usuario?.email || '';
+
+  // A los 30 días, lo que quede de cada saldo a favor pasa a su cuenta como una entrada
+  useEffect(() => {
+    if (!esAdmin || cargandoPedidos) return;
+    const vencidos = saldos.filter((s) => s.estado !== 'pasado' && Date.now() >= s.vence);
+    if (!vencidos.length) return;
+    const lote = writeBatch(db);
+    vencidos.forEach((s) => {
+      const ajuste = doc(collection(db, COL_AJUSTES));
+      if (s.disponible > 0) {
+        lote.set(ajuste, {
+          tipo: 'ingreso', cuenta: s.cuenta, cuentaDestino: null, valor: s.disponible, fecha: hoyISO(),
+          concepto: `Saldo a favor del cierre del ${fechaCortaDia(s.dia)} sin justificar en 30 días${s.justificacion ? `: ${s.justificacion}` : ''}`.slice(0, 200),
+          cierreId: s.cierreId || '', sobranteId: s.id, registradoPor: 'Sistema (saldo a favor)', creado: serverTimestamp(),
+        });
+      }
+      lote.update(doc(db, COL_SOBRANTES, s.id), { estado: 'pasado', pasado: { valor: s.disponible, fecha: hoyISO(), ...(s.disponible > 0 ? { ajusteId: ajuste.id } : {}) } });
+    });
+    lote.commit().then(() => {
+      const total = vencidos.reduce((a, s) => a + s.disponible, 0);
+      if (total > 0) notificar.aviso(`${pesos(total)} de saldo a favor cumplieron 30 días y pasaron a sus cuentas.`);
+    }).catch((e) => console.error('No se pudo pasar el saldo a favor:', e));
+  }, [saldos, esAdmin, cargandoPedidos]);
   // Un cierre por día: si hoy ya se cerró, se muestra ese cierre
   const abrirCierre = () => {
     const deHoy = cierres.find((c) => c.dia === hoyISO());
@@ -878,6 +924,8 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
             )}
 
             <TarjetaUltimoCierre cierres={cierres} onVer={(c) => setModal({ tipo: 'verCierre', dato: c })} onNuevo={abrirCierre} />
+
+            <TarjetaSaldoAFavor saldos={saldos} />
 
             {/* Cuentas */}
             <section>
@@ -1251,7 +1299,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
         )}
       </div>
 
-      {modal?.tipo === 'pagos' && <FormularioPagos venta={modal.dato} cuentas={cuentas} onClose={cerrar} />}
+      {modal?.tipo === 'pagos' && <FormularioPagos venta={modal.dato} cuentas={cuentas} saldos={saldos} onClose={cerrar} />}
       {modal?.tipo === 'compra' && <FormularioCompra compra={modal.dato} inventario={inventario} categorias={categorias} cuentas={cuentas} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {autorizando && (
         <ModalAutorizacion titulo="Cancelar compra" textoConfirmar="Cancelar compra"
@@ -1262,7 +1310,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
       {modal?.tipo === 'ajuste' && <FormularioAjuste cuentas={cuentas} tipoInicial={modal.dato || 'traslado'} quien={quien} onClose={cerrar} />}
       {modal?.tipo === 'pagoPrestamo' && <FormularioPagoPrestamo prestamo={modal.dato} cuentas={cuentas} saldos={Object.fromEntries(arqueo.cuentas.map((c) => [c.nombre, c.saldo]))} quien={quien} onClose={cerrar} />}
       {detalle && <DetalleCaja tipo={detalle} datos={datosCaja} onClose={() => setDetalle(null)} onIrAPedido={onIrAPedido ? (p) => { setDetalle(null); onIrAPedido(p); } : undefined} />}
-      {modal?.tipo === 'cierre' && <FormularioCierre datos={datosCaja} arqueo={arqueo} cierres={cierres} quien={quien} uid={usuario?.uid} onClose={cerrar} onGuardado={(c) => setModal({ tipo: 'verCierre', dato: c })} />}
+      {modal?.tipo === 'cierre' && <FormularioCierre datos={datosCaja} arqueo={arqueo} cierres={cierres} favor={favor} quien={quien} uid={usuario?.uid} onClose={cerrar} onGuardado={(c) => setModal({ tipo: 'verCierre', dato: c })} />}
       {modal?.tipo === 'verCierre' && <DetalleCierre cierre={modal.dato} esAdmin={esAdmin} onClose={cerrar} />}
       {modal?.tipo === 'config' && <FormularioConfig config={config} bolsillos={arqueo.distribucion} onClose={cerrar} />}
       {modal?.tipo === 'bolsillo' && <FormularioBolsillo bolsillos={arqueo.distribucion} libre={arqueo.libre} inicial={modal.dato} onClose={cerrar} />}

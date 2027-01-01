@@ -13,6 +13,7 @@ import HojaModal from '../../components/ui/HojaModal';
 import { notificar, confirmar } from '../../components/ui/Notificaciones';
 import { calcularArqueo, pesos, num, SIN_CUENTA, fechaMs, totalCompra, compraCuenta, subtotalPedido } from '../../lib/finanzas';
 import { COL_AJUSTES, hoyISO, resumenCompra } from '../../lib/caja';
+import { COL_SOBRANTES, DIAS_SALDO_A_FAVOR } from '../../lib/saldoAFavor';
 
 export const COL_CIERRES = 'caja_cierres';
 // Diferencias de hasta $100 se consideran cuadradas (monedas, redondeos)
@@ -184,7 +185,7 @@ export function ListaCierres({ cierres, cargando, onVer, onNuevo }) {
 }
 
 /* ─────────── Formulario: hacer un cierre ─────────── */
-export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, onGuardado }) {
+export function FormularioCierre({ datos, arqueo, cierres, favor = {}, quien, uid, onClose, onGuardado }) {
   // El cierre es del día de hoy: el movimiento cuenta desde las 12:00 a.m.
   const dia = hoyISO();
   const desde = msDia(dia);
@@ -202,14 +203,18 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
   const filas = cuentas.map((c) => {
     const lleno = contado[c.nombre] !== undefined && contado[c.nombre] !== '';
     const valor = lleno ? Math.round(num(contado[c.nombre])) : null;
-    const diferencia = lleno ? valor - Math.round(c.saldo) : 0;
-    return { nombre: c.nombre, sistema: Math.round(c.saldo), contado: valor, diferencia, lleno, justificacion: Math.abs(diferencia) > TOLERANCIA ? String(porque[c.nombre] || '').trim() : '' };
+    // Lo que debería haber = saldo del sistema + el saldo a favor que sigue guardado en esa cuenta
+    const aFavor = Math.round(favor[c.nombre] || 0);
+    const sistema = Math.round(c.saldo) + aFavor;
+    const diferencia = lleno ? valor - sistema : 0;
+    return { nombre: c.nombre, sistema, aFavor, contado: valor, diferencia, lleno, justificacion: Math.abs(diferencia) > TOLERANCIA ? String(porque[c.nombre] || '').trim() : '' };
   });
   const faltan = filas.filter((f) => !f.lleno).length;
   const totSistema = filas.reduce((a, f) => a + f.sistema, 0);
   const totContado = filas.reduce((a, f) => a + (f.contado ?? 0), 0);
   const totDif = filas.reduce((a, f) => a + f.diferencia, 0);
   const conDiferencia = filas.filter((f) => f.lleno && Math.abs(f.diferencia) > TOLERANCIA);
+  const sobrantes = conDiferencia.filter((f) => f.diferencia > 0);
 
   const guardar = async () => {
     if (faltan) return notificar.aviso(`Escribe cuánto hay en ${faltan === 1 ? 'la cuenta que falta' : `las ${faltan} cuentas que faltan`} (o toca "Igual").`);
@@ -220,7 +225,7 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
     if (conDiferencia.length) {
       const ok = await confirmar({
         titulo: `¿Cerrar con diferencia de ${pesos(Math.abs(totDif))}?`,
-        mensaje: `${conDiferencia.map((f) => `${f.nombre}: ${f.diferencia > 0 ? 'sobran' : 'faltan'} ${pesos(Math.abs(f.diferencia))}`).join(' · ')}.${ajustar ? ' Se registrarán ajustes para que el sistema quede igual a lo contado.' : ' El sistema no se modificará.'}`,
+        mensaje: `${conDiferencia.map((f) => `${f.nombre}: ${f.diferencia > 0 ? 'sobran' : 'faltan'} ${pesos(Math.abs(f.diferencia))}`).join(' · ')}.${ajustar ? ' Se registrarán ajustes para que el sistema quede igual a lo contado.' : sobrantes.length ? ` Lo que sobra queda como saldo a favor por ${DIAS_SALDO_A_FAVOR} días para pagar pedidos; si no se usa, pasa a su cuenta.` : ' El sistema no se modificará.'}`,
         textoConfirmar: 'Sí, cerrar caja',
       });
       if (!ok) return;
@@ -234,7 +239,8 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
         fecha: ahora.toISOString(),
         desde: new Date(desde).toISOString(),
         por: { uid: uid || '', nombre: quien || '' },
-        cuentas: filas.map(({ nombre, sistema, contado: c, diferencia, justificacion }) => ({ nombre, sistema, contado: c, diferencia, ...(justificacion ? { justificacion } : {}) })),
+        cuentas: filas.map(({ nombre, sistema, aFavor, contado: c, diferencia, justificacion }) => ({ nombre, sistema, contado: c, diferencia, ...(aFavor ? { aFavor } : {}), ...(justificacion ? { justificacion } : {}) })),
+        saldoAFavor: ajustar ? [] : sobrantes.map((f) => ({ cuenta: f.nombre, valor: f.diferencia })),
         conDiferencia: conDiferencia.length > 0,
         totales: { sistema: totSistema, contado: totContado, diferencia: totDif },
         periodo: {
@@ -267,8 +273,15 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
           cierreId: ref.id, ...(quien ? { registradoPor: quien } : {}), creado: serverTimestamp(),
         }));
       }
+      // Sin ajustar: lo que sobra queda como saldo a favor (se puede usar para pagar pedidos)
+      if (!cierre.ajustado) {
+        sobrantes.forEach((f) => lote.set(doc(collection(db, COL_SOBRANTES)), {
+          dia, cierreId: ref.id, cuenta: f.nombre, valor: f.diferencia, justificacion: f.justificacion,
+          estado: 'abierto', ...(quien ? { registradoPor: quien } : {}), creado: serverTimestamp(),
+        }));
+      }
       await lote.commit();
-      notificar.exito(conDiferencia.length ? 'Caja de hoy cerrada con diferencia justificada' : '¡Caja de hoy cerrada! Todo cuadró 💜');
+      notificar.exito(!conDiferencia.length ? '¡Caja de hoy cerrada! Todo cuadró 💜' : sobrantes.length && !cierre.ajustado ? `Caja cerrada. ${pesos(sobrantes.reduce((a, f) => a + f.diferencia, 0))} quedan como saldo a favor 💚` : 'Caja de hoy cerrada con diferencia justificada');
       onGuardado?.({ id: ref.id, ...cierre });
     } catch (e) {
       console.error(e);
@@ -314,7 +327,7 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
               <div key={f.nombre} className={`rounded-3xl border-2 p-3 transition ${!f.lleno ? 'border-tinta-100' : Math.abs(f.diferencia) <= TOLERANCIA ? 'border-menta-200 bg-menta-50/40' : f.diferencia > 0 ? 'border-cielo-200 bg-cielo-50/40' : 'border-rose-200 bg-rose-50/40'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-bold text-tinta">{f.nombre}</p>
-                  <p className="text-[11px] text-tinta-400">Sistema: <strong className="text-tinta">{pesos(f.sistema)}</strong></p>
+                  <p className="text-right text-[11px] text-tinta-400">Sistema: <strong className="text-tinta">{pesos(f.sistema)}</strong>{f.aFavor > 0 && <span className="block text-menta-600">incluye saldo a favor {pesos(f.aFavor)}</span>}</p>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
                   <div className="relative flex-1">
@@ -365,7 +378,7 @@ export function FormularioCierre({ datos, arqueo, cierres, quien, uid, onClose, 
         {conDiferencia.length > 0 && (
           <label className="flex cursor-pointer items-start gap-3 rounded-3xl bg-durazno-50 p-3.5">
             <input type="checkbox" checked={ajustar} onChange={(e) => setAjustar(e.target.checked)} className="mt-0.5 h-5 w-5 accent-lavanda-500" />
-            <span className="text-sm text-tinta-700"><strong>Ajustar el sistema a lo contado.</strong> Se registra una entrada (sobrante) o un retiro (faltante) en cada cuenta con diferencia, para que el saldo del sistema quede igual al real. Lo verás en Traslados.</span>
+            <span className="text-sm text-tinta-700"><strong>Ajustar el sistema a lo contado.</strong> Registra una entrada (sobrante) o un retiro (faltante) en cada cuenta con diferencia, y el saldo queda igual al real enseguida. {sobrantes.length > 0 && <>Si no lo marcas, lo que sobra queda como <strong className="text-menta-600">saldo a favor</strong> por {DIAS_SALDO_A_FAVOR} días para pagar pedidos; si no se usa, pasa solo a su cuenta.</>}</span>
           </label>
         )}
 
@@ -436,14 +449,16 @@ export function DetalleCierre({ cierre: c, esAdmin, onClose }) {
     } catch { /* el usuario cerró el menú de compartir */ }
   };
   const eliminar = async () => {
-    const ok = await confirmar({ titulo: `¿Eliminar el cierre del ${new Date(msDia(diaDeCierre(c))).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' })}?`, mensaje: c.ajustado ? 'También se borrarán los ajustes que hizo en las cuentas, y los saldos volverán a como estaban.' : 'Se borrará del historial. Los saldos no cambian.', textoConfirmar: 'Sí, eliminar', peligro: true });
+    const ok = await confirmar({ titulo: `¿Eliminar el cierre del ${new Date(msDia(diaDeCierre(c))).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' })}?`, mensaje: c.ajustado ? 'También se borrarán los ajustes que hizo en las cuentas, y los saldos volverán a como estaban.' : (c.saldoAFavor || []).length ? 'También se borrará el saldo a favor que dejó este cierre. Los pedidos que lo usaron quedarán con ese pago en su cuenta.' : 'Se borrará del historial. Los saldos no cambian.', textoConfirmar: 'Sí, eliminar', peligro: true });
     if (!ok) return;
     setBorrando(true);
     try {
-      if (c.ajustado) {
-        const ajustes = await getDocs(query(collection(db, COL_AJUSTES), where('cierreId', '==', c.id)));
-        await Promise.all(ajustes.docs.map((d) => deleteDoc(d.ref)));
-      }
+      // Ajustes del cierre (o de su saldo a favor que ya pasó a la cuenta) y su saldo a favor
+      const [ajustes, sobrantes] = await Promise.all([
+        getDocs(query(collection(db, COL_AJUSTES), where('cierreId', '==', c.id))),
+        getDocs(query(collection(db, COL_SOBRANTES), where('cierreId', '==', c.id))),
+      ]);
+      await Promise.all([...ajustes.docs, ...sobrantes.docs].map((d) => deleteDoc(d.ref)));
       await deleteDoc(doc(db, COL_CIERRES, c.id));
       notificar.exito('Cierre eliminado');
       onClose();
@@ -539,7 +554,8 @@ export function DetalleCierre({ cierre: c, esAdmin, onClose }) {
         </section>
 
         {c.nota && <p className="rounded-3xl bg-limon-50 p-3.5 text-sm text-tinta-700"><strong className="block text-[11px] uppercase tracking-wide text-tinta-400">Observaciones del día</strong>{c.nota}</p>}
-        {(c.totales?.diferencia || 0) !== 0 && !c.ajustado && <p className="flex items-start gap-2 text-[11px] text-tinta-400"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> En este cierre no se ajustó el sistema: la diferencia sigue en los saldos hasta que la corrijas.</p>}
+        {(c.saldoAFavor || []).length > 0 && <p className="rounded-3xl bg-menta-50 p-3.5 text-sm text-tinta-700">💚 <strong>Saldo a favor:</strong> {c.saldoAFavor.map((x) => `${pesos(x.valor)} en ${x.cuenta}`).join(' · ')}. Sirve para pagar pedidos durante {DIAS_SALDO_A_FAVOR} días; lo que no se use pasa a su cuenta.</p>}
+        {c.cuentas.some((x) => x.diferencia < -TOLERANCIA) && !c.ajustado && <p className="flex items-start gap-2 text-[11px] text-tinta-400"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> En este cierre no se ajustó el faltante: la diferencia sigue en los saldos hasta que la corrijas.</p>}
 
         {esAdmin && <button type="button" onClick={eliminar} disabled={borrando} className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-xs font-bold text-rose-500 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /> {borrando ? 'Eliminando…' : 'Eliminar este cierre'}</button>}
       </div>
