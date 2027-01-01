@@ -128,6 +128,11 @@ service cloud.firestore {
     match /caja_ajustes/{id} { allow read, write: if esAdmin(); }
     // Cierre de caja diario: el documento se llama con la fecha (AAAA-MM-DD), uno por día
     match /caja_cierres/{dia} { allow read, write: if esAdmin(); }
+    // Saldo a favor: lo que sobró en un cierre; el equipo lo ve para pagar pedidos con él
+    match /caja_sobrantes/{id} {
+      allow read: if esEquipo();
+      allow write: if esAdmin();
+    }
 
     /* ───────── Clientes, mayoristas y dropshipping ───────── */
     match /clientes/{uid} {

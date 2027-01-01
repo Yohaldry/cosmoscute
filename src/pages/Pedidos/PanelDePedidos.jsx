@@ -13,6 +13,8 @@ import { textoEntrega } from '../../lib/entregas';
 import { correoPedidoEnviado, correoPedidoEntregado, correosPedidoNuevo } from '../../lib/correos';
 import { comprimirImagen, asegurarUrlImagen } from '../../lib/cloudinary';
 import { useConfigCaja } from '../../lib/caja';
+import { useSobrantes, saldosConUso } from '../../lib/saldoAFavor';
+import { OpcionSaldoAFavor } from '../caja/SaldoAFavor';
 import { subtotalPedido, pesos, estaCobrado, fijarCostosLineas } from '../../lib/finanzas';
 import { useNavigate } from 'react-router-dom';
 import { useSesionActual } from '../../lib/auth';
@@ -180,10 +182,12 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
   // Estados para la Alerta Visual Central de Confirmación de Cambio de Estado
   const [confirmacionCambioEstado, setConfirmacionCambioEstado] = useState(null);
   const [medioPagoElegido, setMedioPagoElegido] = useState('');
+  const [favorElegido, setFavorElegido] = useState(null); // pago opcional con saldo a favor
+  const sobrantes = useSobrantes();
   // Guía de la transportadora (envíos nacionales)
   const [guia, setGuia] = useState({ archivo: null, vista: '', numero: '', transportadora: '' });
   const [subiendoGuia, setSubiendoGuia] = useState(false);
-  const limpiarConfirmacion = () => { setConfirmacionCambioEstado(null); setMedioPagoElegido(''); setGuia({ archivo: null, vista: '', numero: '', transportadora: '' }); };
+  const limpiarConfirmacion = () => { setConfirmacionCambioEstado(null); setMedioPagoElegido(''); setFavorElegido(null); setGuia({ archivo: null, vista: '', numero: '', transportadora: '' }); };
   const { cuentas: cuentasCaja } = useConfigCaja();
 
   // Estados para el Modal de Cancelación de Pedido con Motivo
@@ -387,12 +391,17 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     // Entregado sin pago registrado, o envío nacional (se paga por adelantado: al enviarlo ya está cobrado)
     const pideCuenta = !pedido.medioPago && (siguienteEstado === "entregado" || (siguienteEstado === "despachado" && pedido.tipoEntrega === "nacional"));
     if (pideCuenta) {
-      if (!medioPagoElegido) {
-        triggerErrorAlert("Elige con qué cuenta pagó el cliente");
+      const total = subtotalPedido(pedido);
+      const usaFavor = favorElegido ? Math.min(favorElegido.valor, total) : 0;
+      if (!medioPagoElegido && usaFavor < total) {
+        triggerErrorAlert(usaFavor ? "Elige la cuenta para lo que no cubre el saldo a favor" : "Elige con qué cuenta pagó el cliente");
         return;
       }
-      extra.medioPago = medioPagoElegido;
-      extra.pagos = [{ medio: medioPagoElegido, valor: subtotalPedido(pedido) }];
+      extra.pagos = [
+        ...(usaFavor ? [{ medio: favorElegido.cuenta, valor: usaFavor, sobranteId: favorElegido.sobranteId }] : []),
+        ...(total - usaFavor > 0 ? [{ medio: medioPagoElegido, valor: total - usaFavor }] : []),
+      ];
+      extra.medioPago = extra.pagos[0].medio;
       extra.fechaPago = serverTimestamp();
       if (siguienteEstado === "despachado") extra.pagadoAntes = true;
     }
@@ -1053,6 +1062,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                 {confirmacionCambioEstado.siguienteEstado === "despachado" && (
                   <p className="rounded-xl bg-cielo-100 px-3 py-2 text-[11px] text-tinta-600">📦 Envío nacional: se paga por adelantado, así que al enviarlo queda <strong>cobrado</strong> y se suma a Caja.</p>
                 )}
+                <OpcionSaldoAFavor saldos={saldosConUso(sobrantes, pedidos)} total={subtotalPedido(confirmacionCambioEstado.pedido)} valor={favorElegido} onCambiar={setFavorElegido} />
                 <div className="grid grid-cols-2 gap-2">
                   {cuentasCaja.map((c) => (
                     <button key={c} type="button" onClick={() => setMedioPagoElegido(c)}
