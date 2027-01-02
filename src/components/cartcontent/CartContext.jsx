@@ -108,6 +108,11 @@ export function CartProvider({ children }) {
     });
   }, []);
 
+  // Para quién es cada combo (niña, niño o surtido), uno por unidad
+  const setGenerosCombo = useCallback((id, generos) => {
+    setCartItems((prev) => prev.map((item) => (item.id === id ? { ...item, generos } : item)));
+  }, []);
+
   const deleteItem = useCallback((id) => {
     setCartItems(prev => prev.filter(item => item.id !== id));
   }, []);
@@ -140,6 +145,7 @@ export function CartProvider({ children }) {
       deleteItem,
       vaciarCarrito,
       actualizarTopes,
+      setGenerosCombo,
       totalItems,
       productsPrice,
       shippingCost: 0,
@@ -149,7 +155,7 @@ export function CartProvider({ children }) {
       setIsCartOpen,
       pulsoCarrito,
     };
-  }, [cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, isCartOpen, pulsoCarrito]);
+  }, [cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, setGenerosCombo, isCartOpen, pulsoCarrito]);
 
   return <CartContext.Provider value={valor}>{children}</CartContext.Provider>;
 }

@@ -2,6 +2,7 @@
 // Todos los avisos usan UNA sola plantilla de EmailJS: la plantilla solo pone el destinatario,
 // el asunto y el contenido ({{{contenido}}}); el diseño de cada correo se arma aquí.
 import emailjs from '@emailjs/browser';
+import { textoGeneros } from './generoCombo';
 import { LOGO_URL } from '../components/ui/Logo';
 
 // ───────── Configuración de EmailJS (no son datos secretos: viajan en la página) ─────────
@@ -73,7 +74,7 @@ export const tablaDatos = (pares) => `<table role="presentation" cellpadding="0"
 
 // ───────── Pedidos ─────────
 const lineasDe = (pedido) => (pedido.productos || []).map((it) => (typeof it === 'object'
-  ? { nombre: it.name || it.nombre || 'Producto', cantidad: Number(it.quantity || it.cantidad) || 1, precio: Number(it.price ?? it.precio) || 0, imagen: it.imagen || '', combo: it.tipo === 'combo' ? (it.componentes || []) : null }
+  ? { nombre: `${it.name || it.nombre || 'Producto'}${it.tipo === 'combo' && textoGeneros(it.generos) ? ` (${textoGeneros(it.generos)})` : ''}`, cantidad: Number(it.quantity || it.cantidad) || 1, precio: Number(it.price ?? it.precio) || 0, imagen: it.imagen || '', combo: it.tipo === 'combo' ? (it.componentes || []) : null }
   : { nombre: String(it), cantidad: 1, precio: 0, imagen: '' }));
 
 export function textoEntregaCorreo(p) {

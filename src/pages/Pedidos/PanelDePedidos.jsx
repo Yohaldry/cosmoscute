@@ -21,6 +21,8 @@ import { useSesionActual } from '../../lib/auth';
 import { numeroDePedido, formatoNumero, aprobarPedido, ErrorAgotado } from '../../lib/numeroPedido';
 import { runTransaction } from 'firebase/firestore';
 import { imprimirReporte } from '../../lib/reporte';
+import { ajustarGeneros, textoGeneros, faltaGenero, emojiGenero } from '../../lib/generoCombo';
+import SelectorGenero from '../../components/ui/SelectorGenero';
 
 // De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
 export const origenPedido = (p) => {
@@ -42,6 +44,15 @@ const AYUDA_ORIGEN = {
   mayorista: 'Pedido de un mayorista (precios al por mayor)',
   dropshipping: 'Venta hecha desde la tienda de un dropshipper',
 };
+/** Para quién son los combos del pedido (niña, niño, surtido), o aviso si falta elegirlo. */
+function ChipGenero({ pedido }) {
+  const combos = (pedido.productos || []).filter((x) => x?.tipo === 'combo');
+  if (!combos.length) return null;
+  if (combos.some(faltaGenero)) return <span className="ml-1 inline-block rounded-full bg-durazno-100 px-1.5 py-0.5 align-middle text-[10px] font-extrabold text-durazno-500" title="Falta elegir si el combo es de niña, niño o surtido">⚠️ ¿Niña/Niño?</span>;
+  const todos = combos.flatMap((c) => ajustarGeneros(c.generos, c.quantity ?? c.cantidad));
+  return <span className="ml-1 inline-block rounded-full bg-lavanda-50 px-1.5 py-0.5 align-middle text-[10px] font-extrabold text-lavanda-600" title={textoGeneros(todos)}>{[...new Set(todos)].map(emojiGenero).join('')} {textoGeneros(todos)}</span>;
+}
+
 function EtiquetaOrigen({ pedido }) {
   const origen = origenPedido(pedido);
   const o = ORIGENES[origen];
@@ -68,7 +79,7 @@ const lineasPedido = (pedido) => (pedido.productos || []).map((prod) => {
   const o = typeof prod === 'object' ? prod : { name: prod };
   const cant = Number(o.quantity || o.cantidad || 1);
   const precio = Number(o.precio || o.price || 0);
-  const extra = [o.color && `Color: ${o.color}`, o.tipo === 'combo' && Array.isArray(o.componentes) && `Combo: ${o.componentes.map((c) => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}`].filter(Boolean).join(' · ');
+  const extra = [o.color && `Color: ${o.color}`, o.tipo === 'combo' && textoGeneros(o.generos) && `Para: ${textoGeneros(o.generos)}`, o.tipo === 'combo' && Array.isArray(o.componentes) && `Combo: ${o.componentes.map((c) => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}`].filter(Boolean).join(' · ');
   return [{ t: o.name || o.nombre || 'Producto', nota: extra }, { t: String(cant) }, $(precio), { t: $(precio * cant), b: true }];
 });
 const fechaPedidoTxt = (p) => {
@@ -752,6 +763,21 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     return coincideEstado && coincideBusqueda && coincideOrigen;
   });
 
+  // Niña / niño / surtido de un combo del pedido (se puede corregir en cualquier estado)
+  const guardarGeneroCombo = async (idx, generos) => {
+    const pedido = pedidoSeleccionado;
+    if (!pedido?.firebaseId) return;
+    const productos = (pedido.productos || []).map((x, j) => (j === idx && typeof x === 'object' ? { ...x, generos } : x));
+    setPedidoSeleccionado({ ...pedido, productos });
+    try {
+      await updateDoc(doc(db, "pedidos", pedido.firebaseId), { productos });
+    } catch (e) {
+      console.error(e);
+      triggerErrorAlert("No se pudo guardar si el combo es de niña, niño o surtido");
+      setPedidoSeleccionado(pedido);
+    }
+  };
+
   // Reporte de la lista que se ve (pestaña, origen y búsqueda aplicados)
   const imprimirLista = (titulo) => {
     const lista = pedidosFiltrados;
@@ -919,7 +945,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         <h3 className={`text-xs font-extrabold truncate ${
                           esCanceladoTab ? 'text-red-900' : esVentaDirecta ? 'text-lavanda-600' : esTarjetaVerde ? 'text-menta-600' : 'text-tinta'
                         }`}>
-                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} />
+                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} /><ChipGenero pedido={pedido} />
                         </h3>
                       </div>
                       <div className="flex items-center gap-2 text-xs text-tinta-500 min-w-0">
@@ -1034,7 +1060,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         <h3 className={`text-xs font-extrabold transition-colors truncate ${
                           esCanceladoTab ? 'text-red-900 group-hover:text-red-600' : esVentaDirecta ? 'text-lavanda-600 group-hover:text-lavanda-500' : esTarjetaVerde ? 'text-menta-600 group-hover:text-menta-600' : 'text-tinta group-hover:text-lavanda-500'
                         }`} title={`${pedido.nombre} ${pedido.apellido}`}>
-                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} />
+                          {pedido.nombre} {pedido.apellido} <EtiquetaOrigen pedido={pedido} /><ChipGenero pedido={pedido} />
                         </h3>
                         <span className={`text-xs font-extrabold text-white px-1.5 py-0.5 rounded-md self-start shrink-0 ${badgePrecioClass}`}>
                           ${Number(pedido.precio || 0).toLocaleString()}
@@ -1582,13 +1608,14 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       const cantidadProd = typeof prod === 'object' ? Number(prod.quantity || prod.cantidad || 1) : 1;
                       
                       return (
-                        <div key={idx} className="p-2.5 sm:p-3 flex items-center justify-between text-[11px] sm:text-xs">
+                        <div key={idx} className="p-2.5 sm:p-3 flex flex-wrap items-center justify-between text-[11px] sm:text-xs">
                           <div className="flex items-center gap-2">
                             <span className="bg-lavanda-50 text-lavanda-500 font-extrabold px-2 py-0.5 rounded-md text-xs border border-lavanda-100">
                               {cantidadProd}x
                             </span>
                             <span className="font-bold text-tinta">
                               {nombreProd}
+                              {prod?.tipo === 'combo' && !esAdmin && textoGeneros(prod.generos) && <span className="block text-[10px] font-extrabold text-chicle-600">Para: {textoGeneros(prod.generos)}</span>}
                               {prod?.tipo === 'combo' && Array.isArray(prod.componentes) && (
                                 <span className="block text-[10px] font-semibold text-lavanda-500">🎁 Combo: {prod.componentes.map(c => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}</span>
                               )}
@@ -1596,6 +1623,9 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                           </div>
                           {precioProd > 0 && (
                             <span className="font-mono font-bold text-lavanda-500">${(precioProd * cantidadProd).toLocaleString()}</span>
+                          )}
+                          {esAdmin && prod?.tipo === 'combo' && (
+                            <div className="mt-2 w-full"><SelectorGenero generos={prod.generos} cantidad={cantidadProd} compacto resaltar onCambiar={(g) => guardarGeneroCombo(idx, g)} /></div>
                           )}
                         </div>
                       );
