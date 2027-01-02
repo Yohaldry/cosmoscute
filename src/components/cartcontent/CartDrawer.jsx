@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import SelectorGenero from '../ui/SelectorGenero';
+import { ajustarGeneros, faltaGenero } from '../../lib/generoCombo';
 import { useNavigate } from 'react-router-dom';
 import CampoDireccion from '../ui/CampoDireccion';
 import { X, Trash2, ShoppingBag, Truck, Store, ArrowLeft, Plus, Minus, PartyPopper, ArrowRight, Lock, Package } from 'lucide-react';
@@ -73,7 +75,7 @@ function Pasos({ paso }) {
 }
 
 export default function CartDrawer() {
-  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
+  const { cartItems, addToCart, removeFromCart, deleteItem, vaciarCarrito, actualizarTopes, setGenerosCombo, totalItems, productsPrice, isCartOpen, setIsCartOpen, tiendaDrop } = useCart();
 
   // Productos del inventario (los combos no tienen stock propio)
   const esDeInventario = (item) => typeof item.id === 'string' && !item.id.startsWith('combo-');
@@ -136,7 +138,13 @@ export default function CartDrawer() {
     }));
   };
 
+  const [pedirGenero, setPedirGenero] = useState(false);
   const continuarCompra = () => {
+    if (cartItems.some(faltaGenero)) {
+      setPedirGenero(true);
+      notificar.aviso('Elige para quién es cada combo: niña, niño o surtido 👧👦🌈', { titulo: 'Falta un dato' });
+      return;
+    }
     if (hayFaltantes) {
       notificar.error('Algunos productos ya no tienen las unidades que pediste. Ajusta las cantidades para continuar.', { titulo: 'Revisa tu carrito' });
       return;
@@ -267,7 +275,7 @@ export default function CartDrawer() {
         // id del inventario para descontar el producto exacto; los combos llevan sus productos
         ...(typeof item.id === 'string' && !item.id.startsWith('combo-') ? { inventarioId: item.inventarioId || item.id } : {}),
         ...(item.color ? { color: item.color } : {}),
-        ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [], ...(item.siempreDisponible ? { siempreDisponible: true } : {}) } : {}),
+        ...(item.tipo === 'combo' ? { tipo: 'combo', comboId: item.comboId, componentes: item.componentes || [], generos: ajustarGeneros(item.generos, item.quantity), ...(item.siempreDisponible ? { siempreDisponible: true } : {}) } : {}),
         name: (item.nombre || item.name || '').toUpperCase(),
         ...(item.codigo ? { codigo: item.codigo } : {}),
         quantity: item.quantity || 1,
@@ -441,6 +449,9 @@ export default function CartDrawer() {
                           <p className="mt-0.5 text-xs font-bold text-chicle-600">
                             {item.maximo <= 0 ? '😿 Agotado: quítalo para continuar' : `Solo ${item.maximo === 1 ? 'queda 1' : `quedan ${item.maximo}`}: baja la cantidad`}
                           </p>
+                        )}
+                        {item.tipo === 'combo' && (
+                          <div className="mt-1.5"><SelectorGenero generos={item.generos} cantidad={item.quantity} onCambiar={(g) => setGenerosCombo(item.id, g)} compacto resaltar={pedirGenero} /></div>
                         )}
                         <div className="mt-auto flex items-center justify-between pt-1.5">
                           <div className="flex items-center rounded-xl border border-tinta-100 bg-papel">

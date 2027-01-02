@@ -16,6 +16,8 @@ import { formatearPrecio, precioProducto, tieneColores, coloresDe, disponiblesCo
 import { PuntosColores } from '../tienda/SelectorColores';
 import { direccionElegida } from '../../lib/clientes';
 import { optimizarImg, IMAGEN_POR_DEFECTO } from '../../lib/cloudinary';
+import SelectorGenero from '../ui/SelectorGenero';
+import { ajustarGeneros } from '../../lib/generoCombo';
 
 const CLAVE = 'cosmos_carrito_mayorista_v1';
 const leerGuardado = () => { try { return JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch { return {}; } };
@@ -25,9 +27,16 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
   const [indice, setIndice] = useState(perfil.direccionPrincipal || 0);
   const [nota, setNota] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [generos, setGeneros] = useState({}); // combo → niña / niño / surtido por unidad
+  const [pedirGenero, setPedirGenero] = useState(false);
   const d = direccionElegida(perfil, indice) || {};
 
   const enviar = async () => {
+    if (lineas.some((l) => l.p.esCombo && ajustarGeneros(generos[l.clave], l.cantidad).some((g) => !g))) {
+      setPedirGenero(true);
+      notificar.aviso('Elige para quién es cada combo: niña, niño o surtido 👧👦🌈');
+      return;
+    }
     setEnviando(true);
     try {
       // Fuera de Bogotá el pedido va por transportadora (envío nacional, con guía)
@@ -45,9 +54,9 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         indicaciones: entrega === 'envio' ? d.indicaciones || '' : '',
         quienrecibe: 'TITULAR',
         nota: nota.trim(),
-        productos: lineas.map(({ p, cantidad, color }) => (p.esCombo
+        productos: lineas.map(({ p, cantidad, color, clave }) => (p.esCombo
           // Un combo aparta las unidades de cada producto que lo forma
-          ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, ...(p.combo.siempreDisponible ? { siempreDisponible: true } : {}), codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
+          ? { tipo: 'combo', comboId: p.combo.id, componentes: p.combo.componentes, generos: ajustarGeneros(generos[clave], cantidad), ...(p.combo.siempreDisponible ? { siempreDisponible: true } : {}), codigo: '', name: String(p.nombre).toUpperCase(), quantity: cantidad, price: p.precioSocio }
           : { inventarioId: p.id, codigo: p.codigo || '', name: String(color ? `${p.nombre} · ${color}` : p.nombre).toUpperCase(), ...(color ? { color } : {}), quantity: cantidad, price: p.precioSocio })),
         cantidadPartidas: lineas.reduce((s, l) => s + l.cantidad, 0),
         precio: total,
@@ -102,7 +111,10 @@ function Confirmar({ lineas, total, perfil, uid, onClose, onHecho }) {
         <label className="block"><span className="etiqueta">Nota para Cosmos (opcional)</span><textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} className="campo" placeholder="Ej. Necesito el pedido antes del viernes" /></label>
         <ul className="divide-y divide-tinta-50 rounded-2xl border border-tinta-100 text-sm">
           {lineas.map(({ p, cantidad, color, clave }) => (
-            <li key={clave} className="flex justify-between gap-2 px-3 py-2"><span className="truncate">{cantidad}× {p.nombre}{color ? ` · ${color}` : ''}</span><span className="shrink-0 font-bold">{formatearPrecio(cantidad * p.precioSocio)}</span></li>
+            <li key={clave} className="px-3 py-2">
+              <div className="flex justify-between gap-2"><span className="truncate">{cantidad}× {p.nombre}{color ? ` · ${color}` : ''}</span><span className="shrink-0 font-bold">{formatearPrecio(cantidad * p.precioSocio)}</span></div>
+              {p.esCombo && <div className="mt-1.5"><SelectorGenero generos={generos[clave]} cantidad={cantidad} compacto resaltar={pedirGenero} onCambiar={(g) => setGeneros((x) => ({ ...x, [clave]: g }))} /></div>}
+            </li>
           ))}
         </ul>
       </div>

@@ -1,4 +1,6 @@
 import { useSesionActual } from '../../lib/auth';
+import SelectorGenero from '../../components/ui/SelectorGenero';
+import { ajustarGeneros } from '../../lib/generoCombo';
 import { correosPedidoNuevo } from '../../lib/correos';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import { useEffect, useMemo, useState } from 'react';
@@ -216,6 +218,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
   const crearPedido = async (e) => {
     e.preventDefault();
     if (!lineas.length) return notificar.aviso('Agrega productos o combos al pedido.');
+    if (lineas.some((l) => l.tipo === 'combo' && ajustarGeneros(l.generos, l.cantidad).some((g) => !g))) return notificar.aviso('Elige para quién es cada combo: niña, niño o surtido 👧👦🌈');
     if (faltantes.length) {
       const seguir = await confirmar({
         titulo: 'Hay productos sin stock suficiente',
@@ -245,7 +248,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
       quienrecibe: cliente.quienrecibe,
       categoria: cliente.categoria || 'PEDIDO INTERNO',
       productos: lineas.map((l) => (l.tipo === 'combo'
-        ? { tipo: 'combo', comboId: l.id, name: l.nombre.toUpperCase(), quantity: l.cantidad, price: num(l.precio), componentes: l.componentes.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad: num(cantidad) || 1 })) }
+        ? { tipo: 'combo', comboId: l.id, name: l.nombre.toUpperCase(), quantity: l.cantidad, price: num(l.precio), generos: ajustarGeneros(l.generos, l.cantidad), componentes: l.componentes.map(({ id, nombre, codigo, cantidad }) => ({ id, nombre, codigo: codigo || '', cantidad: num(cantidad) || 1 })) }
         : { inventarioId: l.id, codigo: l.codigo || '', name: String(l.nombre).toUpperCase(), quantity: l.cantidad, price: num(l.precio) })),
       cantidadPartidas: lineas.reduce((a, l) => a + l.cantidad, 0),
       precio: total,
@@ -396,7 +399,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
               {lineas.map((l) => {
                 const p = l.tipo === 'producto' ? porId.get(l.id) : null;
                 return (
-                  <li key={l.clave} className="flex items-center gap-3 rounded-2xl border-2 border-tinta-50 p-2.5">
+                  <li key={l.clave} className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-tinta-50 p-2.5">
                     {l.tipo === 'combo'
                       ? <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-lavanda-100 text-lavanda-600"><Gift className="h-5 w-5" /></span>
                       : <img src={optimizarImg(p?.img || IMAGEN_POR_DEFECTO, 96)} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />}
@@ -416,6 +419,7 @@ export default function PedidosInternos({ inventario = [], modo = 'pedido', onVo
                       <span className="text-sm font-bold text-tinta">{pesos(l.precio * l.cantidad)}</span>
                     </div>
                     <button type="button" onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} className="grid h-8 w-8 shrink-0 place-items-center self-start rounded-xl text-rose-500 hover:bg-rose-50" aria-label="Quitar"><X className="h-4 w-4" /></button>
+                    {l.tipo === 'combo' && <div className="w-full"><SelectorGenero generos={l.generos} cantidad={l.cantidad} compacto resaltar onCambiar={(g) => setLineas((ls) => ls.map((x) => (x.clave === l.clave ? { ...x, generos: g } : x)))} /></div>}
                   </li>
                 );
               })}
