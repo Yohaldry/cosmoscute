@@ -703,7 +703,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
         ciudad: formEditar.ciudad,
         quienrecibe: formEditar.quienrecibe,
         categoria: formEditar.categoria,
-        productos: formEditar.productos,
+        // Los combos guardan niña/niño/surtido con una opción por unidad
+        productos: formEditar.productos.map((x) => (x?.tipo === 'combo' ? { ...x, generos: ajustarGeneros(x.generos, x.quantity ?? x.cantidad) } : x)),
         precio: Number(formEditar.precio || 0)
       });
 
@@ -762,21 +763,6 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
     return coincideEstado && coincideBusqueda && coincideOrigen;
   });
-
-  // Niña / niño / surtido de un combo del pedido (se puede corregir en cualquier estado)
-  const guardarGeneroCombo = async (idx, generos) => {
-    const pedido = pedidoSeleccionado;
-    if (!pedido?.firebaseId) return;
-    const productos = (pedido.productos || []).map((x, j) => (j === idx && typeof x === 'object' ? { ...x, generos } : x));
-    setPedidoSeleccionado({ ...pedido, productos });
-    try {
-      await updateDoc(doc(db, "pedidos", pedido.firebaseId), { productos });
-    } catch (e) {
-      console.error(e);
-      triggerErrorAlert("No se pudo guardar si el combo es de niña, niño o surtido");
-      setPedidoSeleccionado(pedido);
-    }
-  };
 
   // Reporte de la lista que se ve (pestaña, origen y búsqueda aplicados)
   const imprimirLista = (titulo) => {
@@ -1411,7 +1397,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       const cantProd = typeof prod === 'object' ? Number(prod.cantidad || prod.quantity || 1) : 1;
 
                       return (
-                        <div key={idx} className="p-2.5 flex items-center justify-between gap-2">
+                        <div key={idx} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold text-tinta flex-1 truncate">{nombreProd}</span>
 
                           <div className="flex items-center gap-2">
@@ -1436,6 +1422,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                               🗑️
                             </button>
                           </div>
+                          {prod?.tipo === 'combo' && (
+                            <div className="w-full"><SelectorGenero generos={prod.generos} cantidad={cantProd} compacto resaltar
+                              onCambiar={(g) => setFormEditar((f) => ({ ...f, productos: f.productos.map((x, j) => (j === idx ? { ...x, generos: g } : x)) }))} /></div>
+                          )}
                         </div>
                       );
                     })
@@ -1615,7 +1605,7 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                             </span>
                             <span className="font-bold text-tinta">
                               {nombreProd}
-                              {prod?.tipo === 'combo' && !esAdmin && textoGeneros(prod.generos) && <span className="block text-[10px] font-extrabold text-chicle-600">Para: {textoGeneros(prod.generos)}</span>}
+                              {prod?.tipo === 'combo' && textoGeneros(prod.generos) && <span className="block text-[10px] font-extrabold text-chicle-600">Para: {textoGeneros(prod.generos)}</span>}
                               {prod?.tipo === 'combo' && Array.isArray(prod.componentes) && (
                                 <span className="block text-[10px] font-semibold text-lavanda-500">🎁 Combo: {prod.componentes.map(c => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}</span>
                               )}
@@ -1623,9 +1613,6 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                           </div>
                           {precioProd > 0 && (
                             <span className="font-mono font-bold text-lavanda-500">${(precioProd * cantidadProd).toLocaleString()}</span>
-                          )}
-                          {esAdmin && prod?.tipo === 'combo' && (
-                            <div className="mt-2 w-full"><SelectorGenero generos={prod.generos} cantidad={cantidadProd} compacto resaltar onCambiar={(g) => guardarGeneroCombo(idx, g)} /></div>
                           )}
                         </div>
                       );
