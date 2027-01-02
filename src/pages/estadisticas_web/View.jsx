@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { collection, doc, getDocs, onSnapshot, query, where, documentId } from "firebase/firestore";
 import { db } from "../../firebase";
-import { ventasPorProducto } from "../../lib/finanzas";
+import { ventasPorProducto, fechaVenta, estaCobrado } from "../../lib/finanzas";
+import FiltroFechas, { rangoDePeriodo, dentroDeRango, textoPeriodo } from "../../components/ui/FiltroFechas";
 import EnVivo from "./EnVivo";
 import HistorialVisitas from "./HistorialVisitas";
 import { imprimirReporte } from "../../lib/reporte";
@@ -35,6 +36,8 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   // Pestaña predeterminada: Facturación primero
   const [activeTab, setActiveTab] = useState("facturacion");
   const [filtroPeriodo, setFiltroPeriodo] = useState("hoy");
+  // Período de la facturación (hoy, semana, mes, año, todo o rango)
+  const [periodoVentas, setPeriodoVentas] = useState({ periodo: "mes", desde: "", hasta: "" });
 
   useEffect(() => {
     const timer = requestAnimationFrame(() => {
@@ -240,7 +243,10 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   // Ventas por producto calculadas desde los pedidos cobrados (pagados o enviados):
   // es la misma fuente que usa Caja, así los números de las dos secciones coinciden.
   // El valor es lo cobrado por los productos (combos repartidos) y nunca incluye domicilios.
-  const productosVendidos = ventasPorProducto(pedidosLocal, listaInventario)
+  const rangoVentas = rangoDePeriodo(periodoVentas.periodo, periodoVentas.desde, periodoVentas.hasta);
+  const pedidosDelPeriodo = pedidosLocal.filter((p) => dentroDeRango(fechaVenta(p), rangoVentas));
+  const etiquetaPeriodo = textoPeriodo(periodoVentas.periodo, periodoVentas.desde, periodoVentas.hasta);
+  const productosVendidos = ventasPorProducto(pedidosDelPeriodo, listaInventario)
     .map((v, idx) => ({
       ...(v.producto || {}),
       id: v.id || `sin-inventario-${idx}`,
@@ -324,7 +330,7 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
     const $ = (v) => `$${Math.round(Number(v) || 0).toLocaleString("es-CO")}`;
     imprimirReporte({
       titulo: "Estadísticas del negocio",
-      lineas: ["Ventas cobradas (sin domicilios)"],
+      lineas: ["Ventas cobradas (sin domicilios)", `Período: ${etiquetaPeriodo}`],
       bloques: [
         { tipo: "resumen", datos: [["Total ventas", $(totalTodasLasVentas), "ok"], ["Costo de lo vendido", $(totalCostoVentas), "mal"], ["Ganancia neta", $(gananciasNetas), "ok"], ["Unidades vendidas", totalUnidadesVendidas.toLocaleString("es-CO")]] },
         {
@@ -437,6 +443,9 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
               </h3>
            
             </div>
+
+            <FiltroFechas periodo={periodoVentas.periodo} desde={periodoVentas.desde} hasta={periodoVentas.hasta} onCambiar={setPeriodoVentas} />
+            <p className="px-1 text-[11px] font-bold text-tinta-400">📅 Mostrando: <span className="text-lavanda-600">{etiquetaPeriodo}</span> · {pedidosDelPeriodo.filter(estaCobrado).length} pedidos cobrados</p>
 
             {/* Resumen de ventas, costo y ganancias netas */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
