@@ -161,7 +161,9 @@ function enlaceWhatsApp(pedido) {
   if (n.length < 10) return '';
   const nombre = String(pedido.nombre || '').trim().split(' ')[0];
   const nombreBonito = nombre ? nombre.charAt(0).toUpperCase() + nombre.slice(1).toLowerCase() : '';
-  const texto = `¡Hola${nombreBonito ? ` ${nombreBonito}` : ''}! 💜 Te escribimos de Cosmos Cute por tu pedido ${numeroDePedido(pedido)}.`;
+  // Pedidos de la tienda de un dropshipper: se escribe a nombre de esa tienda (el cliente compró allá)
+  const tienda = origenPedido(pedido) === 'dropshipping' ? String(pedido.dropshipper?.nombre || '').trim() : '';
+  const texto = `¡Hola${nombreBonito ? ` ${nombreBonito}` : ''}! 💜 Te escribimos de ${tienda ? `la tienda ${tienda}` : 'Cosmos Cute'} por tu pedido ${numeroDePedido(pedido)}.`;
   return `https://wa.me/${n}?text=${encodeURIComponent(texto)}`;
 }
 
