@@ -537,7 +537,7 @@ function PanelAdmin({ sesion }) {
               {activeTab === "socios" && esAdmin && <Socios inventario={inventario} />}
               {activeTab === "medios-pago" && esAdmin && <MediosPago />}
               {activeTab === "resenas" && esAdmin && <ResenasAdmin />}
-              {activeTab === "banners-promociones" && esAdmin && <CalendarioEfectos />}
+              {activeTab === "banners-promociones" && esAdmin && <div className="scroll-suave flex-1 overflow-y-auto p-3 sm:p-5"><CalendarioEfectos /></div>}
               {activeTab === "pedidos" && (creandoPedido ? (
                 <PedidosInternos inventario={inventario} modo="pedido" onVolver={() => setCreandoPedido(false)} onCreado={() => setCreandoPedido(false)} />
               ) : (
