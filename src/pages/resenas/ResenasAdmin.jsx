@@ -123,7 +123,7 @@ export default function ResenasAdmin() {
   };
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="scroll-suave flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-3xl border-2 border-tinta bg-gradient-to-br from-limon-100 to-white p-3 shadow-sticker-sm">
           <p className="text-[11px] font-bold uppercase text-tinta-400">Promedio</p>
