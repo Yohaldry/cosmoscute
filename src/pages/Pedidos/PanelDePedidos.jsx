@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import CapaModal from '../../components/ui/CapaModal';
+import MenuPedido from './MenuPedido';
 import CampoDireccion from '../../components/ui/CampoDireccion';
 import SelectorProductos from '../../components/ui/SelectorProductos';
 import { collection, onSnapshot, updateDoc, doc, deleteDoc, getDoc, getDocs, serverTimestamp, writeBatch, setDoc } from 'firebase/firestore';
@@ -906,6 +907,21 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                     ? 'bg-gradient-to-r from-menta-400 via-menta-400 to-menta-500' 
                     : 'bg-gradient-to-r from-rose-400 via-chicle-400 to-lavanda-500';
 
+              const urlWhats = esAdmin ? enlaceWhatsApp(pedido) : '';
+              const urlWaze = esAdmin ? enlaceWaze(pedido) : '';
+              const opcionesMenu = [
+                puedeAvanzar && { id: 'avanzar', icono: pestañaActual.iconoBoton, texto: pestañaActual.textoBoton, tono: filtroEstado === "enviado" ? 'exito' : 'destacado', onClick: () => avanzar(pedido, pestañaActual.siguienteEstado) },
+                { id: 'ver', icono: '👁️', texto: 'Ver detalles', ayuda: 'Productos, datos y factura', onClick: () => abrirDetallesPedido(pedido) },
+                permiteEditar && { id: 'editar', icono: '✏️', texto: 'Editar pedido', ayuda: 'Datos, productos y niña/niño de los combos', onClick: () => abrirModalEditar(pedido) },
+                urlWhats && { id: 'whats', icono: '💬', texto: 'Escribir por WhatsApp', ayuda: pedido.telefono, href: urlWhats },
+                urlWaze && { id: 'waze', icono: '🚗', texto: 'Abrir en Waze', ayuda: pedido.direccion, href: urlWaze },
+                faltaBingo && !esVentaDirecta && { id: 'bingo', icono: '🎮', texto: 'Jugar bingo', onClick: jugarBingo },
+                filtroEstado === "entregado" && { id: 'devolver', icono: '↩️', texto: 'Devolución', onClick: () => setPedidoADevolver(pedido) },
+                puedeCancelar && { id: 'cancelar', icono: '❌', texto: 'Cancelar pedido', tono: 'peligro', onClick: () => abrirModalCancelar(pedido) },
+                esAdmin && esCanceladoTab && { id: 'eliminar', icono: '🗑️', texto: 'Eliminar pedido', tono: 'eliminar', onClick: () => eliminarPedidoCancelado(pedido) },
+              ].filter(Boolean);
+              const menu = (compacto) => <MenuPedido compacto={compacto} opciones={opcionesMenu} titulo={numeroDePedido(pedido)} subtitulo={`${pedido.nombre || ''} ${pedido.apellido || ''}`.trim() || 'Cliente'} />;
+
               return (
                 <div 
                   key={pedido.firebaseId} 
@@ -943,71 +959,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       </div>
                     </div>
 
-                    {/* Botones en teléfono: solo íconos sin letras */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      {permiteEditar && (
-                        <button
-                          onClick={() => abrirModalEditar(pedido)}
-                          className="w-8 h-8 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-700 flex items-center justify-center text-xs shadow-2xs transition-all"
-                          title="Editar pedido"
-                          aria-label="Editar pedido"
-                        >
-                          ✏️
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => abrirDetallesPedido(pedido)}
-                        className="w-8 h-8 rounded-xl bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 border border-lavanda-100 flex items-center justify-center text-xs shadow-2xs transition-all"
-                        title="Ver detalles"
-                        aria-label="Ver detalles"
-                      >
-                        👁️
-                      </button>
-                      {esAdmin && <BotonWhatsApp pedido={pedido} soloIcono />}
-                      {esAdmin && <BotonWaze pedido={pedido} soloIcono />}
-
-                      {faltaBingo && !esVentaDirecta && (
-                        <button onClick={jugarBingo} className="w-8 h-8 rounded-xl bg-menta-50 hover:bg-menta-100 text-menta-600 border border-menta-100 flex items-center justify-center text-xs shadow-2xs transition-all" title="Bingo" aria-label="Bingo">🎮</button>
-                      )}
-
-                      {puedeAvanzar && (
-                        <button
-                          onClick={() => avanzar(pedido, pestañaActual.siguienteEstado)}
-                          className={`w-8 h-8 rounded-xl text-white flex items-center justify-center text-xs shadow-2xs transition-all ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500'}`}
-                          title={pestañaActual.textoBoton}
-                          aria-label={pestañaActual.textoBoton}
-                        >
-                          {pestañaActual.iconoBoton}
-                        </button>
-                      )}
-
-                      {filtroEstado === "entregado" && (
-                        <button onClick={() => setPedidoADevolver(pedido)} className="w-8 h-8 rounded-xl bg-durazno-50 hover:bg-durazno-100 text-durazno-500 border border-durazno-200 flex items-center justify-center text-xs shadow-2xs transition-all" title="Devolución" aria-label="Devolución">↩️</button>
-                      )}
-
-                      {puedeCancelar && (
-                        <button
-                          onClick={() => abrirModalCancelar(pedido)}
-                          className="w-8 h-8 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 flex items-center justify-center text-xs shadow-2xs transition-all"
-                          title="Cancelar pedido"
-                          aria-label="Cancelar pedido"
-                        >
-                          ❌
-                        </button>
-                      )}
-
-                      {esAdmin && esCanceladoTab && (
-                        <button
-                          onClick={() => eliminarPedidoCancelado(pedido)}
-                          className="w-8 h-8 rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-2xs transition-all"
-                          title="Eliminar pedido cancelado"
-                          aria-label="Eliminar pedido cancelado"
-                        >
-                          🗑️
-                        </button>
-                      )}
-                    </div>
+                    {/* Todas las acciones en el menú ⋮ */}
+                    {menu(false)}
                   </div>
 
                   {/* Vista PC (lg+): Tarjeta en cuadrícula de 7 columnas intacta */}
@@ -1027,18 +980,10 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                         </span>
                         
                         <div className="flex items-center gap-0.5 shrink-0">
-                          {permiteEditar && (
-                            <button
-                              onClick={() => abrirModalEditar(pedido)}
-                              className="p-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200 text-xs font-bold transition-all"
-                              title="Editar pedido"
-                            >
-                              ✏️
-                            </button>
-                          )}
                           <span className="text-[11px] font-mono font-bold bg-lavanda-50 text-lavanda-500 px-1 py-0.5 rounded border border-lavanda-100 truncate max-w-[56px]" title={`Pedido ${numeroDePedido(pedido)}`}>
                             {numeroDePedido(pedido)}
                           </span>
+                          {menu(true)}
                         </div>
                       </div>
 
@@ -1069,47 +1014,6 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
                       </div>
                     </div>
 
-                    <div className={`pt-1 border-t flex flex-col gap-1 ${esCanceladoTab ? 'border-red-100' : esVentaDirecta ? 'border-lavanda-100' : esTarjetaVerde ? 'border-menta-100' : 'border-rose-50'}`}>
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          onClick={() => abrirDetallesPedido(pedido)}
-                          className="flex-1 bg-lavanda-50 hover:bg-lavanda-100 text-lavanda-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-lavanda-100 truncate"
-                          title="Ver todos los detalles del pedido"
-                        >
-                          <span>👁️</span> <span className="truncate">Ver más</span>
-                        </button>
-                        {esAdmin && <BotonWhatsApp pedido={pedido} />}
-                        {esAdmin && <BotonWaze pedido={pedido} />}
-                        {faltaBingo && !esVentaDirecta && (
-                          <button onClick={jugarBingo} className="flex-1 bg-menta-50 hover:bg-menta-100 text-menta-600 font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 border border-menta-100 truncate" title="Jugar Bingo con los datos de este cliente">
-                            <span>🎮</span> <span className="truncate">Bingo</span>
-                          </button>
-                        )}
-                      </div>
-                      {puedeAvanzar && (
-                        <button
-                          onClick={() => avanzar(pedido, pestañaActual.siguienteEstado)}
-                          className={`w-full font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center text-white truncate ${filtroEstado === "enviado" ? 'bg-gradient-to-r from-menta-500 to-menta-600' : 'bg-gradient-to-r from-rose-500 to-lavanda-500 hover:opacity-90'}`}
-                        >
-                          {pestañaActual.textoBoton} {pestañaActual.iconoBoton}
-                        </button>
-                      )}
-                      {filtroEstado === "entregado" && (
-                        <button onClick={() => setPedidoADevolver(pedido)} className="w-full bg-durazno-50 hover:bg-durazno-100 text-durazno-500 border border-durazno-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate">
-                          Devolución ↩️
-                        </button>
-                      )}
-                      {puedeCancelar && (
-                        <button onClick={() => abrirModalCancelar(pedido)} className="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-extrabold py-1 px-1 rounded-md text-xs transition-all text-center truncate">
-                          Cancelar ❌
-                        </button>
-                      )}
-                      {esAdmin && esCanceladoTab && (
-                        <button onClick={() => eliminarPedidoCancelado(pedido)} className="w-full bg-red-600 hover:bg-red-700 text-white font-extrabold px-1 py-1 rounded-md text-xs transition-all flex items-center justify-center gap-0.5 truncate" title="Eliminar pedido cancelado">
-                          <span>🗑️</span> <span className="truncate">Eliminar</span>
-                        </button>
-                      )}
-                    </div>
                   </div>
 
                 </div>
