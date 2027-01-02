@@ -10,7 +10,8 @@ import { useSesionActual } from "../lib/auth";
 import PanelProducto from "./inventario/PanelProducto";
 import FormularioProducto, { precioConDescuento } from "./inventario/FormularioProducto";
 import { asignarCodigosFaltantes } from "../lib/inventario";
-import { Eye, Pencil, ArrowUpCircle, ArrowDownCircle, History, Trash2, Hash } from "lucide-react";
+import { Eye, Pencil, ArrowUpCircle, ArrowDownCircle, History, Trash2, Hash, Printer } from "lucide-react";
+import { imprimirReporte } from "../lib/reporte";
 const FILAS_POR_PAGINA = 60;
 const unidadesDe = (p) => Number(p?.udisponibles ?? p?.stockactual ?? 0) || 0;
 export const POCAS_UNIDADES = 3;
@@ -108,6 +109,36 @@ export default function InventarioGeneral({
 
   // Al cambiar la búsqueda se vuelve a la primera "página"
   React.useEffect(() => { setFilasVisibles(FILAS_POR_PAGINA); }, [searchTerm]);
+
+  // Reporte imprimible del inventario (con la búsqueda aplicada); el empleado no ve costos
+  const imprimirInventario = () => {
+    const lista = [...filteredInventario].sort((a, b) => String(a.categoria || "").localeCompare(String(b.categoria || "")) || String(a.nombre || "").localeCompare(String(b.nombre || "")));
+    const $ = (v) => `$${Math.round(Number(v) || 0).toLocaleString("es-CO")}`;
+    const precioFinal = (it) => { const pct = Number(it.porcentajeDescuento || 0); return pct > 0 ? precioConDescuento(Number(it.precio || 0), pct) : Number(it.precio || 0); };
+    const unidades = lista.reduce((a, it) => a + unidadesDe(it), 0);
+    const valorCosto = lista.reduce((a, it) => a + unidadesDe(it) * Number(it.costo || 0), 0);
+    const valorVenta = lista.reduce((a, it) => a + unidadesDe(it) * precioFinal(it), 0);
+    imprimirReporte({
+      titulo: "Inventario general",
+      lineas: [searchTerm.trim() ? `Búsqueda: “${searchTerm.trim()}”` : "Todos los productos"],
+      horizontal: esAdmin,
+      bloques: [
+        { tipo: "resumen", datos: [["Productos", String(lista.length)], ["Unidades", unidades.toLocaleString("es-CO")], ["Agotados", String(lista.filter((it) => unidadesDe(it) <= 0).length), "mal"],
+          ...(esAdmin ? [["Valor a costo", $(valorCosto)], ["Valor a precio de venta", $(valorVenta), "ok"]] : [])] },
+        {
+          tipo: "tabla",
+          columnas: ["Código", "Producto", "Categoría", ...(esAdmin ? [{ t: "Costo", der: true }] : []), { t: "Precio", der: true }, { t: "Stock", der: true }, { t: "Vendidas", der: true }],
+          filas: lista.map((it) => {
+            const colores = Array.isArray(it.colores) ? it.colores.filter((c) => c?.nombre) : [];
+            const stock = unidadesDe(it);
+            return [it.codigo || "", { t: it.nombre || it.productos || "Producto", nota: colores.map((c) => `${c.nombre}: ${Number(c.udisponibles || 0)}`).join(" · ") },
+              it.categoria || "", ...(esAdmin ? [$(it.costo)] : []), $(precioFinal(it)), { t: String(stock), clase: stock <= 0 ? "mal" : stock <= POCAS_UNIDADES ? "sobra" : "", b: true }, String(it.uvendidas ?? 0)];
+          }),
+          total: ["", `${lista.length} productos`, "", ...(esAdmin ? [""] : []), "", unidades.toLocaleString("es-CO"), ""],
+        },
+      ],
+    });
+  };
 
   // Manejar selección de todos los elementos filtrados
   const handleSelectAll = (e) => {
@@ -274,6 +305,7 @@ export default function InventarioGeneral({
           {onNuevoCombo && (
             <button onClick={onNuevoCombo} className="btn-secundario py-2.5 text-sm">🎁 Nuevo combo</button>
           )}
+          <button type="button" onClick={imprimirInventario} className="btn-suave py-2.5 text-sm" title="Imprimir o guardar en PDF"><Printer className="h-4 w-4" /> Imprimir</button>
           <div className="text-xs font-bold text-tinta-300">
             {(inventario || []).length} productos
           </div>

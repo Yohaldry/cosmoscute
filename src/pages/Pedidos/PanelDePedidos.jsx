@@ -20,6 +20,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSesionActual } from '../../lib/auth';
 import { numeroDePedido, formatoNumero, aprobarPedido, ErrorAgotado } from '../../lib/numeroPedido';
 import { runTransaction } from 'firebase/firestore';
+import { imprimirReporte } from '../../lib/reporte';
 
 // De dónde viene el pedido: tienda web pública, bingo o creado por Cosmos desde el admin
 export const origenPedido = (p) => {
@@ -61,6 +62,49 @@ function ChipConfirmacion({ pedido }) {
 }
 
 /** En "Ver más": de dónde viene el pedido, con el nombre del dropshipper o del mayorista. */
+// ─── Impresión (con logo y sello de Cosmos Cute) ───
+const $ = (v) => `$${Math.round(Number(v) || 0).toLocaleString('es-CO')}`;
+const lineasPedido = (pedido) => (pedido.productos || []).map((prod) => {
+  const o = typeof prod === 'object' ? prod : { name: prod };
+  const cant = Number(o.quantity || o.cantidad || 1);
+  const precio = Number(o.precio || o.price || 0);
+  const extra = [o.color && `Color: ${o.color}`, o.tipo === 'combo' && Array.isArray(o.componentes) && `Combo: ${o.componentes.map((c) => `${c.cantidad || 1}× ${c.nombre}`).join(' · ')}`].filter(Boolean).join(' · ');
+  return [{ t: o.name || o.nombre || 'Producto', nota: extra }, { t: String(cant) }, $(precio), { t: $(precio * cant), b: true }];
+});
+const fechaPedidoTxt = (p) => {
+  const f = p.fechaCreacion?.toDate ? p.fechaCreacion.toDate() : p.fecha?.toDate ? p.fecha.toDate() : p.fecha ? new Date(p.fecha) : null;
+  return f && !Number.isNaN(f.getTime()) ? f.toLocaleString('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+};
+const ORIGEN_TXT = { web: 'Tienda web', interno: 'Pedido interno', bingo: 'Bingo', mayorista: 'Mayorista', dropshipping: 'Dropshipping' };
+
+/** Factura / comprobante de un pedido. */
+function imprimirPedido(pedido) {
+  const envio = Number(pedido.costoEnvio || 0);
+  const subtotal = subtotalPedido(pedido);
+  const total = Number(pedido.precio || 0) || subtotal + envio;
+  imprimirReporte({
+    titulo: `Pedido ${numeroDePedido(pedido)}`,
+    subtitulo: fechaPedidoTxt(pedido),
+    lineas: [`${ORIGEN_TXT[origenPedido(pedido)] || 'Pedido'} · Estado: ${({ recibido: 'Recibido', enviado: 'Enviado', entregado: 'Entregado', cancelado: 'Cancelado', devuelto: 'Devuelto' })[grupoEstado(pedido.estado)] || pedido.estado || 'Recibido'}`],
+    bloques: [
+      { tipo: 'tabla', titulo: 'Cliente', columnas: ['Dato', 'Detalle'], filas: [
+        ['Nombre', `${pedido.nombre || ''} ${pedido.apellido || ''}`.trim()],
+        ...(pedido.telefono ? [['Teléfono', pedido.telefono]] : []),
+        ...(pedido.correo ? [['Correo', pedido.correo]] : []),
+        ['Entrega', textoEntrega(pedido)],
+        ...(pedido.direccion ? [['Dirección', [pedido.direccion, pedido.localidad || pedido.barrio, pedido.ciudad].filter(Boolean).join(' · ')]] : []),
+        ...(pedido.guia?.numero ? [['Guía', `${pedido.guia.transportadora || ''} ${pedido.guia.numero}`.trim()]] : []),
+      ] },
+      { tipo: 'tabla', titulo: 'Productos', columnas: ['Producto', { t: 'Cant.', der: true }, { t: 'Precio', der: true }, { t: 'Total', der: true }], filas: lineasPedido(pedido),
+        total: ['Subtotal productos', '', '', $(subtotal)] },
+      { tipo: 'resumen', datos: [['Productos', $(subtotal)], ...(envio > 0 ? [['Domicilio', $(envio)]] : []), ['Total a pagar', $(total), 'ok'],
+        ...(Array.isArray(pedido.pagos) && pedido.pagos.length ? [['Pagado con', pedido.pagos.map((x) => `${x.medio}${pedido.pagos.length > 1 ? ` ${$(x.valor)}` : ''}`).join(' + ')]] : pedido.medioPago ? [['Pagado con', pedido.medioPago]] : [])] },
+      pedido.notas || pedido.nota ? { tipo: 'caja', titulo: 'Notas', texto: pedido.notas || pedido.nota } : null,
+    ],
+    firmas: ['Entrega', 'Recibe'],
+  });
+}
+
 function ProcedenciaPedido({ pedido }) {
   const origen = origenPedido(pedido);
   const uidSocio = origen === 'dropshipping' ? pedido.dropshipperUid || pedido.dropshipper?.uid : origen === 'mayorista' ? pedido.mayoristaUid || pedido.clienteUid : null;
@@ -708,6 +752,24 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
     return coincideEstado && coincideBusqueda && coincideOrigen;
   });
 
+  // Reporte de la lista que se ve (pestaña, origen y búsqueda aplicados)
+  const imprimirLista = (titulo) => {
+    const lista = pedidosFiltrados;
+    const total = lista.reduce((a, p) => a + subtotalPedido(p), 0);
+    imprimirReporte({
+      titulo: `Pedidos · ${titulo}`,
+      lineas: [[filtroOrigen !== 'todos' ? `Origen: ${ORIGEN_TXT[filtroOrigen] || filtroOrigen}` : '', busqueda.trim() ? `Búsqueda: “${busqueda.trim()}”` : ''].filter(Boolean).join(' · '), `${lista.length} pedidos`].filter(Boolean),
+      horizontal: true,
+      bloques: [{
+        tipo: 'tabla', columnas: ['Pedido', 'Fecha', 'Cliente', 'Entrega', 'Productos', { t: 'Productos $', der: true }, { t: 'Domicilio', der: true }],
+        filas: lista.map((p) => [{ t: numeroDePedido(p), nota: ORIGEN_TXT[origenPedido(p)] || '' }, fechaPedidoTxt(p), { t: `${p.nombre || ''} ${p.apellido || ''}`.trim(), nota: p.telefono || '' },
+          { t: textoEntrega(p), nota: [p.direccion, p.localidad || p.barrio].filter(Boolean).join(' · ') },
+          (p.productos || []).map((x) => (typeof x === 'object' ? `${x.quantity || x.cantidad || 1}× ${x.name || x.nombre}` : x)).join(', '), { t: $(subtotalPedido(p)), b: true }, $(p.costoEnvio || 0)]),
+        total: [`${lista.length} pedidos`, '', '', '', '', $(total), $(lista.reduce((a, p) => a + Number(p.costoEnvio || 0), 0))],
+      }],
+    });
+  };
+
   const pestañas = [
     { id: "por_aprobar", label: "Por aprobar", icon: "🕒", siguienteEstado: "recibido", textoBoton: "Aprobar", iconoBoton: "✔️" },
     { id: "recibido", label: "Recibidos", icon: "📥", siguienteEstado: "despachado", textoBoton: "Enviar", iconoBoton: "🚚" },
@@ -748,6 +810,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
 
       {/* Filtro por origen del pedido */}
       <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+        <button type="button" onClick={() => imprimirLista(pestañas.find((t) => t.id === filtroEstado)?.label || 'Lista')} disabled={!pedidosFiltrados.length}
+          className="order-last ml-auto rounded-full border border-tinta-100 bg-white px-2.5 py-1 text-[11px] font-extrabold text-tinta-500 hover:border-lavanda-300 disabled:opacity-40" title="Imprimir o guardar en PDF la lista que ves">🖨️ Imprimir lista</button>
         <span className="text-[11px] font-bold text-tinta-300">Origen:</span>
         {[["todos", "Todos", "✨"], ["web", "Web", "🌐"], ["interno", "Internos", "🪐"], ["bingo", "Bingo", "🎮"], ["mayorista", "Mayoristas", "📦"], ["dropshipping", "Dropshipping", "🚀"]].map(([id, texto, icono]) => (
           <button key={id} onClick={() => setFiltroOrigen(id)}
@@ -1556,7 +1620,8 @@ export const PanelDePedidos = ({ triggerSuccessAlert, triggerErrorAlert, onCrear
             </div>
 
             {/* Footer Modal */}
-            <div className="pt-2 border-t border-rose-100 flex justify-end">
+            <div className="pt-2 border-t border-rose-100 flex justify-end gap-2">
+              <button onClick={() => imprimirPedido(pedidoSeleccionado)} className="rounded-xl bg-lavanda-50 px-4 py-2.5 text-[11px] font-extrabold text-lavanda-600 hover:bg-lavanda-100 sm:text-xs">🖨️ Imprimir factura</button>
               <button
                 onClick={() => setIsModalDetallesOpen(false)}
                 className="bg-gradient-to-r from-rose-500 to-lavanda-500 text-white font-extrabold px-5 py-2.5 rounded-xl text-[11px] sm:text-xs shadow-md shadow-rose-500/20 hover:opacity-90 transition-all"

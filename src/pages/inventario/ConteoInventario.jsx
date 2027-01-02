@@ -5,7 +5,8 @@ import { useSesionActual } from "../../lib/auth";
 import { optimizarImg } from "../../lib/cloudinary";
 import { notificar, confirmar } from "../../components/ui/Notificaciones";
 import HojaModal from "../../components/ui/HojaModal";
-import { ClipboardCheck, CheckCircle2, XCircle, Search, ArrowLeft, Save, Trash2, ChevronRight, CircleDashed, UserRound } from "lucide-react";
+import { ClipboardCheck, CheckCircle2, XCircle, Search, ArrowLeft, Save, Trash2, ChevronRight, CircleDashed, UserRound, Printer } from "lucide-react";
+import { imprimirReporte } from "../../lib/reporte";
 
 // Inventario del mes: se cuenta lo que hay en físico y se compara con el sistema.
 // Cada producto queda "completo" (verde) o "incompleto" (rojo, con la cantidad real).
@@ -255,6 +256,30 @@ function DetalleConteo({ conteo, onClose }) {
     .filter((it) => { const q = busqueda.trim().toLowerCase(); return !q || `${it.nombre} ${it.codigo} ${it.categoria}`.toLowerCase().includes(q); })
     .sort((a, b) => orden[a.estado] - orden[b.estado] || String(a.nombre).localeCompare(String(b.nombre)));
 
+  // Reporte completo del conteo (todos los productos, primero los incompletos)
+  const imprimir = () => {
+    const todos = [...(conteo.items || [])].sort((a, b) => orden[a.estado] - orden[b.estado] || String(a.nombre).localeCompare(String(b.nombre)));
+    imprimirReporte({
+      titulo: tituloMes(f),
+      lineas: [`Hecho ${fechaHora(f)} · Por ${conteo.por?.nombre || conteo.por?.correo || "—"}${conteo.por?.rol ? ` (${conteo.por.rol === "admin" ? "administradora" : "empleado"})` : ""}`],
+      bloques: [
+        { tipo: "resumen", datos: [["Completos", String(r.completos), "ok"], ["Incompletos", String(r.incompletos), "mal"], ["Sin revisar", String(r.sinRevisar)],
+          ...(r.faltan ? [["Faltan", `${r.faltan} und.`, "mal"]] : []), ...(r.sobran ? [["Sobran", `${r.sobran} und.`, "sobra"]] : []), ...(esAdmin && r.valorFaltante > 0 ? [["Valor faltante (costo)", pesos(r.valorFaltante), "mal"]] : [])] },
+        {
+          tipo: "tabla", columnas: ["Código", "Producto", "Estado", { t: "Sistema", der: true }, { t: "Físico", der: true }, { t: "Diferencia", der: true }],
+          filas: todos.map((it) => {
+            const dif = it.estado === "incompleto" ? it.fisico - it.sistema : 0;
+            return [it.codigo || "—", { t: it.nombre, nota: it.categoria }, { t: it.estado === "completo" ? "Completo" : it.estado === "incompleto" ? "Incompleto" : "Sin revisar", clase: it.estado === "completo" ? "ok" : it.estado === "incompleto" ? "mal" : "" },
+              String(it.sistema ?? 0), it.estado === "sin_revisar" ? "—" : String(it.estado === "completo" ? it.sistema : it.fisico),
+              { t: it.estado === "incompleto" ? (dif < 0 ? `Faltan ${-dif}` : dif > 0 ? `Sobran ${dif}` : "Igual") : "", clase: dif < 0 ? "mal" : dif > 0 ? "sobra" : "" }];
+          }),
+        },
+        conteo.nota ? { tipo: "caja", titulo: "Observaciones", texto: conteo.nota } : null,
+      ],
+      firmas: ["Contó", "Revisó"],
+    });
+  };
+
   const borrar = async () => {
     if (!(await confirmar({ titulo: "¿Borrar este inventario?", mensaje: "Se quita del historial. No cambia las unidades del inventario.", textoConfirmar: "Borrar", peligro: true }))) return;
     try { await deleteDoc(doc(db, COL, conteo.id)); notificar.exito("Inventario borrado del historial"); onClose(); } catch (e) { notificar.error(e.message); }
@@ -264,6 +289,7 @@ function DetalleConteo({ conteo, onClose }) {
     <HojaModal titulo={tituloMes(f)} subtitulo={`${fechaHora(f)} · ${conteo.por?.nombre || conteo.por?.correo || ""}`} icono={ClipboardCheck} onClose={onClose} ancho="sm:max-w-2xl"
       pie={<div className="flex gap-2">
         {esAdmin && <button onClick={borrar} className="btn bg-chicle-50 px-4 text-chicle-600 hover:bg-chicle-100"><Trash2 className="h-4 w-4" /> Borrar</button>}
+        <button onClick={imprimir} className="btn bg-lavanda-50 px-4 text-lavanda-600 hover:bg-lavanda-100"><Printer className="h-4 w-4" /> Imprimir</button>
         <button onClick={onClose} className="btn flex-1 bg-lavanda-500 py-3 text-white">Cerrar</button>
       </div>}>
       <div className="space-y-3 p-4">

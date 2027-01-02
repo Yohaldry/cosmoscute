@@ -4,7 +4,7 @@ import { db } from '../../firebase';
 import {
   Wallet, TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowLeftRight, PieChart, Plus, Search, Pencil, Trash2,
   CheckCircle2, XCircle, AlertTriangle, Settings2, Landmark, Banknote, Smartphone, KeyRound, Truck, Sparkles, PackageCheck, X, PiggyBank,
-  ChevronDown, ChevronRight, ArrowDownCircle, ArrowUpCircle, Lock,
+  ChevronDown, ChevronRight, ArrowDownCircle, ArrowUpCircle, Lock, Printer,
 } from 'lucide-react';
 import HojaModal from '../../components/ui/HojaModal';
 import { numeroDePedido } from '../../lib/numeroPedido';
@@ -20,6 +20,7 @@ import FormularioProducto from '../inventario/FormularioProducto';
 import DetalleCaja from './DetalleCaja';
 import { COL_CIERRES, TarjetaUltimoCierre, ListaCierres, FormularioCierre, DetalleCierre } from './CierresCaja';
 import ModalAutorizacion from '../../components/ui/Autorizacion';
+import { imprimirReporte } from '../../lib/reporte';
 import { useSobrantes, saldosConUso, favorPorCuenta, COL_SOBRANTES, fechaCortaDia } from '../../lib/saldoAFavor';
 import { TarjetaSaldoAFavor, OpcionSaldoAFavor } from './SaldoAFavor';
 import { useSesionActual } from '../../lib/auth';
@@ -856,6 +857,83 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
   const comprasFiltradas = compras.filter((c) => (filtro === 'todos' || c.estado === filtro) && (!q || `${c.factura || ''} ${itemsDeCompra(c).map((it) => `${it.producto} ${it.codigo}`).join(' ')} ${c.proveedor}`.toLowerCase().includes(q)));
   const gastosFiltrados = gastos.filter((g) => (filtro === 'todos' || String(g.categoria).toUpperCase() === filtro) && (!q || `${g.concepto} ${g.proveedor}`.toLowerCase().includes(q)));
 
+  // Reporte imprimible (con logo y sello) de lo que se ve en la pestaña, con la búsqueda y el filtro aplicados
+  const imprimirPestana = () => {
+    const filtroTxt = [filtro !== 'todos' ? `Filtro: ${filtro === SIN_CUENTA ? 'Sin asignar' : filtro}` : '', q ? `Búsqueda: “${busqueda.trim()}”` : ''].filter(Boolean);
+    const valor = (v, clase) => ({ t: pesos(v), clase });
+    if (pestana === 'resumen') {
+      return imprimirReporte({
+        titulo: 'Arqueo de caja', subtitulo: 'Saldos reales de cada cuenta',
+        bloques: [
+          { tipo: 'resumen', datos: [['Total en cuentas', pesos(arqueo.saldo)], ['Por cobrar', pesos(arqueo.totalPorCobrar)], ['Préstamos por pagar', pesos(arqueo.deudaPrestamos), 'mal'], ...(Object.keys(favor).length ? [['Saldo a favor', `+${pesos(Object.values(favor).reduce((a, v) => a + v, 0))}`, 'ok']] : [])] },
+          { tipo: 'tabla', titulo: 'Cuentas', columnas: ['Cuenta', { t: 'Entró', der: true }, { t: 'Salió', der: true }, { t: 'Ajustes', der: true }, { t: 'Saldo', der: true }],
+            filas: arqueo.cuentas.map((c) => [c.nombre === SIN_CUENTA ? 'Sin asignar' : c.nombre, valor(c.ingresos, 'ok'), valor(c.egresos, 'mal'), pesos(c.ajustes), { t: pesos(c.saldo), b: true }]),
+            total: ['Total', pesos(arqueo.ingresos), pesos(arqueo.egresosCuentas), '', pesos(arqueo.saldo)] },
+          { tipo: 'tabla', titulo: 'Bolsillos', columnas: ['Bolsillo', { t: 'Disponible', der: true }], filas: [...arqueo.distribucion.map((d) => [d.nombre, pesos(d.disponible)]), ['Disponible (libre)', pesos(arqueo.libre)]] },
+          saldos.some((x) => x.estado !== 'pasado' && x.disponible > 0) ? { tipo: 'tabla', titulo: 'Saldo a favor', columnas: ['Cuenta', 'Cierre', 'Justificación', { t: 'Disponible', der: true }],
+            filas: saldos.filter((x) => x.estado !== 'pasado' && x.disponible > 0).map((x) => [x.cuenta, fechaCortaDia(x.dia), x.justificacion || '', valor(x.disponible, 'ok')]) } : null,
+          arqueo.porCobrar.length ? { tipo: 'tabla', titulo: 'Pedidos por cobrar', columnas: ['Pedido', 'Cliente', { t: 'Valor', der: true }],
+            filas: arqueo.porCobrar.map((p) => [numeroDePedido(p), `${p.nombre || ''} ${p.apellido || ''}`.trim() || 'Cliente', pesos(subtotalPedido(p))]), total: ['Total', '', pesos(arqueo.totalPorCobrar)] } : null,
+        ],
+      });
+    }
+    if (pestana === 'ventas') {
+      return imprimirReporte({
+        titulo: 'Reporte de ventas', lineas: filtroTxt, horizontal: true,
+        bloques: [{ tipo: 'tabla', columnas: ['Fecha', 'Pedido', 'Cliente', 'Productos', 'Medio de pago', { t: 'Domicilio', der: true }, { t: 'Productos $', der: true }],
+          filas: ventasFiltradas.map((v) => [fechaCorta(v.fecha), numeroDePedido(v.pedido), v.cliente, (v.pedido.productos || []).map((l) => `${l?.cantidad || 1}× ${l?.name || l?.nombre || l}`).join(', '),
+            v.pagos.map((x) => `${x.medio === SIN_CUENTA ? 'Sin asignar' : x.medio}${v.pagos.length > 1 ? ` ${pesos(x.valor)}` : ''}`).join(' + '), pesos(v.domicilio), { t: pesos(v.subtotal), b: true }]),
+          total: [`${ventasFiltradas.length} ventas`, '', '', '', '', pesos(ventasFiltradas.reduce((a, v) => a + v.domicilio, 0)), pesos(ventasFiltradas.reduce((a, v) => a + v.subtotal, 0))] }],
+      });
+    }
+    if (pestana === 'compras') {
+      const activas = comprasFiltradas.filter((c) => c.estado !== 'CANCELADO');
+      return imprimirReporte({
+        titulo: 'Reporte de compras', lineas: filtroTxt, horizontal: true,
+        bloques: [{ tipo: 'tabla', columnas: ['Fecha', 'Factura', 'Proveedor', 'Productos', 'Estado', 'Cuenta', { t: 'Total', der: true }],
+          filas: comprasFiltradas.map((c) => [fechaCorta(fechaMs(c.fecha)), c.factura || '', c.proveedor || '', resumenCompra(c), c.estado || '', c.medioPago || '', { t: pesos(totalCompra(c)), clase: c.estado === 'CANCELADO' ? 'nota' : '' }]),
+          total: [`${comprasFiltradas.length} compras`, '', '', '', '', 'Sin canceladas', pesos(activas.reduce((a, c) => a + totalCompra(c), 0))] }],
+      });
+    }
+    if (pestana === 'gastos') {
+      return imprimirReporte({
+        titulo: 'Reporte de gastos', lineas: filtroTxt,
+        bloques: [{ tipo: 'tabla', columnas: ['Fecha', 'Concepto', 'Categoría', 'Cuenta', { t: 'Valor', der: true }],
+          filas: gastosFiltrados.map((g) => [fechaCorta(fechaMs(g.fecha)), { t: g.concepto, nota: g.proveedor }, g.categoria || '', g.medioPago || '', pesos(g.valor)]),
+          total: [`${gastosFiltrados.length} gastos`, '', '', '', pesos(gastosFiltrados.reduce((a, g) => a + num(g.valor), 0))] }],
+      });
+    }
+    if (pestana === 'movimientos') {
+      const lista = traslados.filter((a) => !q || `${a.concepto} ${a.cuenta} ${a.cuentaDestino || ''} ${a.origen || ''} ${a.destino || ''}`.toLowerCase().includes(q));
+      return imprimirReporte({
+        titulo: 'Traslados y movimientos de caja', lineas: filtroTxt,
+        bloques: [{ tipo: 'tabla', columnas: ['Fecha', 'Concepto', 'Movimiento', { t: 'Valor', der: true }],
+          filas: lista.map((a) => [fechaCorta(fechaMs(a.fecha)), { t: a.concepto, nota: a.registradoPor ? `Registró ${a.registradoPor}` : '' }, rutaAjuste(a),
+            { t: `${a.tipo === 'egreso' ? '− ' : a.tipo === 'ingreso' ? '+ ' : ''}${pesos(a.valor)}`, clase: a.tipo === 'egreso' ? 'mal' : a.tipo === 'ingreso' ? 'ok' : '' }]) }],
+      });
+    }
+    if (pestana === 'prestamos') {
+      const lista = arqueo.prestamos.filter((x) => !q || `${x.prestamista} ${x.concepto}`.toLowerCase().includes(q));
+      return imprimirReporte({
+        titulo: 'Reporte de préstamos', lineas: filtroTxt,
+        bloques: [
+          { tipo: 'resumen', datos: [['Prestado', pesos(lista.reduce((t, x) => t + x.valor, 0))], ['Pagado', pesos(lista.reduce((t, x) => t + x.pagado, 0)), 'ok'], ['Por pagar', pesos(lista.reduce((t, x) => t + x.pendiente, 0)), 'mal']] },
+          ...lista.map((x) => ({ tipo: 'tabla', titulo: `${x.prestamista || 'Préstamo'} · ${x.pendiente > 0 ? `debe ${pesos(x.pendiente)}` : 'pagado ✓'}`, columnas: ['Fecha', 'Movimiento', 'Cuenta', { t: 'Valor', der: true }],
+            filas: [[fechaCorta(fechaMs(x.fecha)), { t: 'Entró el préstamo', nota: x.concepto }, x.cuenta, valor(x.valor, 'ok')],
+              ...x.abonos.map((ab, i) => [fechaCorta(fechaMs(ab.fecha)), { t: `Pago ${i + 1}`, nota: ab.nota }, ab.cuenta, { t: `− ${pesos(ab.valor)}`, clase: 'mal' }])] })),
+        ],
+      });
+    }
+    if (pestana === 'cierres') {
+      return imprimirReporte({
+        titulo: 'Historial de cierres de caja',
+        bloques: [{ tipo: 'tabla', columnas: ['Día', 'Cerró', { t: 'Sistema', der: true }, { t: 'Contado', der: true }, { t: 'Diferencia', der: true }],
+          filas: cierres.map((c) => { const d = c.totales?.diferencia || 0; return [{ t: c.dia, nota: c.cuentas?.filter((x) => x.justificacion).map((x) => `${x.nombre}: ${x.justificacion}`).join(' · ') }, c.por?.nombre || '', pesos(c.totales?.sistema || 0), pesos(c.totales?.contado || 0), { t: `${d > 0 ? '+' : ''}${pesos(d)}`, clase: d < -100 ? 'mal' : d > 100 ? 'sobra' : 'ok' }]; }) }],
+      });
+    }
+  };
+  const BotonImprimir = () => <button type="button" onClick={imprimirPestana} className="btn-suave shrink-0 py-2.5 text-sm" title="Imprimir o guardar en PDF"><Printer className="h-4 w-4" /> Imprimir</button>;
+
   const botonNuevo = {
     compras: { texto: 'Nueva compra', accion: () => setModal({ tipo: 'compra' }) },
     gastos: { texto: 'Nuevo gasto', accion: () => setModal({ tipo: 'gasto' }) },
@@ -926,6 +1004,7 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
             <TarjetaUltimoCierre cierres={cierres} onVer={(c) => setModal({ tipo: 'verCierre', dato: c })} onNuevo={abrirCierre} />
 
             <TarjetaSaldoAFavor saldos={saldos} />
+            <div className="flex justify-end"><BotonImprimir /></div>
 
             {/* Cuentas */}
             <section>
@@ -1060,7 +1139,10 @@ export default function Caja({ inventario = [], categorias = [], onIrAPedido }) 
                 <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar…" className="campo rounded-full py-2.5 pl-11 text-sm" />
               </div>
             )}
-            {botonNuevo && <button onClick={botonNuevo.accion} className="btn-primario shrink-0 py-2.5 text-sm"><Plus className="h-4 w-4" /> {botonNuevo.texto}</button>}
+            <div className="flex gap-2">
+              <BotonImprimir />
+              {botonNuevo && <button onClick={botonNuevo.accion} className="btn-primario flex-1 shrink-0 py-2.5 text-sm sm:flex-none"><Plus className="h-4 w-4" /> {botonNuevo.texto}</button>}
+            </div>
           </div>
         )}
 

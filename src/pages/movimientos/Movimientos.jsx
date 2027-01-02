@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { collection, onSnapshot, query, orderBy, where, limit } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Search, ArrowDownCircle, ArrowUpCircle, ShoppingBag, FileText, Trash2, Undo2 } from 'lucide-react';
+import { Search, ArrowDownCircle, ArrowUpCircle, ShoppingBag, FileText, Trash2, Undo2, Printer } from 'lucide-react';
+import { imprimirReporte } from '../../lib/reporte';
 
 const TAMANO_PAGINA = 150;
 
@@ -66,6 +67,25 @@ export default function Movimientos({ productoSeleccionado, compacto = false }) 
     );
   }, [movimientos, searchQuery, filtroTipo]);
 
+  const imprimir = () => {
+    const filtro = [filtroTipo !== 'todos' ? `Tipo: ${TIPOS_MOVIMIENTO[filtroTipo]?.texto || filtroTipo}` : '', searchQuery.trim() ? `Búsqueda: “${searchQuery.trim()}”` : ''].filter(Boolean);
+    imprimirReporte({
+      titulo: productoId ? `Historial de ${productoSeleccionado?.nombre || productoSeleccionado?.name || 'producto'}` : 'Movimientos de inventario',
+      lineas: [...filtro, `${filtrados.length} movimientos${hayMas ? ` (los ${limite} más recientes)` : ''}`],
+      horizontal: !productoId,
+      bloques: [{
+        tipo: 'tabla',
+        columnas: ['Fecha', 'Tipo', ...(productoId ? [] : ['Producto']), 'Motivo', { t: 'Cantidad', der: true }, { t: 'Stock', der: true }],
+        filas: filtrados.map((m) => {
+          const t = TIPOS_MOVIMIENTO[m.tipo] || TIPOS_MOVIMIENTO.descargo;
+          return [formatearFecha(m.fecha), t.texto, ...(productoId ? [] : [{ t: m.productoNombre || 'Producto', nota: [m.codigo, m.color && `Color ${m.color}`].filter(Boolean).join(' · ') }]),
+            { t: m.justificacion || '', nota: m.tipo === 'venta' && m.valorTotal !== undefined ? `Valor $${Number(m.valorTotal).toLocaleString('es-CO')}` : '' },
+            { t: `${t.signo}${m.cantidad}`, clase: t.signo === '+' ? 'ok' : 'mal' }, `${m.stockAnterior ?? 0} → ${m.stockNuevo ?? 0}`];
+        }),
+      }],
+    });
+  };
+
   return (
     <div className={`flex w-full flex-col overflow-hidden ${compacto ? 'max-h-[60dvh]' : 'flex-1'}`}>
       <div className="flex shrink-0 flex-col gap-2 border-b border-tinta-50 bg-white p-3 sm:flex-row sm:items-center">
@@ -82,6 +102,7 @@ export default function Movimientos({ productoSeleccionado, compacto = false }) 
               {texto} <span className="opacity-70">{conteo[id]}</span>
             </button>
           ))}
+          <button type="button" onClick={imprimir} disabled={!filtrados.length} className="chip shrink-0 border border-tinta-100 bg-white py-1.5 text-xs text-tinta-500 hover:border-lavanda-300 disabled:opacity-40" title="Imprimir o guardar en PDF"><Printer className="h-3.5 w-3.5" /> Imprimir</button>
         </div>
       </div>
 

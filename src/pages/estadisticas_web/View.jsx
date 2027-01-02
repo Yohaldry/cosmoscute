@@ -4,6 +4,7 @@ import { db } from "../../firebase";
 import { ventasPorProducto } from "../../lib/finanzas";
 import EnVivo from "./EnVivo";
 import HistorialVisitas from "./HistorialVisitas";
+import { imprimirReporte } from "../../lib/reporte";
 
 export default function View({ categorias, inventario, setIsAddModalOpen, setIsEditModalOpen, setEditingItemData }) {
   const [totalVisitas, setTotalVisitas] = useState(0);
@@ -317,6 +318,26 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
   };
 
   const infoFiltro = obtenerDatosVisitasFiltro();
+
+  // Reporte de estadísticas: facturación por producto, visitas e inventario
+  const imprimirEstadisticas = () => {
+    const $ = (v) => `$${Math.round(Number(v) || 0).toLocaleString("es-CO")}`;
+    imprimirReporte({
+      titulo: "Estadísticas del negocio",
+      lineas: ["Ventas cobradas (sin domicilios)"],
+      bloques: [
+        { tipo: "resumen", datos: [["Total ventas", $(totalTodasLasVentas), "ok"], ["Costo de lo vendido", $(totalCostoVentas), "mal"], ["Ganancia neta", $(gananciasNetas), "ok"], ["Unidades vendidas", totalUnidadesVendidas.toLocaleString("es-CO")]] },
+        {
+          tipo: "tabla", titulo: "Ventas por producto (de mayor a menor)",
+          columnas: ["Producto", { t: "Vendidas", der: true }, { t: "Precio prom.", der: true }, { t: "Costo", der: true }, { t: "Total", der: true }, { t: "Ganancia", der: true }],
+          filas: velasProductos.map((p) => [{ t: p.nombreProd, nota: `Última venta: ${p.fechaPedido}` }, String(p.vendidos), $(p.precioUnitario), $(p.costoProducto), { t: $(p.totalProducto), b: true }, { t: $(p.totalProducto - p.costoProducto), clase: p.totalProducto - p.costoProducto >= 0 ? "ok" : "mal" }]),
+          total: ["Total", totalUnidadesVendidas.toLocaleString("es-CO"), "", $(totalCostoVentas), $(totalTodasLasVentas), $(gananciasNetas)],
+        },
+        { tipo: "resumen", datos: [["Visitas hoy", String(visitasHoy)], ["Últimos 7 días", String(visitasSemanal)], ["Este mes", String(visitasMensual)], ["Este año", String(visitasAnual)], ["Total", String(totalVisitas)]] },
+        { tipo: "resumen", datos: [["Inventario a costo", $(valorInventarioCosto)], ["Ganancia esperada del stock", $(gananciasFuturas), "ok"]] },
+      ],
+    });
+  };
   const datosActualesGrafico = infoFiltro.datosGrafico.length > 0 ? infoFiltro.datosGrafico : [{ label: "Sin datos", visitas: 0 }];
 
   // Coordenadas para el Gráfico SVG de Trading (Visitas)
@@ -349,6 +370,7 @@ export default function View({ categorias, inventario, setIsAddModalOpen, setIsE
           </h2>
          </div>
         <div className="flex items-center gap-1.5">
+          <button type="button" onClick={imprimirEstadisticas} className="rounded-md border border-lavanda-200 bg-white px-2.5 py-1 text-xs font-extrabold text-lavanda-600 hover:bg-lavanda-50" title="Imprimir o guardar en PDF">🖨️ Imprimir</button>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-menta-50 border border-menta-200 text-menta-600 text-xs font-extrabold shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-menta-500 animate-pulse"></span>
             En Línea
